@@ -8,7 +8,10 @@ const cloud = require('../contacts/carddav-client');
 const { setMode } = require('../mode');
 
 const nsArray = items => ({ isNil: () => false, count: items.length, objectAtIndex: index => items[index] });
-const labeled = (label, value) => ({ label, value });
+const labeled = (label, value) => ({
+  label, value,
+  labeledValueBySettingValue(newValue) { return { ...this, value: newValue }; }
+});
 const keys = {
   Identifier: 'identifier', GivenName: 'givenName', FamilyName: 'familyName',
   OrganizationName: 'organizationName', JobTitle: 'jobTitle', EmailAddresses: 'emailAddresses',
@@ -30,7 +33,7 @@ let f;
 function reset(rows = [], overrides = {}) {
   f = {
     contacts: rows.map(row => ({ container: 'default', ...row })),
-    appCalls: 0, saveCalls: 0, auth: 3, noteAccess: false, ...overrides
+    appCalls: 0, jxaCalls: 0, saveCalls: 0, auth: 3, noteAccess: false, ...overrides
   };
   setMode('local');
 }
@@ -51,7 +54,7 @@ function fakeBridge() {
       }
       assert.equal(req.unifyResults, false);
       const stop = [false];
-      for (const row of f.contacts) {
+      for (const [index, row] of f.contacts.entries()) {
         if (req.predicate && !req.predicate.some(id => (f.aliases?.[id] ?? id) === row.identifier)) continue;
         const defaults = {
           givenName: '', familyName: '', organizationName: '', jobTitle: '', departmentName: '',
@@ -60,7 +63,16 @@ function fakeBridge() {
         const target = { ...defaults, ...row };
         callback(new Proxy(target, {
           get(object, key) {
-            if (key === 'mutableCopy') return object;
+            if (key === 'mutableCopy') {
+              const changes = {};
+              return new Proxy({ identifier: row.identifier, index, changes }, {
+                set(_, property, value) {
+                  assert(req.keys.includes(property), 'wrote unfetched key: ' + String(property));
+                  changes[property] = value;
+                  return true;
+                }
+              });
+            }
             if (key === 'isKeyAvailable') return name => req.keys.includes(name);
             const required = key === 'emailAddresses' || key === 'phoneNumbers' || key === 'postalAddresses';
             assert(req.keys.includes(key) || (req.keys.includes('fullName') && ['givenName', 'familyName', 'organizationName'].includes(key)), 'read unfetched key: ' + String(key));
@@ -90,6 +102,10 @@ function fakeBridge() {
         assert(f.noteAccess || !contact.note, 'wrote unauthorized note');
         if (contact.note && f.noteRejected) return fail(error, 102);
         f.contacts.push({ ...contact, container: container ?? 'default' });
+      } else if (req.updated) {
+        if (f.updateFails) return fail(error, 207);
+        const { index, changes } = req.updated;
+        Object.assign(f.contacts[index], changes);
       } else {
         if (f.deleteFails) return fail(error, 206);
         const index = f.contacts.findIndex(row => row.identifier === req.deleted.identifier);
@@ -130,6 +146,7 @@ function fakeBridge() {
         addContactToContainerWithIdentifier(contact, container) {
           this.added = { contact, container: container.isNil?.() ? undefined : container };
         },
+        updateContact(contact) { this.updated = contact; },
         deleteContact(contact) { this.deleted = contact; }
       };
     } } },
@@ -157,11 +174,18 @@ function timeoutFromContactsApp() {
   throw new Error('Contacts.app Apple event timed out (-1712)');
 }
 const originalExecutor = { ...executor };
-executor.runAppleScript = async () => timeoutFromContactsApp();
-executor.runJXA = async script => vm.runInNewContext(script, {
-  ObjC: { import: () => {}, unwrap: value => value },
-  $: fakeBridge(), Application: timeoutFromContactsApp
-});
+executor.runAppleScript = async script => {
+  if (!f.captureLegacy) return timeoutFromContactsApp();
+  f.legacyScript = script;
+  return 'updated';
+};
+executor.runJXA = async script => {
+  f.jxaCalls++;
+  return vm.runInNewContext(script, {
+    ObjC: { import: () => {}, unwrap: value => value },
+    $: fakeBridge(), Application: timeoutFromContactsApp
+  });
+};
 const local = require('../contacts/local-client');
 Object.assign(executor, originalExecutor);
 const { contactsTools } = require('../contacts');
@@ -354,6 +378,167 @@ test('CLOUD create preserves the CardDAV payload even with accountId', async () 
     assert.equal(f.saveCalls, 0);
   } finally {
     cloud.createContact = original;
+    setMode('local');
+  }
+});
+
+const updateFixture = {
+  ...detail, container: 'explicit',
+  phoneNumbers: [...detail.phoneNumbers, labeled('Studio', { stringValue: '+1 (555) 010-0124' })]
+};
+const updateId = { contactUrl: updateFixture.identifier };
+const additions = { email: 'new@example.test', phone: '+1 (555) 010-0125' };
+const expectedAdditions = {
+  emailAddresses: [...updateFixture.emailAddresses, labeled(work, additions.email)],
+  phoneNumbers: [...updateFixture.phoneNumbers, labeled(mobile, { stringValue: additions.phone })]
+};
+const entries = row => ({
+  emails: Array.from(row.emailAddresses, ({ label, value }) => ({ label, value })),
+  phones: Array.from(row.phoneNumbers, ({ label, value }) => ({ label, value: value.stringValue }))
+});
+
+test('update-contact registration has the required schema and annotations', () => {
+  reset();
+  const matches = contactsTools.filter(tool => tool.name === 'update-contact');
+  assert.equal(matches.length, 1, 'expected exactly one update-contact tool');
+  assert.equal(contactsTools.length, 8);
+  const [tool] = matches;
+  assert.match(tool.title, /update.*contact/i);
+  assert.deepEqual(tool.annotations, {
+    readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false
+  });
+  const schema = z.object(tool.inputSchema);
+  const fields = ['firstName', 'lastName', 'organization', 'title', 'notes', 'email', 'phone', 'replaceEmail', 'replacePhone'];
+  assert.deepEqual(Object.keys(tool.inputSchema).sort(), ['contactUrl', ...fields].sort());
+  assert.equal(schema.safeParse({ firstName: 'Fiction' }).success, false);
+  for (const field of ['contactUrl', ...fields]) {
+    assert.equal(schema.safeParse({ ...updateId, [field]: 123 }).success, false, field);
+  }
+  assert.deepEqual(schema.parse({ ...updateId, firstName: '' }), { ...updateId, firstName: '' });
+});
+
+test('update-contact direct client persists both requested additions', async () => {
+  reset([updateFixture], { captureLegacy: true });
+  const result = await local.updateContact(updateFixture.identifier, additions);
+  assert.equal(result.success, true);
+  if (f.legacyScript) {
+    assert(f.legacyScript.includes('person id "' + updateFixture.identifier + '"'));
+    assert.match(f.legacyScript, /return "updated"/);
+    assert(!f.legacyScript.includes(additions.email));
+    assert(!f.legacyScript.includes(additions.phone));
+    assert.doesNotMatch(f.legacyScript, /\b(email|phone)\b/i);
+    assert.deepEqual(f.contacts, [updateFixture]);
+    assert.equal(f.saveCalls, 0);
+  }
+  assert.deepEqual(entries(f.contacts[0]), entries(expectedAdditions), 'both requested additions must persist');
+  assert.equal(f.legacyScript, undefined);
+  assert.equal(f.saveCalls, 1);
+});
+
+test('update-contact persists a partial edit and explicit clears on the exact LOCAL record', async () => {
+  reset([updateFixture, { ...updateFixture, identifier: 'fixture:neighbour', container: 'default' }]);
+  const [before, neighbour] = f.contacts.map(row => ({ ...row }));
+  const title = 'Updated "Fiction" \\ \u2028\nTitle';
+  const edit = await call('update-contact', { ...updateId, title });
+  assert.equal(edit.isError, undefined, text(edit));
+  assert.deepEqual(f.contacts, [{ ...before, jobTitle: title }, neighbour]);
+  const clear = await call('update-contact', { ...updateId, title: '' });
+  assert.equal(clear.isError, undefined, text(clear));
+  assert.deepEqual(f.contacts, [{ ...before, jobTitle: '' }, neighbour]);
+  f.noteAccess = true;
+  const note = await call('update-contact', { ...updateId, notes: '' });
+  assert.equal(note.isError, undefined, text(note));
+  assert.deepEqual(f.contacts, [{ ...before, jobTitle: '', note: '' }, neighbour]);
+  assert.equal(f.saveCalls, 3);
+});
+
+test('update-contact appends with default labels and retries without another save', async () => {
+  reset([updateFixture]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await call('update-contact', { ...updateId, ...additions });
+    assert.equal(result.isError, undefined, text(result));
+    assert.deepEqual(entries(f.contacts[0]), entries(expectedAdditions));
+    assert.equal(f.saveCalls, 1);
+  }
+});
+
+test('update-contact replaces non-first entries in place and preserves labels on retries', async () => {
+  reset([updateFixture]);
+  const edits = { ...updateId, ...additions, replaceEmail: 'other@example.test', replacePhone: '+1 (555) 010-0124' };
+  const expected = {
+    emails: [{ label: work, value: 'ada@example.test' }, { label: '', value: additions.email }],
+    phones: [{ label: mobile, value: '+1 (555) 010-0123' }, { label: 'Studio', value: additions.phone }]
+  };
+  for (const args of [edits, edits, { ...edits, replaceEmail: additions.email, replacePhone: additions.phone }]) {
+    const result = await call('update-contact', args);
+    assert.equal(result.isError, undefined, text(result));
+    assert.deepEqual(entries(f.contacts[0]), expected);
+    assert.equal(f.saveCalls, 1);
+  }
+});
+
+test('update-contact refuses invalid or failed writes without persisting partial edits', async () => {
+  reset([updateFixture], { aliases: { 'fixture:alias': updateFixture.identifier } });
+  assert.throws(() => call('update-contact', { firstName: 'Fiction' }), z.ZodError);
+  for (const [args, pattern] of [
+    [{}, /edit/i],
+    [{ contactUrl: ' ', firstName: 'Fiction' }, /ID/i],
+    [{ contactUrl: 'fixture:missing', firstName: 'Fiction' }, /not found/i],
+    [{ contactUrl: 'fixture:alias', firstName: 'Fiction' }, /not found/i],
+    [{ email: ' ' }, /email/i], [{ phone: '' }, /phone/i],
+    [{ email: additions.email, replaceEmail: ' ' }, /replaceEmail/i],
+    [{ phone: additions.phone, replacePhone: '' }, /replacePhone/i],
+    [{ replaceEmail: 'other@example.test', title: 'Fiction' }, /email/i],
+    [{ replacePhone: '+1 (555) 010-0124', title: 'Fiction' }, /phone/i],
+    [{ ...additions, replacePhone: '555-0100' }, /phone.*not found/i],
+    [{ email: 'ada@example.test', replaceEmail: 'other@example.test' }, /email.*duplicate/i],
+    [{ phone: '+1 (555) 010-0123', replacePhone: '+1 (555) 010-0124' }, /phone.*duplicate/i],
+    [{ notes: '', title: 'Fiction' }, /note.*authorized/i]
+  ]) {
+    error(await call('update-contact', { ...updateId, ...args }), pattern);
+    assert.equal(f.saveCalls, 0);
+    assert.deepEqual(f.contacts, [updateFixture]);
+  }
+
+  f.noteAccess = true;
+  f.noteRejected = true;
+  error(await call('update-contact', { ...updateId, notes: 'Rejected', title: 'Fiction' }), /note.*authorized/i);
+  f.contacts.push({ ...updateFixture });
+  error(await call('update-contact', { ...updateId, firstName: 'Fiction' }), /ambiguous/i);
+  assert.deepEqual(f.contacts, [updateFixture, updateFixture]);
+  f.contacts.pop();
+
+  const duplicate = {
+    ...updateFixture, emailAddresses: [...updateFixture.emailAddresses, labeled('Private', 'other@example.test')]
+  };
+  f.contacts[0] = duplicate;
+  error(await call('update-contact', {
+    ...updateId, ...additions, replaceEmail: 'other@example.test'
+  }), /email.*ambiguous/i);
+  assert.equal(f.saveCalls, 0);
+  assert.deepEqual(f.contacts, [duplicate]);
+
+  f.contacts[0] = { ...updateFixture };
+  f.updateFails = true;
+  error(await call('update-contact', { ...updateId, ...additions, firstName: 'Fiction' }), /save/i);
+  assert.equal(f.saveCalls, 1);
+  assert.deepEqual(f.contacts, [updateFixture]);
+});
+
+test('update-contact CLOUD guard runs before either client or executor', async t => {
+  reset();
+  setMode('cloud');
+  try {
+    const spies = [local, cloud].flatMap(client =>
+      Object.keys(client).map(method => t.mock.method(client, method, () => {
+        throw new Error('Unexpected client call');
+      }))
+    );
+    error(await call('update-contact', { ...updateId, ...additions }), /update-contact.*not supported yet.*CLOUD/i);
+    for (const spy of spies) assert.equal(spy.mock.callCount(), 0);
+    assert.equal(f.jxaCalls, 0);
+    assert.equal(f.appCalls, 0);
+  } finally {
     setMode('local');
   }
 });

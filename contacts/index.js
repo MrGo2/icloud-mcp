@@ -208,6 +208,19 @@ async function handleCreateContact(args) {
 }
 
 /**
+ * Handler: Update contact (LOCAL mode only)
+ */
+async function handleUpdateContact(args) {
+  if (!isLocalMode()) {
+    return formatError(new Error('update-contact is not supported yet in CLOUD mode'));
+  }
+
+  const { contactUrl, title, notes, ...updates } = args;
+  const result = await localClient.updateContact(contactUrl, { ...updates, jobTitle: title, note: notes });
+  return formatSuccess(result.message);
+}
+
+/**
  * Handler: Delete contact
  */
 async function handleDeleteContact(args) {
@@ -269,7 +282,7 @@ const contactsTools = [
     name: 'list-contacts',
     outputSchema: listOutput('Contacts'),
     title: 'List Contacts',
-    description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle that read-contact and delete-contact take. For a targeted lookup, search-contacts filters by name, email or phone, and by organization in LOCAL mode.',
+    description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle for read-contact, delete-contact and LOCAL update-contact. For a targeted lookup, search-contacts filters by name, email or phone, and by organization in LOCAL mode.',
     inputSchema: {
       count: z.number().int().min(1).max(50).optional().describe('Number of contacts to retrieve (default: 25, max: 50)')
     },
@@ -317,6 +330,25 @@ const contactsTools = [
     handler: withErrorHandler(handleCreateContact, 'create-contact')
   },
   {
+    name: 'update-contact',
+    title: 'Update Contact',
+    description: 'Updates an existing contact in LOCAL mode. Omitted fields stay as they are, and an empty string clears a name, organization, title or notes. Email and phone values are appended unless a replacement selector is supplied.',
+    inputSchema: {
+      contactUrl: z.string().describe('Complete LOCAL contact ID from list-contacts or search-contacts'),
+      firstName: z.string().optional().describe('First name'),
+      lastName: z.string().optional().describe('Last name'),
+      organization: z.string().optional().describe('Company/Organization'),
+      title: z.string().optional().describe('Job title'),
+      notes: z.string().optional().describe('Notes about the contact (requires the Contacts notes entitlement)'),
+      email: z.string().optional().describe('Email address to add or use as a replacement'),
+      phone: z.string().optional().describe('Phone number to add or use as a replacement'),
+      replaceEmail: z.string().optional().describe('Exact existing email address to replace (requires email)'),
+      replacePhone: z.string().optional().describe('Exact existing phone number to replace (requires phone)')
+    },
+    annotations: {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},
+    handler: withErrorHandler(handleUpdateContact, 'update-contact')
+  },
+  {
     name: 'delete-contact',
     title: 'Delete Contact',
     description: 'Permanently deletes a contact from the user\'s address book. Takes the handle returned by list-contacts or search-contacts; there is no undo through this server.',
@@ -354,6 +386,7 @@ module.exports = {
   handleSearchContacts,
   handleReadContact,
   handleCreateContact,
+  handleUpdateContact,
   handleDeleteContact,
   handleListContactAccounts,
   handleListContactGroups
