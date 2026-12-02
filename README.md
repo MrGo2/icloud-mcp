@@ -25,7 +25,7 @@ icloud-mcp covers seven Apple services with two interchangeable backends, and as
 
 ## Features
 
-The server exposes 41 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output. Local mode needs no passwords at all; macOS privacy permissions take their place: Automation for the apps, plus one-time Calendars and Contacts prompts for `list-events` and the LOCAL Contacts tools, and Full Disk Access for reading messages.
+The server exposes 42 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output. Local mode needs no passwords at all; macOS privacy permissions take their place: Automation for the apps, plus one-time Calendars and Contacts prompts for `list-events` and the LOCAL Contacts tools, and Full Disk Access for reading messages.
 
 ## Access and security model
 
@@ -78,6 +78,7 @@ Tools marked local only return an error in cloud mode, because the iCloud protoc
 - **search-contacts**: `query` (string), `count` (integer, optional, 1–50, default 25). In LOCAL mode, matches name, organisation and email substrings regardless of case, plus literal phone substrings or matching phone digits when the query contains at least six digits.
 - **read-contact**: `contactUrl` (string)
 - **create-contact**: `displayName`, `firstName`, `lastName`, `email`, `phone`, `organization`, `title`, `notes` (all optional), plus `accountId` (optional, LOCAL only)
+- **update-contact** (LOCAL only): `contactUrl` (complete LOCAL contact ID), plus at least one of `firstName`, `lastName`, `organization`, `title`, `notes`, `email`, or `phone`. Optional `replaceEmail` and `replacePhone` require the corresponding new value. All arguments are strings.
 - **delete-contact**: `contactUrl` (string)
 - **list-contact-accounts**: no input (local only). Returns each account's `id`, `name`, `type` (`cardDAV`, `exchange`, `local`) and `groupCount`
 - **list-contact-groups**: `accountId` (string, optional) (local only)
@@ -201,7 +202,7 @@ That clears Automation permissions for every app, so expect the prompts to retur
 
 ### Contacts access (local mode)
 
-The seven LOCAL Contacts tools use the macOS Contacts framework. Grant the app
+The eight LOCAL Contacts tools use the macOS Contacts framework. Grant the app
 that launches the server (for example Claude Desktop or your terminal) access
 under **System Settings → Privacy & Security → Contacts**.
 
@@ -213,14 +214,29 @@ CLOUD uses CardDAV and ignores `accountId`.
 Contact notes require Apple's separate `com.apple.developer.contacts.notes`
 entitlement for the script runner. Without it, `read-contact` returns the
 other details with an empty note and create requests with a nonempty note fail
-before the contact is saved.
+before the contact is saved. Any `update-contact` call that supplies `notes`,
+including an empty string, needs the entitlement. Without it, the entire
+update fails before saving any field.
 
 LOCAL list, search and create return the identifier for an individual contact
-record. Pass the full ID as `contactUrl` to read or delete. In a disposable
+record. List and search expose it as `url` and `uid`. Pass the full ID as
+`contactUrl` to read, update or delete. In a disposable
 local address book on macOS 26.6.2, Contacts.app and the framework returned
-the same `UUID:ABPerson` ID for the test contact. Read and delete require an
-exact individual ID. If an old ID no longer resolves, retrieve the current
-ID with `search-contacts`.
+the same `UUID:ABPerson` ID for the test contact. If an old ID no longer
+resolves, retrieve the current ID with `search-contacts`.
+
+`update-contact` keeps omitted fields as they are. Pass an empty string to
+clear `firstName`, `lastName`, `organization`, `title`, or `notes`. An email or
+phone is appended with a Work or Mobile label, respectively, if the exact
+value is absent. To replace one entry in place, pass its exact stored value
+as `replaceEmail` or `replacePhone`. The entry keeps its label. Blank values or
+selectors, ambiguous selectors, missing targets where neither value exists,
+and replacements that would create a duplicate are errors.
+
+An identical retry adds no duplicate and succeeds when the requested value
+is already present and any replaced value is gone. Selecting a unique value
+and replacing it with itself also succeeds without a change. In CLOUD mode
+the tool returns `update-contact is not supported yet in CLOUD mode`.
 
 ### Full Disk Access (reading messages)
 

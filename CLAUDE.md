@@ -6,10 +6,11 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 41 tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP, CalDAV, CardDAV) | 3 services, 41 tools* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 42 tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP, CalDAV, CardDAV) | 3 services, 42 tools* | App-specific password |
 
-\* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari) return an error when called.
+\* In CLOUD mode, local-only tools return an error when called. This includes
+Reminders, Notes, Messages, Safari and the LOCAL-only Contacts tools below.
 
 ### Runtime Mode Switching
 
@@ -25,7 +26,7 @@ Use `set-mode` to switch between modes **without restarting**:
 |---------|----------|-------|
 | **Email** | Mail.app (AppleScript) | 6 |
 | **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 5 |
-| **Contacts** | Contacts framework (CNContactStore) | 7 |
+| **Contacts** | Contacts framework (CNContactStore) | 8 |
 | **Reminders** | Reminders.app (AppleScript) | 7 |
 | **Notes** | Notes.app (AppleScript) | 5 |
 | **Messages** | Messages.app + `imsg` CLI | 4 |
@@ -125,7 +126,7 @@ icloud-mcp/
     └── error-handler.js
 ```
 
-## Tools (41 total)
+## Tools (42 total)
 
 ### Auth (3)
 - `about` - Server information
@@ -154,28 +155,45 @@ icloud-mcp/
 - `update-event` - Update event (cloud/CalDAV; preserves RRULE, attendees, alarms)
 - `delete-event` - Delete event
 
-### Contacts (7)
+### Contacts (8)
 - `list-contacts` - List contacts
 - `search-contacts` - Search contacts
 - `read-contact` - Get contact details
 - `create-contact` - Create contact. LOCAL accepts `accountId` from
   `list-contact-accounts`. Omitting it uses the default macOS container.
   Unknown or unwritable accounts return an error. CLOUD ignores `accountId`.
+- `update-contact` - Update a LOCAL contact. Takes `contactUrl` and at least one
+  of `firstName`, `lastName`, `organization`, `title`, `notes`, `email`, or `phone`.
+  The optional `replaceEmail` and `replacePhone` selectors require the
+  corresponding new value. All arguments are strings.
 - `delete-contact` - Delete contact
 - `list-contact-accounts` - List accounts (local only). Via the Contacts
   framework (CNContainer).
 - `list-contact-groups` - List groups (local only), same framework
 
 LOCAL list, search and create return individual `CNContact.identifier`
-values. On macOS 26.6.2, the framework and Contacts.app's `person.id()`
+values. List and search expose the ID as `url` and `uid`. On macOS 26.6.2,
+the framework and Contacts.app's `person.id()`
 returned the same `UUID:ABPerson` for a contact in a disposable local store.
-Read and delete require the full ID for an individual record. Search for the
-contact again if a previous ID no longer resolves.
+Read, update and delete require the full individual ID as `contactUrl`.
+Search for the contact again if a previous ID no longer resolves.
+
+Omitted update fields stay as they are. An empty string clears `firstName`,
+`lastName`, `organization`, `title`, or `notes`. A new email or phone appends
+with a Work or Mobile label if the exact value is absent. A replacement
+selector matches the exact stored string and replaces that entry in place
+with its label preserved. Blank values or selectors, ambiguous selectors,
+missing targets where neither value exists, and duplicate-producing
+replacements return errors. An identical retry is a successful no-op if the
+new value is present and the old value is gone, or if a unique value was
+selected and replaced with itself. In CLOUD mode the tool returns
+`update-contact is not supported yet in CLOUD mode`.
 
 The script runner needs Apple's `com.apple.developer.contacts.notes`
 entitlement to access notes. Without it, reads return an empty note along with
 the other details. A create request with a nonempty note fails before saving
-the contact.
+the contact. Any update that supplies `notes`, even to clear it, fails before
+saving any field if the script runner lacks the entitlement.
 
 ### Reminders (7) - Local only
 - `list-reminder-lists` - List reminder lists

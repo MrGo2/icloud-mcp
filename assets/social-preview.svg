@@ -23,6 +23,6 @@
     <rect x="440" y="368" width="400" height="5" rx="2.5" fill="url(#accent)"/>
     <text x="640" y="432" font-size="30" fill="#8b949e" text-anchor="middle">Apple Mail, Calendar, Contacts, Messages &amp; more</text>
     <text x="640" y="478" font-size="30" fill="#8b949e" text-anchor="middle">for your AI assistant</text>
-    <text x="640" y="560" font-size="22" fill="#6e7681" text-anchor="middle">41 tools · local AppleScript or iCloud cloud mode · npx -y mcp-icloud</text>
+    <text x="640" y="560" font-size="22" fill="#6e7681" text-anchor="middle">42 tools · local AppleScript or iCloud cloud mode · npx -y mcp-icloud</text>
   </g>
 </svg>
