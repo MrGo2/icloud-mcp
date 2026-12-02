@@ -1,6 +1,6 @@
 /**
  * Contacts module for iCloud MCP
- * Provides contacts tools via CardDAV (cloud) or AppleScript (local)
+ * Provides contacts tools via CardDAV (cloud) or the Contacts framework (local)
  */
 
 const { z } = require('zod');
@@ -144,6 +144,14 @@ async function handleReadContact(args) {
     ? contact.phones.map(p => `  - ${p.value} (${p.type || p.label || 'other'})`).join('\n')
     : '  (none)';
 
+  let localDetails = '';
+  if (local) {
+    const addresses = rawContact.addresses.map(address =>
+      `  - ${[address.street, address.city, address.state, address.zip, address.country].filter(Boolean).join(', ')} (${address.label})`
+    ).join('\n');
+    localDetails = `\nDepartment: ${rawContact.department || '(not set)'}\nBirthday: ${rawContact.birthday || '(not set)'}\n\nAddresses:\n${addresses || '  (none)'}\n`;
+  }
+
   return formatSuccess(
     `Contact Details:
 
@@ -159,7 +167,7 @@ ${phoneList}
 
 Organization: ${contact.organization || '(not set)'}
 Title: ${contact.title || '(not set)'}
-
+${localDetails}
 Notes: ${contact.notes || '(none)'}
 
 ${local ? 'ID' : 'URL'}: ${contact.url}
@@ -188,7 +196,8 @@ async function handleCreateContact(args) {
     jobTitle: args.title, // Local uses jobTitle
     title: args.title,    // Cloud uses title
     note: args.notes,     // Local uses note
-    notes: args.notes     // Cloud uses notes
+    notes: args.notes,    // Cloud uses notes
+    ...(local && args.accountId !== undefined ? { accountId: args.accountId } : {})
   });
 
   const name = args.displayName || `${args.firstName || ''} ${args.lastName || ''}`.trim();
@@ -260,7 +269,7 @@ const contactsTools = [
     name: 'list-contacts',
     outputSchema: listOutput('Contacts'),
     title: 'List Contacts',
-    description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle that read-contact and delete-contact take. For a targeted lookup, search-contacts filters by name, email or phone instead of paging through the full list.',
+    description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle that read-contact and delete-contact take. For a targeted lookup, search-contacts filters by name, email or phone, and by organization in LOCAL mode.',
     inputSchema: {
       count: z.number().int().min(1).max(50).optional().describe('Number of contacts to retrieve (default: 25, max: 50)')
     },
@@ -271,9 +280,9 @@ const contactsTools = [
     name: 'search-contacts',
     outputSchema: listOutput('Matching contacts'),
     title: 'Search Contacts',
-    description: 'Search contacts by name, email, or phone',
+    description: 'Search contacts by name, email, or phone, and by organization in LOCAL mode',
     inputSchema: {
-      query: z.string().describe('Search query (name, email, or phone)'),
+      query: z.string().describe('Search query (name, email, phone, or LOCAL organization)'),
       count: z.number().int().min(1).max(50).optional().describe('Max results (default: 25, max: 50)')
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":false},
@@ -292,7 +301,7 @@ const contactsTools = [
   {
     name: 'create-contact',
     title: 'Create Contact',
-    description: 'Creates a contact in the user\'s address book (Contacts.app in local mode, iCloud over CardDAV in cloud mode). Every field is optional, so pass at least a name (displayName, or firstName and lastName) along with any known email, phone, organization, job title or notes.',
+    description: 'Creates a contact in the user\'s address book (the Contacts framework in LOCAL mode, iCloud over CardDAV in cloud mode). Every field is optional, so pass at least a name (displayName, or firstName and lastName) along with any known email, phone, organization, job title or notes.',
     inputSchema: {
       displayName: z.string().optional().describe('Full display name'),
       firstName: z.string().optional().describe('First name'),
@@ -301,7 +310,8 @@ const contactsTools = [
       phone: z.string().optional().describe('Phone number'),
       organization: z.string().optional().describe('Company/Organization'),
       title: z.string().optional().describe('Job title'),
-      notes: z.string().optional().describe('Notes about the contact')
+      notes: z.string().optional().describe('Notes about the contact'),
+      accountId: z.string().optional().describe('LOCAL only: ID from list-contact-accounts (defaults to the macOS default account)')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},
     handler: withErrorHandler(handleCreateContact, 'create-contact')

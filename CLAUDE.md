@@ -6,7 +6,7 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | AppleScript access to macOS apps | 7 services, 41 tools | macOS |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 41 tools | macOS |
 | **CLOUD** | iCloud protocols (IMAP, CalDAV, CardDAV) | 3 services, 41 tools* | App-specific password |
 
 \* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari) return an error when called.
@@ -14,7 +14,7 @@ This MCP server provides Claude with access to Apple services via two modes:
 ### Runtime Mode Switching
 
 Use `set-mode` to switch between modes **without restarting**:
-- `set-mode local` → AppleScript access to all macOS apps
+- `set-mode local` → macOS frameworks and app automation
 - `set-mode cloud` → iCloud protocols (requires credentials)
 
 ## Services Available
@@ -25,7 +25,7 @@ Use `set-mode` to switch between modes **without restarting**:
 |---------|----------|-------|
 | **Email** | Mail.app (AppleScript) | 6 |
 | **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 5 |
-| **Contacts** | Contacts.app (AppleScript) | 7 |
+| **Contacts** | Contacts framework (CNContactStore) | 7 |
 | **Reminders** | Reminders.app (AppleScript) | 7 |
 | **Notes** | Notes.app (AppleScript) | 5 |
 | **Messages** | Messages.app + `imsg` CLI | 4 |
@@ -104,7 +104,7 @@ icloud-mcp/
 │   └── index.js
 ├── contacts/             # Contacts module
 │   ├── carddav-client.js # Cloud: CardDAV
-│   ├── local-client.js   # Local: Contacts.app
+│   ├── local-client.js   # Local: Contacts framework
 │   └── index.js
 ├── reminders/            # Reminders (local only)
 │   ├── local-client.js
@@ -158,12 +158,24 @@ icloud-mcp/
 - `list-contacts` - List contacts
 - `search-contacts` - Search contacts
 - `read-contact` - Get contact details
-- `create-contact` - Create contact
+- `create-contact` - Create contact. LOCAL accepts `accountId` from
+  `list-contact-accounts`. Omitting it uses the default macOS container.
+  Unknown or unwritable accounts return an error. CLOUD ignores `accountId`.
 - `delete-contact` - Delete contact
 - `list-contact-accounts` - List accounts (local only). Via the Contacts
-  framework (CNContainer), not Contacts.app: its dictionary has no `account`
-  class, so `accounts()` always failed with -1708 (#21).
+  framework (CNContainer).
 - `list-contact-groups` - List groups (local only), same framework
+
+LOCAL list, search and create return individual `CNContact.identifier`
+values. On macOS 26.6.2, the framework and Contacts.app's `person.id()`
+returned the same `UUID:ABPerson` for a contact in a disposable local store.
+Read and delete require the full ID for an individual record. Search for the
+contact again if a previous ID no longer resolves.
+
+The script runner needs Apple's `com.apple.developer.contacts.notes`
+entitlement to access notes. Without it, reads return an empty note along with
+the other details. A create request with a nonempty note fails before saving
+the contact.
 
 ### Reminders (7) - Local only
 - `list-reminder-lists` - List reminder lists
@@ -201,7 +213,6 @@ the Homebrew prefixes, then `PATH`.
 When first used, macOS will prompt for access to:
 - Mail
 - Calendar
-- Contacts
 - Reminders
 - Notes
 - Messages
@@ -209,9 +220,8 @@ When first used, macOS will prompt for access to:
 
 Grant access in **System Settings > Privacy & Security > Automation**.
 `list-events` also asks once for **Privacy & Security > Calendars** (EventKit),
-and `list-contact-accounts`/`list-contact-groups` for **Privacy & Security >
-Contacts** (Contacts framework): separate grants attached to the host app
-(Claude Desktop, terminal…).
+and all LOCAL Contacts tools use **System Settings → Privacy & Security → Contacts**.
+Grant these permissions to the server’s host app (Claude Desktop, terminal…).
 
 ## Limitations
 
