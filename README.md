@@ -25,13 +25,13 @@ icloud-mcp covers seven Apple services with two interchangeable backends, and as
 
 ## Features
 
-The server exposes 41 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output. Local mode needs no passwords at all; macOS privacy permissions take their place: Automation for the apps, plus one-time Calendars and Contacts prompts for `list-events` and the contact account/group tools, and Full Disk Access for reading messages.
+The server exposes 41 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output. Local mode needs no passwords at all; macOS privacy permissions take their place: Automation for the apps, plus one-time Calendars and Contacts prompts for `list-events` and the LOCAL Contacts tools, and Full Disk Access for reading messages.
 
 ## Access and security model
 
 The server speaks JSON-RPC over stdin/stdout only. It opens no ports and listens on no socket.
 
-Credentials are never logged. `ICLOUD_APP_PASSWORD` is read once at startup and handed only to the IMAP/SMTP/CalDAV/CardDAV clients; diagnostics print a fixed mask, never the value. Where you keep the password is up to you: a `.env` file beside the module for a manual install, or the `.mcpb` bundle's sensitive field, which the host stores in the macOS Keychain. Local mode has no password anywhere, since macOS gates access per app through its own Automation prompts, and you can revoke those at any time.
+Credentials are never logged. `ICLOUD_APP_PASSWORD` is read once at startup and handed only to the IMAP/SMTP/CalDAV/CardDAV clients; diagnostics print a fixed mask, never the value. Where you keep the password is up to you: a `.env` file beside the module for a manual install, or the `.mcpb` bundle's sensitive field, which the host stores in the macOS Keychain. Local mode has no password anywhere, since macOS gates access per app through its own privacy prompts, and you can revoke those at any time.
 
 Every tool argument is validated against a zod schema before the handler runs. Arguments are also coerced at each AppleScript interpolation site, so a value that is not a number cannot reach a script template.
 
@@ -74,10 +74,10 @@ Tools marked local only return an error in cloud mode, because the iCloud protoc
 
 ### Contacts
 
-- **list-contacts**: `count` (number, optional, max 50)
-- **search-contacts**: `query` (string), `count` (number, optional). Matches name, organisation, email and phone; phone matching ignores formatting
+- **list-contacts**: `count` (integer, optional, 1–50, default 25)
+- **search-contacts**: `query` (string), `count` (integer, optional, 1–50, default 25). In LOCAL mode, matches name, organisation and email substrings regardless of case, plus literal phone substrings or matching phone digits when the query contains at least six digits.
 - **read-contact**: `contactUrl` (string)
-- **create-contact**: `displayName`, `firstName`, `lastName`, `email`, `phone`, `organization`, `title`, `notes` (all optional)
+- **create-contact**: `displayName`, `firstName`, `lastName`, `email`, `phone`, `organization`, `title`, `notes` (all optional), plus `accountId` (optional, LOCAL only)
 - **delete-contact**: `contactUrl` (string)
 - **list-contact-accounts**: no input (local only). Returns each account's `id`, `name`, `type` (`cardDAV`, `exchange`, `local`) and `groupCount`
 - **list-contact-groups**: `accountId` (string, optional) (local only)
@@ -199,9 +199,28 @@ tccutil reset AppleEvents
 
 That clears Automation permissions for every app, so expect the prompts to return on next use.
 
-### Contacts access (accounts and groups)
+### Contacts access (local mode)
 
-`list-contact-accounts` and `list-contact-groups` read accounts and groups through the macOS Contacts framework, because Contacts.app's scripting interface has no notion of accounts. The first call asks the program that launches the server for access to your contacts. Approve it once, or grant it later under **System Settings → Privacy & Security → Contacts**.
+The seven LOCAL Contacts tools use the macOS Contacts framework. Grant the app
+that launches the server (for example Claude Desktop or your terminal) access
+under **System Settings → Privacy & Security → Contacts**.
+
+For `create-contact`, use an `accountId` from `list-contact-accounts` to choose
+the contact account. Omit it to use the account macOS has set as the default.
+If the chosen account is unknown or unwritable, the tool returns an error.
+CLOUD uses CardDAV and ignores `accountId`.
+
+Contact notes require Apple's separate `com.apple.developer.contacts.notes`
+entitlement for the script runner. Without it, `read-contact` returns the
+other details with an empty note and create requests with a nonempty note fail
+before the contact is saved.
+
+LOCAL list, search and create return the identifier for an individual contact
+record. Pass the full ID as `contactUrl` to read or delete. In a disposable
+local address book on macOS 26.6.2, Contacts.app and the framework returned
+the same `UUID:ABPerson` ID for the test contact. Read and delete require an
+exact individual ID. If an old ID no longer resolves, retrieve the current
+ID with `search-contacts`.
 
 ### Full Disk Access (reading messages)
 
