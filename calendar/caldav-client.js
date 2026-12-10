@@ -48,6 +48,10 @@ function clearClient() {
   cachedClient = null;
 }
 
+// The name a calendar goes by. tsdav turns a name like "2026" into a number,
+// and "0" or "False" into values that only look like a missing name.
+const calendarLabel = cal => String(cal.displayName ?? '') || 'Unnamed Calendar';
+
 /**
  * Get all calendars
  */
@@ -56,7 +60,7 @@ async function getCalendars() {
   const calendars = await client.fetchCalendars();
   return calendars.map(cal => ({
     url: cal.url,
-    displayName: cal.displayName || 'Unnamed Calendar',
+    displayName: calendarLabel(cal),
     ctag: cal.ctag,
     syncToken: cal.syncToken
   }));
@@ -97,15 +101,34 @@ function parseEvent(icalData, url) {
 }
 
 /**
- * List events from all calendars
+ * List upcoming events from all calendars, or one page of a window the
+ * caller chose.
+ * @param {Object} [page] - The caller's window: { start, end, offset, calendarNames }.
+ *   Its events have one fixed order, and every calendar in it is read or the
+ *   call fails. page.source is set to the backend that answered.
  */
-async function listEvents(count = 25, daysAhead = 30) {
+async function listEvents(count = 25, daysAhead = 30, page) {
   const client = await getClient();
-  const calendars = await client.fetchCalendars();
+  let calendars = await client.fetchCalendars();
 
-  const now = new Date();
-  const endDate = new Date();
-  endDate.setDate(endDate.getDate() + daysAhead);
+  // tsdav answers a failed discovery with no calendars, which a window would
+  // report as holding no events.
+  if (page && calendars.length === 0) throw new Error('No calendar found');
+
+  if (page && page.calendarNames) {
+    const missing = page.calendarNames.filter(name => !calendars.some(cal => calendarLabel(cal) === name));
+    if (missing.length) {
+      throw new Error(`Calendar not found: ${missing.join(', ')}. list-calendars shows the names.`);
+    }
+    calendars = calendars.filter(cal => page.calendarNames.includes(calendarLabel(cal)));
+  }
+
+  const now = page ? page.start : new Date();
+  const endDate = (page && page.end) || new Date(now);
+  if (!(page && page.end)) endDate.setDate(endDate.getDate() + daysAhead);
+  // tsdav cuts both bounds to whole seconds, which would drop the last second
+  // of a window whose end carries a fraction.
+  const reportEnd = page ? new Date(Math.ceil(endDate.getTime() / 1000) * 1000) : endDate;
 
   const allEvents = [];
 
@@ -115,7 +138,7 @@ async function listEvents(count = 25, daysAhead = 30) {
         calendar,
         timeRange: {
           start: now.toISOString(),
-          end: endDate.toISOString()
+          end: reportEnd.toISOString()
         }
       });
 
@@ -127,14 +150,20 @@ async function listEvents(count = 25, daysAhead = 30) {
         }
       }
     } catch (error) {
+      // A skipped calendar would end a paged window early and shift its later pages.
+      if (page) throw new Error(`Calendar could not be read: ${calendarLabel(calendar)} (${error.message})`);
       console.error(`Error fetching from calendar ${calendar.displayName}:`, error.message);
     }
   }
 
-  // Sort by start date
-  allEvents.sort((a, b) => (a.start || 0) - (b.start || 0));
+  // Sort by start date. The server promises no order for events that start
+  // together, and the pages of a window must agree on one: by URL.
+  allEvents.sort((a, b) => (a.start || 0) - (b.start || 0)
+    || (page ? (a.url < b.url ? -1 : a.url > b.url ? 1 : 0) : 0));
 
-  return allEvents.slice(0, count);
+  if (page) page.source = 'CalDAV';
+  const offset = page ? page.offset : 0;
+  return allEvents.slice(offset, offset + count);
 }
 
 /**

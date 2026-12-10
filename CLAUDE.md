@@ -149,6 +149,17 @@ icloud-mcp/
   `calendarItemIdentifier`, which equals Calendar.app's `uid`. Recurring events
   come back once per occurrence, all sharing the series id, so local
   `update-event`/`delete-event` on such an id act on the whole series.
+  With `start`, `end`, `offset` or `calendarNames` it reads a window of the
+  caller's choice instead, past dates allowed, one page of `count` events at a
+  time (`page` in both clients; undefined means the old path, untouched). The
+  window's end is exclusive and it spans at most 1460 days, because EventKit
+  shortens a longer one to four years. Ties are ordered by id (URL in CLOUD),
+  the result carries `start`, `hasMore`, `nextOffset` and `source` (the
+  backend that answered), `offset` needs `start`, and an unknown or unreadable
+  calendar fails the call instead of being skipped. LOCAL lists events that
+  start in the window, CLOUD events that overlap it, and only EventKit expands
+  recurring series, so the pages of one window must come from one backend:
+  a caller restarts at `offset` 0 when `source` changes.
 - `list-calendars` - List calendars
 - `create-event` - Create event
 - `update-event` - Update event (cloud/CalDAV; preserves RRULE, attendees, alarms)
