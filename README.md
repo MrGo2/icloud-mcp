@@ -66,7 +66,7 @@ Tools marked local only return an error in cloud mode, because the iCloud protoc
 
 ### Calendar
 
-- **list-events**: `count` (number, optional, max 50), `daysAhead` (number, optional)
+- **list-events**: `count` (number, optional, max 50), `daysAhead` (number, optional). For a window of your choice: `start`, `end` (strings, ISO 8601 date-time, optional), `offset` (number, optional), `calendarNames` (string array, optional). See [Reading a window of the calendar](#reading-a-window-of-the-calendar)
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. Only the fields you pass change
 - **delete-event**: `eventUrl` (string)
@@ -245,6 +245,19 @@ Mail.app tools iterate messages through AppleScript, which is slow on very large
 If that access is denied, restricted or left unanswered, `list-events` falls back to the old Calendar.app query and logs `EventKit unavailable` on stderr. That path still filters the window inside Calendar.app with a `whose` query, but on accounts with many calendars, especially subscribed ones carrying years of events (holidays, sports fixtures, travel feeds), it can exceed any reasonable timeout. In that case grant Calendars access, or use cloud mode, where CalDAV filters server-side (see [#11](https://github.com/MrGo2/icloud-mcp/issues/11)).
 
 Through EventKit, a recurring event appears once per occurrence in the window, and every occurrence carries the series id. Passing that id to `update-event` or `delete-event` in local mode changes or deletes the whole series.
+
+### Reading a window of the calendar
+
+With only `count` and `daysAhead`, `list-events` returns the first upcoming events of the look-ahead window, as it always has, and does not say whether more remain. Passing any of `start`, `end`, `offset` or `calendarNames` reads a window of your choice instead, one page of `count` events at a time:
+
+- `start` and `end` are ISO 8601 date-times and may be in the past. `2026-01-15T00:00:00` is read in the server's time zone; `2026-01-15T08:00:00Z` and `2026-01-15T00:00:00-08:00` are absolute. A bare date is rejected. `start` is inclusive and defaults to now. `end` is exclusive and defaults to `daysAhead` days after `start`, so in local mode consecutive windows never share an event. A window spans at most four years (1460 days), because EventKit silently shortens a longer one.
+- `calendarNames` keeps only the calendars with those names, as `list-calendars` shows them. Calendars that share a name are all kept. An unknown name is an error.
+- The result reports `start`, `source`, `hasMore` and, when more remain, `nextOffset`. For the next page, repeat the call with that `start` and with `offset` set to `nextOffset`. `offset` needs `start`, because a window that starts "now" moves between two calls.
+- Every calendar of a window is read or the call fails: a calendar that cannot be read is an error that names it, where a call without a window skips it. In cloud mode an event whose data cannot be parsed is still left out, with or without a window.
+
+Each page reads the window again, so several short windows read faster than one long one, and an event added or removed in between shifts the later pages by one. The pages of one window must also come from one backend, because the backends list recurring events differently. The result's `source` names the one that answered (`EventKit`, `Calendar.app` or `CalDAV`): when it differs from the previous page's, start again at `offset` 0. That happens after `set-mode`, and in local mode after a script error or when Calendars access is granted late.
+
+What a window holds depends on the backend, as it does without one. Local mode lists the events that start inside the window, so an event already under way at `start` is left out. Through EventKit a recurring event comes back once per occurrence. The Calendar.app fallback lists a series once, at its first start, and misses a series that began before the window. Cloud mode lists the events that overlap the window, and a recurring series once, with the start of the series.
 
 ### App-specific password (cloud mode)
 

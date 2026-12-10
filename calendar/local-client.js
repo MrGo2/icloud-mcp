@@ -3,7 +3,7 @@
  * Accesses Calendar.app via AppleScript
  */
 
-const { runAppleScript, runJXA, escapeAppleScript, escapeJXA, asInt, appleScriptDateStmts } = require('../utils/applescript');
+const { runAppleScript, runJXA, escapeAppleScript, escapeJXA, asInt, asBool, appleScriptDateStmts } = require('../utils/applescript');
 const config = require('../config');
 
 // EKAuthorizationStatus: 0 notDetermined, 1 restricted, 2 denied, 3 fullAccess, 4 writeOnly
@@ -16,31 +16,52 @@ const EK_REQUEST_TIMEOUT_SECONDS = 25;
 let eventKitRequested = false;
 
 /**
- * List upcoming events from every calendar.
+ * List upcoming events from every calendar, or one page of a window the
+ * caller chose.
  * Uses EventKit (fast, one store query) when the host has full Calendars
  * access; otherwise falls back to scripting Calendar.app.
  * @param {number} count - Number of events to retrieve
  * @param {number} daysAhead - Number of days to look ahead
+ * @param {Object} [page] - The caller's window: { start, end, offset, calendarNames }.
+ *   Its end is exclusive, its events have one fixed order, and every calendar
+ *   in it is read or the call fails. page.source is set to the backend that
+ *   answered, which decides how recurring events are listed.
  * @returns {Promise<Array>} - List of events
  */
-async function listEvents(count = 25, daysAhead = 30) {
-  const now = new Date();
-  const future = new Date(now.getTime() + asInt(daysAhead, 30) * 24 * 60 * 60 * 1000);
+async function listEvents(count = 25, daysAhead = 30, page) {
+  const now = page ? page.start : new Date();
+  const future = (page && page.end) || new Date(now.getTime() + asInt(daysAhead, 30) * 24 * 60 * 60 * 1000);
 
-  let status;
+  let status, missing;
   try {
-    const result = JSON.parse(await runJXA(eventKitScript(now, future, !eventKitRequested)));
+    const result = JSON.parse(await runJXA(eventKitScript(now, future, !eventKitRequested, page)));
     status = result.status;
     if (result.requested) eventKitRequested = true;
     if (status === EK_FULL_ACCESS && Array.isArray(result.events)) {
-      return sortAndSlice(result.events, count);
+      if (page) page.source = 'EventKit';
+      return sortAndSlice(result.events, count, page);
     }
+    missing = result.missing;
   } catch (error) {
     status = 'error: ' + error.message;
   }
+  // EventKit has the calendar list: no need to launch Calendar.app to fail the same way.
+  if (missing && missing.length) {
+    throw new Error(`Calendar not found: ${missing.join(', ')}. list-calendars shows the names.`);
+  }
 
   console.error(`[icloud-mcp] list-events: EventKit unavailable (status ${status}), using Calendar.app`);
-  return listEventsAppleScript(count, now, future);
+  if (page) page.source = 'Calendar.app';
+  return listEventsAppleScript(count, now, future, page);
+}
+
+/**
+ * A value for a script, as a string literal the script parses: data is never
+ * executable input (the form contacts/local-client.js uses).
+ */
+function jsonLiteral(data) {
+  return JSON.stringify(JSON.stringify(data)).replace(/[\u2028\u2029]/g, char =>
+    char === '\u2028' ? '\\u2028' : '\\u2029');
 }
 
 /**
@@ -48,7 +69,7 @@ async function listEvents(count = 25, daysAhead = 30) {
  * are expanded; each carries its series' calendarItemIdentifier, which is
  * the Calendar.app `uid` that update-event and delete-event resolve.
  */
-function eventKitScript(now, future, request) {
+function eventKitScript(now, future, request, page) {
   return `
     ObjC.import('EventKit');
     ObjC.import('Foundation');
@@ -73,13 +94,33 @@ function eventKitScript(now, future, request) {
       }
     }
 
+    // A caller's window: only the named calendars, and its end is exclusive.
+    const paged = ${asBool(Boolean(page))};
+    const names = JSON.parse(${jsonLiteral((page && page.calendarNames) || null)});
+    let calendars = $();
+    let missing = [];
+    if (status === 3 && names) {
+      calendars = $.NSMutableArray.alloc.init;
+      const all = store.calendarsForEntityType(T);
+      const found = [];
+      for (let i = 0; i < all.count; i++) {
+        const cal = all.objectAtIndex(i);
+        const title = ObjC.unwrap(cal.title);
+        if (names.includes(title)) {
+          calendars.addObject(cal);
+          found.push(title);
+        }
+      }
+      missing = names.filter((name) => !found.includes(name));
+    }
+
     let events = null;
-    if (status === 3) {
+    if (status === 3 && missing.length === 0) {
       const rangeStart = new Date(${JSON.stringify(now.toISOString())});
       const rangeEnd = new Date(${JSON.stringify(future.toISOString())});
       const nsDate = (d) => $.NSDate.dateWithTimeIntervalSince1970(d.getTime() / 1000);
       const toDate = (ns) => ns && !ns.isNil() ? new Date(Number(ns.timeIntervalSince1970) * 1000) : null;
-      const pred = store.predicateForEventsWithStartDateEndDateCalendars(nsDate(rangeStart), nsDate(rangeEnd), $());
+      const pred = store.predicateForEventsWithStartDateEndDateCalendars(nsDate(rangeStart), nsDate(rangeEnd), calendars);
       const evs = store.eventsMatchingPredicate(pred);
       events = [];
       for (let i = 0; i < evs.count; i++) {
@@ -87,6 +128,8 @@ function eventKitScript(now, future, request) {
         const start = toDate(ev.startDate);
         // Same window as the Calendar.app path: events starting inside it.
         if (!start || start < rangeStart || start > rangeEnd) continue;
+        // A caller's window excludes its end, so adjacent windows share no event.
+        if (paged && start.getTime() === rangeEnd.getTime()) continue;
         const end = toDate(ev.endDate);
         events.push({
           id: ObjC.unwrap(ev.calendarItemIdentifier),
@@ -99,20 +142,26 @@ function eventKitScript(now, future, request) {
       }
     }
 
-    JSON.stringify({ status, requested, events });
+    JSON.stringify({ status, requested, events, missing });
   `;
 }
 
-function sortAndSlice(events, count) {
-  events.sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
-  return events.slice(0, asInt(count, 25));
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+function sortAndSlice(events, count, page) {
+  // The stores promise no order for events that start together, and the pages
+  // of a window must agree on one: by id, then by calendar.
+  events.sort((a, b) => new Date(a.startDate) - new Date(b.startDate)
+    || (page ? compare(a.id, b.id) || compare(a.calendar, b.calendar) : 0));
+  const offset = page ? asInt(page.offset, 0) : 0;
+  return events.slice(offset, offset + asInt(count, 25));
 }
 
 /**
  * Calendar.app path: used when EventKit access is not granted.
  * Slow on accounts with many or subscribed calendars.
  */
-async function listEventsAppleScript(count, now, future) {
+async function listEventsAppleScript(count, now, future, page) {
 
   // Batch property access: per-event JXA calls trigger AppleEvent errors.
   // The window is filtered inside the script so a busy calendar cannot push
@@ -123,16 +172,22 @@ async function listEventsAppleScript(count, now, future) {
     const calNames = cals.name();
     const rangeStart = new Date(${JSON.stringify(now.toISOString())});
     const rangeEnd = new Date(${JSON.stringify(future.toISOString())});
+    // A caller's window: only the named calendars, and its start is inclusive.
+    const paged = ${asBool(Boolean(page))};
+    const names = JSON.parse(${jsonLiteral((page && page.calendarNames) || null)});
+    const missing = names ? names.filter((name) => !calNames.includes(name)) : [];
+    if (missing.length) throw new Error('Calendar not found: ' + missing.join(', '));
     let allEvents = [];
 
     for (let i = 0; i < calNames.length; i++) {
+      if (names && !names.includes(calNames[i])) continue;
       try {
         // Filter the window app-side: reading every property of every event
         // of every calendar transfers whole subscribed-calendar histories
         // and hangs on real accounts.
         const evts = cals[i].events.whose({
           _and: [
-            { startDate: { _greaterThan: rangeStart } },
+            { startDate: paged ? { _greaterThanEquals: rangeStart } : { _greaterThan: rangeStart } },
             { startDate: { _lessThan: rangeEnd } }
           ]
         });
@@ -157,6 +212,8 @@ async function listEventsAppleScript(count, now, future) {
           });
         }
       } catch (e) {
+        // A skipped calendar would end a paged window early and shift its later pages.
+        if (paged) throw new Error('Calendar could not be read: ' + calNames[i] + ' (' + e + ')');
         // One unreadable calendar must not hide the rest, but say which.
         console.log('calendar skipped: ' + calNames[i] + ' (' + e + ')');
       }
@@ -168,7 +225,7 @@ async function listEventsAppleScript(count, now, future) {
   const result = await runJXA(script);
   if (!result) return [];
 
-  return sortAndSlice(JSON.parse(result), count);
+  return sortAndSlice(JSON.parse(result), count, page);
 }
 
 /**
