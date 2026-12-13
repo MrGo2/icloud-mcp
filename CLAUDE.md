@@ -83,7 +83,15 @@ USE_LOCAL_MODE=true    # true=AppleScript (fast), false=iCloud protocols
 # Only needed for cloud mode:
 ICLOUD_EMAIL=your-email@icloud.com
 ICLOUD_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
+
+# Optional: register only the read tools
+READ_ONLY=true
 ```
+
+`READ_ONLY=true` filters the tool list in `index.js` by annotation: only tools
+with `readOnlyHint: true` are registered, plus `set-mode`. A tool that changes
+anything must therefore keep `readOnlyHint: false`, and a tool with no
+annotations is left out. `test/read-only.test.js` covers it.
 
 ## Architecture
 

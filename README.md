@@ -275,8 +275,13 @@ Call `about` for the active mode and service list, and `check-auth-status` to co
 | `ICLOUD_EMAIL` | (unset) | iCloud address, cloud mode only |
 | `ICLOUD_APP_PASSWORD` | (unset) | App-specific password, cloud mode only |
 | `ICLOUD_MCP_IMSG_PATH` | (unset) | Explicit path to the `imsg` binary |
+| `READ_ONLY` | `false` | `true` registers only the read tools (see below) |
 
 Read from the environment, or from a `.env` file beside the module. See `.env.example`.
+
+### Read-only mode
+
+Set `READ_ONLY=true` to run the server without the tools that send, create, change or delete anything. Only the tools annotated `readOnlyHint: true` are registered, plus `set-mode`, so the others are neither listed nor callable: 25 of the 41 tools remain. It applies in both modes and is fixed at startup. Use it when an assistant should be able to look things up but never send a message or edit your data.
 
 ## Development
 

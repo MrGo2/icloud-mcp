@@ -35,7 +35,7 @@ const { messagesTools } = require('./messages');
 const { safariTools } = require('./safari');
 
 // All tools always available - handlers check mode and error if unsupported
-const TOOLS = [
+const ALL_TOOLS = [
   ...authTools,
   ...emailTools,
   ...calendarTools,
@@ -45,6 +45,14 @@ const TOOLS = [
   ...messagesTools,
   ...safariTools
 ];
+
+// READ_ONLY=true registers only the tools annotated readOnlyHint: true, so a
+// tool that sends, creates, changes or deletes is neither listed nor callable.
+// A tool with no annotations is left out too: the filter fails closed.
+// set-mode stays: it switches this server's backend and touches no user data.
+const TOOLS = config.READ_ONLY
+  ? ALL_TOOLS.filter(tool => tool.name === 'set-mode' || tool.annotations?.readOnlyHint === true)
+  : ALL_TOOLS;
 
 /**
  * Build a server instance with every tool registered.
@@ -62,8 +70,9 @@ function buildServer() {
     },
     {
       capabilities: { tools: { listChanged: true } },
-      // The 41-tool list is identical in both modes (mode changes behaviour,
-      // not the roster), so clients may cache it. Without this the SDK
+      // The tool list is identical in both modes (mode changes behaviour,
+      // not the roster) and READ_ONLY is fixed at startup, so clients may
+      // cache it. Without this the SDK
       // advertises ttlMs: 0 and every 2026-era client re-fetches constantly.
       cacheHints: { 'tools/list': { ttlMs: 3600000, cacheScope: 'public' } },
       instructions: `Access to Apple services in two modes.
@@ -72,7 +81,10 @@ LOCAL (default, macOS only) drives the native apps via AppleScript.
 CLOUD uses the iCloud protocols and needs an app-specific password.
 
 Reminders, Notes, Messages and Safari are LOCAL only: calling them in CLOUD
-mode returns an error. Use set-mode to switch without restarting.`
+mode returns an error. Use set-mode to switch without restarting.${config.READ_ONLY ? `
+
+This server is read-only (READ_ONLY=true): the tools that send, create, change
+or delete are not available.` : ''}`
     }
   );
 
@@ -102,6 +114,9 @@ mode returns an error. Use set-mode to switch without restarting.`
 console.error(`[icloud-mcp] Starting iCloud MCP server v${version}...`);
 console.error(`[icloud-mcp] Initial mode: ${getMode().toUpperCase()}`);
 console.error(`[icloud-mcp] Tools available: ${TOOLS.length}`);
+if (config.READ_ONLY) {
+  console.error(`[icloud-mcp] READ-ONLY: ${ALL_TOOLS.length - TOOLS.length} tools that change data are not registered`);
+}
 
 if (getMode() === 'local') {
   console.error('[icloud-mcp] Services: Email, Calendar, Contacts, Reminders, Notes, Messages, Safari');
