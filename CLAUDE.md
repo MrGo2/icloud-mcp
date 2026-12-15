@@ -181,7 +181,7 @@ Create and update accept `allDay` (date-only, exclusive end) and `recurrence` (R
 - `create-contact` - Create contact. LOCAL accepts `accountId` from
   `list-contact-accounts`. Omitting it uses the default macOS container.
   Unknown or unwritable accounts return an error. CLOUD ignores `accountId`.
-- `update-contact` - Pass the complete ID or URL. Omitted fields survive. Email and phone append unless `replaceEmail` or `replacePhone` selects one exact existing entry. CLOUD CardDAV edits are experimental. Changes to N preserve FN. PUT requires a strong ETag in `If-Match`. Re-read after HTTP 412.
+- `update-contact` - Pass the complete ID or URL. Omitted fields survive. Email and phone append unless `replaceEmail` or `replacePhone` selects one exact existing entry. Replacement preserves the label. LOCAL list and search show all values with available labels. Use the exact value alone as the selector. Ambiguous selectors fail. In both modes a missing selector target is accepted only if the destination already exists and the entire edit requires no write. Otherwise the request fails without partial changes. CLOUD CardDAV edits are experimental. Changes to N preserve FN. PUT requires a strong ETag in `If-Match`. Re-read after HTTP 412.
 - `delete-contact` - Delete contact
 - `list-contact-accounts` - List accounts (local only). Via the Contacts
   framework (CNContainer).
