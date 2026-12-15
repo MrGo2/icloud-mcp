@@ -63,10 +63,10 @@ async function handleListContacts(args) {
     let line = `${i + 1}. ${contact.displayName}`;
 
     if (contact.emails && contact.emails.length > 0) {
-      line += `\n   Email: ${contact.emails[0].value}`;
+      line += `\n   Email: ${contact.emails.map(e => e.value).join(', ')}`;
     }
     if (contact.phones && contact.phones.length > 0) {
-      line += `\n   Phone: ${contact.phones[0].value}`;
+      line += `\n   Phone: ${contact.phones.map(p => p.value).join(', ')}`;
     }
     if (contact.organization) {
       line += `\n   Company: ${contact.organization}`;
@@ -102,10 +102,10 @@ async function handleSearchContacts(args) {
     let line = `${i + 1}. ${contact.displayName}`;
 
     if (contact.emails && contact.emails.length > 0) {
-      line += `\n   Email: ${contact.emails[0].value}`;
+      line += `\n   Email: ${contact.emails.map(e => e.value).join(', ')}`;
     }
     if (contact.phones && contact.phones.length > 0) {
-      line += `\n   Phone: ${contact.phones[0].value}`;
+      line += `\n   Phone: ${contact.phones.map(p => p.value).join(', ')}`;
     }
     if (contact.organization) {
       line += `\n   Company: ${contact.organization}`;
@@ -137,19 +137,24 @@ async function handleReadContact(args) {
   const contact = local ? normalizeLocalContact(rawContact) : rawContact;
 
   const emailList = contact.emails && contact.emails.length > 0
-    ? contact.emails.map(e => `  - ${e.value} (${e.type || e.label || 'other'})`).join('\n')
+    ? contact.emails.map(e => `  - ${e.value} (${e.label || e.type || 'other'})`).join('\n')
     : '  (none)';
 
   const phoneList = contact.phones && contact.phones.length > 0
-    ? contact.phones.map(p => `  - ${p.value} (${p.type || p.label || 'other'})`).join('\n')
+    ? contact.phones.map(p => `  - ${p.value} (${p.label || p.type || 'other'})`).join('\n')
     : '  (none)';
 
-  let localDetails = '';
+  let extraDetails = '';
   if (local) {
     const addresses = rawContact.addresses.map(address =>
       `  - ${[address.street, address.city, address.state, address.zip, address.country].filter(Boolean).join(', ')} (${address.label})`
     ).join('\n');
-    localDetails = `\nDepartment: ${rawContact.department || '(not set)'}\nBirthday: ${rawContact.birthday || '(not set)'}\n\nAddresses:\n${addresses || '  (none)'}\n`;
+    extraDetails = `\nDepartment: ${rawContact.department || '(not set)'}\nBirthday: ${rawContact.birthday || '(not set)'}\n\nAddresses:\n${addresses || '  (none)'}\n`;
+  } else {
+    extraDetails = Object.entries(contact)
+      .filter(([key, value]) => !['url', 'uid', 'displayName', 'firstName', 'lastName', 'organization', 'title', 'notes'].includes(key)
+        && value?.length)
+      .map(([key, value]) => key + ': ' + JSON.stringify(value)).join('\n');
   }
 
   return formatSuccess(
@@ -167,7 +172,7 @@ ${phoneList}
 
 Organization: ${contact.organization || '(not set)'}
 Title: ${contact.title || '(not set)'}
-${localDetails}
+${extraDetails}
 Notes: ${contact.notes || '(none)'}
 
 ${local ? 'ID' : 'URL'}: ${contact.url}

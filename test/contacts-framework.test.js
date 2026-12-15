@@ -542,3 +542,37 @@ test('update-contact CLOUD guard runs before either client or executor', async t
     setMode('local');
   }
 });
+
+// Exact reproduction from dlaporte, MrGo2/icloud-mcp#45.
+const card = require('./contacts-45.json').join('\r\n');
+test('CLOUD reads grouped values, folded text and extended properties (#45)', async t => {
+  const contact = cloud.parseVCard(card);
+  assert.deepEqual(contact.emails.map(e => e.type), ['home', 'work']);
+  assert.deepEqual(contact.emails[0].types, ['internet', 'home', 'pref']);
+  assert.deepEqual(contact.phones.map(p => p.type), ['cell', 'school']);
+  assert.equal(contact.phones[1].value, '+34 600 000 002');
+  assert.equal(contact.addresses[0].city, 'Madrid');
+  assert.equal(contact.birthday, '1980-02-03');
+  assert.equal(contact.dates[0].label, 'Anniversary');
+  assert.equal(contact.relatedNames[0].label, 'Spouse');
+  assert.equal(contact.urls[0].value, 'https://example.invalid/pat');
+  assert.equal(contact.department, 'Research');
+  assert.equal(contact.nickname, 'Patty');
+  assert.deepEqual([contact.prefix, contact.middleName, contact.suffix], ['Dr.', 'Q.', 'Jr.']);
+  assert.match(contact.notes, /the card, like this\.$/);
+  setMode('cloud');
+  try {
+    t.mock.method(cloud, 'getContact', () => contact);
+    t.mock.method(cloud, 'listContacts', () => [contact]);
+    t.mock.method(cloud, 'searchContacts', () => [contact]);
+    const read = await call('read-contact', { contactUrl: contact.urls[0].value });
+    assert.match(read.content[0].text, /Madrid/);
+    for (const name of ['list-contacts', 'search-contacts']) {
+      const result = await call(name, { query: contact.emails[1].value });
+      assert.deepEqual(result.structuredContent.items, [contact]);
+      assert.match(result.content[0].text, /pat.work@example.invalid/);
+    }
+  } finally {
+    setMode('local');
+  }
+});
