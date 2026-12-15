@@ -701,7 +701,7 @@ test('CLOUD appends tel URIs only as URI values on vCard 4 and preserves text es
   }
 });
 
-test('CLOUD unsupported TEL edits abort all changes before PUT and valid retries write once', async t => {
+function mockCardDAV(t) {
   const { updateCard } = require('../contacts/update-card');
   const url = cloud.parseVCard(card).urls[0].value;
   let current;
@@ -715,6 +715,58 @@ test('CLOUD unsupported TEL edits abort all changes before PUT and valid retries
     }
   };
   t.mock.method(globalThis, 'fetch', async () => new Response(current, { headers: { etag: '"strong"' } }));
+  return {
+    puts,
+    set card(value) { current = value; },
+    get card() { return current; },
+    update: edits => updateCard(client, url, edits)
+  };
+}
+
+for (const [version, original] of [['3.0', card], ['4.0', card4]]) {
+  test(`CLOUD vCard ${version} rejects URI conflicts with text before PUT (#51)`, async t => {
+    const dav = mockCardDAV(t);
+    dav.card = original;
+    await dav.update({ phone: '+15550102' });
+    const before = dav.card;
+    assert.ok(before.includes('TEL;TYPE=CELL:+15550102'));
+    assert.ok(before.includes('TITLE:Engineer'));
+    for (const selector of [{}, { replacePhone: '+15550102' }, { replacePhone }]) {
+      for (const fields of [{ title: '' }, {}]) {
+        await assert.rejects(dav.update({ phone: 'tel:+15550102', ...selector, ...fields }), /TEL|URI|Duplicate phone/i);
+        assert.deepEqual(dav.puts, [before]);
+        assert.equal(dav.card, before);
+      }
+    }
+    await dav.update({ phone: '+15550102', title: '' });
+    assert.equal(dav.card, before.replace('TITLE:Engineer', 'TITLE:'));
+  });
+
+  test(`CLOUD vCard ${version} retries require a real URI destination (#51)`, async t => {
+    const dav = mockCardDAV(t);
+    const phone = 'tel:+15550102';
+    const typed = original.replace(school, uriSchool.replace(replacePhone, phone));
+    for (const header of ['VALUE=text', 'VALUE=uri;VALUE=text']) {
+      dav.card = typed.replace('VaLuE="UrI"', header);
+      await assert.rejects(dav.update({ phone, title: '' }), /TEL|URI|Duplicate phone/i);
+      await assert.rejects(dav.update({ phone, replacePhone: phone, title: '' }), /TEL|URI/i);
+    }
+    dav.card = typed;
+    await dav.update({ phone });
+    await dav.update({ phone, replacePhone });
+    await dav.update({ phone: '+15550102', replacePhone });
+    await assert.rejects(dav.update({ phone, replacePhone, title: '' }), /Missing phone/);
+    await assert.rejects(dav.update({ phone, replacePhone: '+34 600 000 001', title: '' }), /TEL/);
+    assert.deepEqual(dav.puts, []);
+    assert.equal(dav.card, typed);
+    await dav.update({ phone, replacePhone: phone, title: '' });
+    await dav.update({ phone, title: '' });
+    assert.deepEqual(dav.puts, [typed.replace('TITLE:Engineer', 'TITLE:')]);
+  });
+}
+
+test('CLOUD unsupported TEL edits abort all changes before PUT and valid retries write once', async t => {
+  const dav = mockCardDAV(t);
   for (const [original, edit] of [
     [card, { phone: 'tel:+15550102;ext=42' }],
     [card4, { replacePhone: '+34 600 000 002', phone: 'tel:+15550102;ext=42' }],
@@ -724,15 +776,15 @@ test('CLOUD unsupported TEL edits abort all changes before PUT and valid retries
     [uriCard, { replacePhone, phone: 'sip:15550102@example.invalid' }],
     [uriCard.replace('VaLuE="UrI"', 'VALUE=uri;VALUE=text'), { replacePhone, phone: '+15550102' }]
   ]) {
-    current = original;
-    await assert.rejects(updateCard(client, url, { title: '', ...edit }), /TEL|URI/i);
-    assert.equal(puts.length, 0);
+    dav.card = original;
+    await assert.rejects(dav.update({ title: '', ...edit }), /TEL|URI/i);
+    assert.equal(dav.puts.length, 0);
   }
-  current = uriCard.replace('TITLE:Engineer', 'TITLE:Example Corp;Research');
+  dav.card = uriCard.replace('TITLE:Engineer', 'TITLE:Example Corp;Research');
   const edit = { replacePhone, phone: '+15550102', title: '' };
-  await updateCard(client, url, edit);
-  await updateCard(client, url, edit);
-  assert.deepEqual(puts, [uriCard.replace('TITLE:Engineer', 'TITLE:').replace(replacePhone, 'tel:+15550102')]);
+  await dav.update(edit);
+  await dav.update(edit);
+  assert.deepEqual(dav.puts, [uriCard.replace('TITLE:Engineer', 'TITLE:').replace(replacePhone, 'tel:+15550102')]);
 });
 
 test('CLOUD replaces and clears entire TITLE and NOTE while preserving N and ORG components', () => {

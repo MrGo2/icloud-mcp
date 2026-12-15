@@ -181,26 +181,34 @@ function mergeVCard(data, edits) {
     const line = selected[0];
     const uri = name === 'TEL' && phoneURI(value);
     const type = name === 'TEL' && line ? phoneType(line) : undefined;
-    const appendURI = name === 'TEL' && !line && /^tel:/i.test(value);
+    const explicitURI = name === 'TEL' && /^tel:/i.test(value);
+    if (type === 'unsupported' || (type === 'text' && explicitURI)) {
+      throw new Error('Cannot safely replace this TEL value');
+    }
+    const writeURI = type === 'uri' || explicitURI;
+    if (writeURI && !uri) throw new Error('Cannot safely write this TEL URI');
+
+    // A v3 card may already contain a URI. Only a genuine URI destination
+    // makes this a retry rather than an unsupported append or a text conflict.
+    const hasURI = writeURI && entries.some(entry => phoneType(entry) === 'uri' &&
+      /^tel:/i.test(entry.value) && phoneURI(entry.value) === uri);
+    if (explicitURI && !line && !hasURI && matching('VERSION')[0].value !== '4.0') {
+      throw new Error('Cannot safely add a TEL URI to vCard 3.0');
+    }
     // Keep selectors exact. Compare destinations in their stored form so
     // retrying a bare number after it became tel:+... is a no-op.
     const matches = entry => decode(entry.value) === value ||
-      (uri && (type === 'uri' || appendURI || phoneType(entry) === 'uri') && phoneURI(entry.value) === uri);
+      (uri && (writeURI || phoneType(entry) === 'uri') && phoneURI(entry.value) === uri);
     if (entries.some(matches)) {
+      if (writeURI && !hasURI) throw new Error('Duplicate phone with incompatible TEL type');
       if (line && !matches(line)) throw new Error('Duplicate ' + field);
       if (target !== undefined && !selected.length) missingSelector = field;
       continue;
     }
     if (target !== undefined && !selected.length) throw new Error('Missing ' + field + ' replacement target');
-    if (type === 'uri' || appendURI) {
-      if (!uri || (appendURI && matching('VERSION')[0].value !== '4.0')) {
-        throw new Error('Cannot safely write this TEL URI');
-      }
+    if (writeURI) {
       write(line, header + ';VALUE=uri', uri);
     } else {
-      if (type === 'unsupported' || (type === 'text' && /^tel:/i.test(value))) {
-        throw new Error('Cannot safely replace this TEL value');
-      }
       write(line, header, encodeVCardValue(value));
     }
   }
