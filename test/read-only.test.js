@@ -47,6 +47,7 @@ test('#47 default, false and yes keep the normal registry', async t => {
   const normal = await start(t);
   const all = names(await normal.list());
   assert.ok(all.includes('delete-event'));
+  assert.ok(all.includes('update-contact'));
   // Missing eventUrl reaches validation without invoking the deletion handler.
   const response = await normal.call('delete-event');
   assert.equal(response.result.isError, true);
@@ -67,7 +68,7 @@ test('#47 read-only registration survives set-mode', async t => {
   async function checkRegistry(mode) {
     const listed = names(await server.list());
     assert.deepEqual(listed, expected);
-    for (const name of ['send-email', 'delete-event', 'create-contact', 'mark-as-read',
+    for (const name of ['send-email', 'delete-event', 'create-contact', 'update-contact', 'mark-as-read',
       'create-reminder', 'create-note', 'send-message', 'open-safari-url']) {
       assert.ok(!listed.includes(name), name);
     }
@@ -75,6 +76,8 @@ test('#47 read-only registration survives set-mode', async t => {
     assert.ok(about.result.content[0].text.includes('Mode: ' + mode));
     const denied = await server.call('delete-event');
     assert.match(denied.error.message, /Tool delete-event not found/i);
+    const update = await server.call('update-contact');
+    assert.match(update.error.message, /Tool update-contact not found/i);
   }
 
   await checkRegistry('CLOUD');
