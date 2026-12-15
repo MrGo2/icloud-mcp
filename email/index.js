@@ -1,6 +1,6 @@
 /**
  * Email module for iCloud MCP
- * Provides email tools via IMAP/SMTP
+ * Provides email tools via IMAP/SMTP or Mail.app
  */
 
 const { z } = require('zod');

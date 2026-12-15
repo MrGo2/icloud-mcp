@@ -1,6 +1,6 @@
 /**
  * Calendar module for iCloud MCP
- * Provides calendar tools via CalDAV
+ * Provides calendar tools via CalDAV or EventKit and Calendar.app
  */
 
 const { z } = require('zod');

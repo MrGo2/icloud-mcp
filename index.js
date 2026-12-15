@@ -5,16 +5,16 @@
  *
  * Provides Claude with access to Apple services:
  * - Email (via IMAP/SMTP or Mail.app)
- * - Calendar (via CalDAV or Calendar.app)
- * - Contacts (via CardDAV or Contacts.app)
+ * - Calendar (via CalDAV or EventKit and Calendar.app)
+ * - Contacts (via CardDAV or the Contacts framework)
  * - Reminders (via Reminders.app - local only)
  * - Notes (via Notes.app - local only)
  * - Messages (via Messages.app - local only)
  * - Safari (via Safari.app - local only)
  *
  * Modes (switchable at runtime via set-mode tool):
- * - LOCAL: Uses AppleScript to access native macOS apps (fast, requires Mac)
- * - CLOUD: Uses iCloud protocols (IMAP, CalDAV, CardDAV) - works from anywhere
+ * - LOCAL: Uses macOS frameworks and app automation
+ * - CLOUD: Uses iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) - works from anywhere
  */
 
 const { McpServer } = require('@modelcontextprotocol/server');
