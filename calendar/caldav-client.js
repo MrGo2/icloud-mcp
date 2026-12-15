@@ -112,6 +112,37 @@ function parseEvent(icalData, url) {
   }
 }
 
+class RecurrenceLimitError extends Error {}
+
+// For fixed intervals, jump by whole local-clock steps. Preserve the original
+// phase and include starts before the window whose duration overlaps it.
+function recurrenceIterator(event, from) {
+  const rules = event.component.getAllProperties('rrule');
+  const rule = rules.length === 1 && rules[0].getFirstValue();
+  const unit = { SECONDLY: 1, MINUTELY: 60, HOURLY: 3600 }[rule?.freq];
+  if (!unit || event.startDate.isDate || Object.keys(rule.parts).length || event.rangeExceptions.length) {
+    return event.iterator();
+  }
+  const step = unit * rule.interval;
+  const anchor = event.startDate.clone();
+  const local = anchor.zone === ICAL.Timezone.localTimezone
+    ? ICAL.Time.fromJSDate(from, false)
+    : ICAL.Time.fromJSDate(from, true).convertToZone(anchor.zone);
+  const elapsed = local.subtractDate(anchor).toSeconds() - event.duration.toSeconds();
+  const skipped = Math.floor(elapsed / step) - 1;
+  if (!Number.isFinite(skipped) || skipped <= 0) return event.iterator();
+  anchor.adjust(0, 0, 0, skipped * step);
+  if (rule.count) {
+    // COUNT includes the skipped slots. Never restart an expired series.
+    const component = new ICAL.Component(structuredClone(event.component.toJSON()), event.component.parent);
+    if (skipped >= rule.count) component.removeAllProperties('rrule');
+    else component.getFirstPropertyValue('rrule').count -= skipped;
+    if (!component.hasProperty('rrule') && !component.hasProperty('rdate')) return { next: () => null };
+    return new ICAL.RecurExpansion({ component, dtstart: anchor });
+  }
+  return event.iterator(anchor);
+}
+
 // CalDAV selects resources, not individual occurrences. Expand before the
 // global sort and count, using the same half-open window as the server.
 function eventsInWindow(data, url, from, until, limit = 50) {
@@ -149,16 +180,17 @@ function eventsInWindow(data, url, from, until, limit = 50) {
       include(event, event.startDate, event.endDate);
       continue;
     }
-    const iterator = event.iterator();
+    const iterator = recurrenceIterator(event, from);
     let remaining = limit;
     // Bound work for malformed or very high-frequency series.
     for (let steps = 0; remaining > 0; steps++) {
-      if (steps >= 100000) throw new Error('Calendar recurrence expansion limit reached');
+      if (steps >= 100000) throw new RecurrenceLimitError('Calendar recurrence expansion limit reached');
       const occurrence = iterator.next();
-      if (!occurrence || eventDate(occurrence) >= windowEnd(occurrence)) break;
+      if (!occurrence) break;
       const { item, startDate, endDate } = event.getOccurrenceDetails(occurrence);
       if (item !== event && !item.modifiesFuture()) continue;
       if (item !== event && item.recurrenceId.compare(occurrence) === 0) continue;
+      if (startDate && eventDate(startDate) >= windowEnd(startDate)) break;
       const before = results.length;
       include(item, startDate, endDate);
       if (results.length > before) remaining--;
@@ -197,10 +229,12 @@ async function listEvents(count = 25, daysAhead = 30) {
             allEvents.push(event);
           }
         } catch (error) {
+          if (error instanceof RecurrenceLimitError) throw error;
           console.error('Error expanding calendar object:', error.message);
         }
       }
     } catch (error) {
+      if (error instanceof RecurrenceLimitError) throw error;
       console.error(`Error fetching from calendar ${calendar.displayName}:`, error.message);
     }
   }

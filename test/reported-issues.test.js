@@ -89,6 +89,26 @@ function marchEvents(data) {
   return eventsInWindow(data, 'weekly-1.ics', new Date('2026-03-23'), new Date('2026-04-06'));
 }
 
+test('#50 include earlier THISANDFUTURE meetings before the original slot', () => {
+  const { changed } = weeklyMeeting();
+  const earlier = changed.replace('RECURRENCE-ID;', 'RECURRENCE-ID;RANGE=THISANDFUTURE;')
+    .replace('20260330T110000', '20260330T090000').replace('20260330T120000', '20260330T100000');
+  const events = eventsInWindow(earlier, 'weekly-1.ics',
+    new Date('2026-04-06T06:00Z'), new Date('2026-04-06T07:30Z'));
+  assert.deepEqual(events.map(e => e.start.toISOString()), ['2026-04-06T07:00:00.000Z']);
+});
+
+test('#50 seek past 100000 historical slots without losing interval alignment', () => {
+  const { data } = weeklyMeeting();
+  const events = eventsInWindow(data.replace('FREQ=WEEKLY', 'FREQ=MINUTELY;INTERVAL=10'),
+    'weekly-1.ics', new Date('2026-03-30T08:03Z'), new Date('2026-03-30T08:14Z'));
+  assert.equal(events.length, 7);
+  assert.equal(events[0].start.toISOString(), '2026-03-30T07:10:00.000Z');
+  assert.equal(events[6].start.toISOString(), '2026-03-30T08:10:00.000Z');
+  const expired = data.replace('FREQ=WEEKLY', 'FREQ=MINUTELY;INTERVAL=10;COUNT=100001');
+  assert.deepEqual(marchEvents(expired), []);
+});
+
 test('#44 list the weekly Madrid meeting across the DST boundary', () => {
   const { data, changed } = weeklyMeeting();
   const events = marchEvents(data);
