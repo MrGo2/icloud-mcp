@@ -103,6 +103,44 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
     assert(threw && fake.state.deleted === null);
   });
 
+  await check('switching LOCAL to CLOUD rejects account before any IMAP call', async () => {
+    const config = require('../config');
+    const mode = require('../mode');
+    const { emailTools } = require('../email');
+    const imap = require('../email/imap-client');
+    const previous = mode.getMode();
+    const mac = config.IS_MACOS;
+    const calls = [];
+    const originals = {};
+    const handler = name => emailTools.find(tool => tool.name === name).handler;
+    try {
+      for (const method of ['listEmails', 'readEmail', 'searchEmails', 'markAsRead']) {
+        originals[method] = imap[method];
+        imap[method] = async () => { calls.push(method); return []; };
+      }
+      config.IS_MACOS = true;
+      mode.setMode('local');
+      fake = fakeMail();
+      const read = await handler('read-email')({ uid: '30372' });
+      assert(!read.isError && read.content[0].text.includes('Test message'));
+      mode.setMode('cloud');
+      const results = [];
+      for (const name of ['mark-as-read', 'read-email', 'list-emails', 'search-emails']) {
+        for (const account of ['Work', '']) {
+          results.push(await handler(name)({ uid: '30372', account }));
+        }
+      }
+      assert(!calls.length, 'unexpected IMAP calls: ' + calls.join(', '));
+      assert(results.every(r => r.isError && /account.*local/i.test(r.content[0].text)));
+      const unscoped = await handler('list-emails')({});
+      assert(!unscoped.isError && calls.join() === 'listEmails');
+    } finally {
+      Object.assign(imap, originals);
+      mode.setMode(previous);
+      config.IS_MACOS = mac;
+    }
+  });
+
   console.log('\n' + '='.repeat(56));
   console.log(fail === 0 ? 'ALL PASS (' + pass + ')' : 'PASS ' + pass + '  FAIL ' + fail);
   process.exit(fail === 0 ? 0 : 1);

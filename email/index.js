@@ -27,6 +27,15 @@ function normalizeEmail(email, local) {
   return { ...email, ref: String(email.uid), unread: !(email.flags || []).includes('\\Seen') };
 }
 
+// A Mail.app ID can coincide with an unrelated IMAP UID after a mode switch.
+function useLocalMail(account) {
+  const local = isLocalMode();
+  if (!local && account !== undefined) {
+    throw new Error('The account filter requires LOCAL mode. In CLOUD, use a UID from the current mailbox.');
+  }
+  return local;
+}
+
 /**
  * Handler: List emails
  */
@@ -34,7 +43,7 @@ async function handleListEmails(args) {
   const folder = args.folder || 'inbox';
   const count = Math.min(args.count || 25, config.DEFAULTS.MAX_RESULTS);
 
-  const local = isLocalMode();
+  const local = useLocalMail(args.account);
   const emails = (local
     ? await localClient.listEmails(folder, count, args.account)
     : await cloudClient.listEmails(folder, count)
@@ -62,7 +71,7 @@ async function handleReadEmail(args) {
   }
 
   const folder = args.folder || 'inbox';
-  const local = isLocalMode();
+  const local = useLocalMail(args.account);
 
   const email = local
     ? await localClient.readEmail(args.uid, folder, args.account)
@@ -117,13 +126,17 @@ async function handleSendEmail(args) {
 
   if (!result.success) return formatError(new Error('Failed to send email'));
 
+  if (result.rejectedCount > 0) {
+    const summary = `Partial SMTP delivery: ${result.acceptedCount} accepted, ${result.rejectedCount} rejected. Do not resend.`;
+    return formatSuccess(result.savedToSent === false ? summary + '\nWARNING: Sent copy unconfirmed.' : summary);
+  }
+
   const lines = ['Email sent successfully!', ''];
   if (result.from) lines.push('From: ' + result.from);
   lines.push('To: ' + args.to);
   if (args.cc) lines.push('CC: ' + args.cc);
   lines.push('Subject: ' + args.subject);
   if (result.messageId) lines.push('Message ID: ' + result.messageId);
-  if (result.rejected?.length) lines.push('Rejected recipients: ' + result.rejected.join(', '));
   if (result.savedToSent) lines.push('Saved to Sent');
   if (result.savedToSent === false) {
     lines.push('WARNING: Sent copy unconfirmed. SMTP already accepted the message. Do not resend.');
@@ -144,7 +157,7 @@ async function handleSearchEmails(args) {
   if (args.query) criteria.text = args.query;
   if (args.unreadOnly) criteria.unseen = true;
 
-  const local = isLocalMode();
+  const local = useLocalMail(args.account);
   let raw;
   let scope;
   if (local) {
@@ -204,7 +217,7 @@ async function handleMarkAsRead(args) {
   const folder = args.folder || 'inbox';
   const isRead = args.isRead !== false;
 
-  if (isLocalMode()) {
+  if (useLocalMail(args.account)) {
     await localClient.markAsRead(args.uid, isRead, folder, args.account);
   } else {
     await cloudClient.markAsRead(args.uid, folder, isRead);

@@ -28,7 +28,7 @@ const SMTP_CLIENT = path.join(__dirname, '..', 'email', 'smtp-client.js');
  * IMAP append that either succeeds or throws. Returns the module plus what the
  * stubs recorded.
  */
-function load({ from = {}, saveToSent = true, appendError = null } = {}) {
+function load({ from = {}, saveToSent = true, appendError = null, rejectBcc = false } = {}) {
   const rec = { sends: 0, sent: null, appended: null };
   const config = require('../config');
   const env = {
@@ -57,6 +57,10 @@ function load({ from = {}, saveToSent = true, appendError = null } = {}) {
         sendMail: async (msg) => {
           rec.sends++;
           rec.sent = msg;
+          if (rejectBcc) {
+            return { accepted: ['a@x.com'], rejected: ['hidden@x.com'],
+              response: 'Rejected hidden@x.com', rejectedErrors: [new Error('Rejected hidden@x.com')] };
+          }
           return { messageId: '<transport@x>', accepted: msg.envelope.to, rejected: [] };
         }
       })
@@ -170,7 +174,7 @@ const header = (raw, name) => {
       eq(rec.sends, 1);
       eq(res.success, true);
       eq(res.savedToSent, false);
-      eq(res.saveToSentError, 'Mailbox does not exist');
+      assert(!JSON.stringify(res).includes('Mailbox does not exist'));
     } finally { restore(); }
   });
 
@@ -181,9 +185,39 @@ const header = (raw, name) => {
       eq(rec.appended, null);
       eq(res.success, true);
       eq(res.savedToSent, null);
-      eq(res.saveToSentError, null);
     } finally { restore(); }
   });
+
+  async function checkPartialDelivery(appendError) {
+    const mode = require('../mode');
+    const previous = mode.getMode();
+    const { mod, rec, restore } = load({ rejectBcc: true, appendError });
+    const send = mod.sendEmail;
+    let delivery;
+    mod.sendEmail = async args => (delivery = await send(args));
+    try {
+      mode.setMode('cloud');
+      const tool = require('../email').emailTools.find(t => t.name === 'send-email');
+      const result = await tool.handler({ to: 'a@x.com', bcc: 'hidden@x.com', subject: 's', body: 'b' });
+      eq(rec.sends, 1);
+      assert(!result.isError);
+      assert(!JSON.stringify(result).includes('hidden@x.com'), 'handler exposed Bcc');
+      assert(!JSON.stringify(delivery).includes('hidden@x.com'), 'SMTP result exposed Bcc');
+      eq(delivery, { success: true, acceptedCount: 1, rejectedCount: 1, savedToSent: !appendError });
+      const text = result.content[0].text;
+      assert(!text.includes('@') && /1 accepted.*1 rejected/i.test(text), text);
+      assert(/do not resend/i.test(text), text);
+      eq(/sent copy unconfirmed/i.test(text), !!appendError);
+    } finally {
+      delete require.cache[require.resolve('../email')];
+      mode.setMode(previous);
+      restore();
+    }
+  }
+  await check('partial SMTP delivery exposes only counts and warns against resending',
+    () => checkPartialDelivery(null));
+  await check('partial delivery with failed APPEND keeps both warnings private',
+    () => checkPartialDelivery('Rejected hidden@x.com'));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

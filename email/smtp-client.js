@@ -83,30 +83,31 @@ async function sendEmail({ to, cc, bcc, subject, body, isHtml = false }) {
 
     // Best-effort: a failed APPEND must not be reported as a failed send,
     // because the message has already left. Surface it instead.
-    let savedToSent = saveToSent ? false : null;
-    let saveToSentError = null;
+    let savedToSent = null;
     if (saveToSent) {
       try {
         await imapClient.appendToFolder(sentCopy, 'sent');
         savedToSent = true;
-      } catch (err) {
-        saveToSentError = err?.message || 'IMAP APPEND failed';
+      } catch {
+        // Server diagnostics can include addresses. Report only the copy status.
+        savedToSent = false;
       }
     }
 
-    return {
+    const delivery = {
       success: true,
-      messageId: messageId || info.messageId,
-      from: envelope.from,
-      accepted: info.accepted,
-      rejected: info.rejected,
-      savedToSent,
-      saveToSentError
+      acceptedCount: info.accepted?.length ?? 0,
+      rejectedCount: info.rejected?.length ?? 0,
+      savedToSent
     };
+    if (delivery.rejectedCount) return delivery;
+    return { ...delivery, messageId: messageId || info.messageId, from: envelope.from };
   } catch (error) {
     if (error.message?.includes('auth') || error.code === 'EAUTH') {
       throw new Error('UNAUTHORIZED');
     }
+    // Transport errors can quote rejected envelope recipients, including Bcc.
+    if (bcc) throw new Error('SMTP delivery unconfirmed. Check delivery before retrying.');
     throw error;
   }
 }
