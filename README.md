@@ -115,7 +115,7 @@ In LOCAL mode, `list-contacts` and `search-contacts` show all email addresses an
 
 In both modes, if the old value is missing, a retry succeeds without writing only when the new value is already present and the entire request leaves the contact unchanged. If any field would change, the whole request fails. Read the contact again before revising the edit.
 
-CLOUD `update-contact` is experimental. It preserves the formatted vCard name (`FN`) when editing structured names (`N`), so the displayed name may stay the same. It requires a strong ETag and sends it with `If-Match`. On HTTP 412, read the contact again and review the changes before editing.
+CLOUD `update-contact` is experimental. Tests use a simulated CardDAV transport. The live GET/PUT round trip against iCloud remains unverified. It preserves the formatted vCard name (`FN`) when editing structured names (`N`), so the displayed name may stay the same. It requires a strong ETag and sends it with `If-Match`. On HTTP 412, read the contact again and review the changes before editing.
 
 ### Reminders (local only)
 
