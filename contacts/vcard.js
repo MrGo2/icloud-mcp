@@ -195,10 +195,14 @@ function mergeVCard(data, edits) {
     if (explicitURI && !line && !hasURI && matching('VERSION')[0].value !== '4.0') {
       throw new Error('Cannot safely add a TEL URI to vCard 3.0');
     }
-    // Keep selectors exact. Compare destinations in their stored form so
-    // retrying a bare number after it became tel:+... is a no-op.
-    const matches = entry => decode(entry.value) === value ||
-      (uri && (writeURI || phoneType(entry) === 'uri') && phoneURI(entry.value) === uri);
+    // Text escapes the extension delimiter. Compare its decoded value with
+    // the requested destination, but keep URI syntax and selectors intact.
+    const matches = entry => {
+      const entryType = name === 'TEL' ? phoneType(entry) : 'text';
+      const stored = entryType === 'text' ? decode(entry.value) : entry.value;
+      return stored === value ||
+        (uri && (writeURI || entryType === 'uri') && phoneURI(stored) === uri);
+    };
     if (entries.some(matches)) {
       if (writeURI && !hasURI) throw new Error('Duplicate phone with incompatible TEL type');
       if (line && !matches(line)) throw new Error('Duplicate ' + field);

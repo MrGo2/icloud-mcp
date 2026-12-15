@@ -724,6 +724,51 @@ function mockCardDAV(t) {
 }
 
 for (const [version, original] of [['3.0', card], ['4.0', card4]]) {
+  test(`CLOUD vCard ${version} compares escaped and literal TEL extensions before PUT (#51)`, async t => {
+    const dav = mockCardDAV(t);
+    const phone = '+15550102;ext=42';
+    const written = mergeVCard(original, { phone });
+    const escaped = '+15550102\\;ext=42';
+    assert.ok(written.includes('TEL;TYPE=CELL:' + escaped));
+    for (const text of [written, written.replace(escaped, phone)]) {
+      for (const selector of [{}, { replacePhone }]) {
+        const before = selector.replacePhone ? text.replace(school, uriSchool) : text;
+        dav.card = before;
+        for (const fields of [{ title: '' }, {}]) {
+          await assert.rejects(dav.update({ ...selector, phone: 'tel:' + phone, ...fields }), /Duplicate phone|TEL URI/);
+          assert.equal(dav.card, before);
+          assert.equal(dav.puts.length, 0);
+        }
+      }
+    }
+    const grouped = original.replace(school, 'item2.TEL;VALUE="TEXT":' + escaped);
+    dav.card = grouped;
+    await assert.rejects(dav.update({ phone: 'tel:' + phone, title: '' }), /Duplicate phone|TEL URI/);
+    assert.equal(dav.card, grouped);
+    assert.equal(dav.puts.length, 0);
+  });
+
+  test(`CLOUD vCard ${version} distinguishes extensions and keeps exact TEL selectors on retry (#51)`, async t => {
+    const dav = mockCardDAV(t);
+    const phone = '+15550102;ext=42';
+    const other = '+15550102;ext=43';
+    const typed = original.replace(school, uriSchool.replace(replacePhone, 'tel:' + phone));
+    dav.card = typed;
+    await dav.update({ phone });
+    await assert.rejects(dav.update({ replacePhone: phone, phone: other, title: '' }), /Missing phone/);
+    await assert.rejects(dav.update({ replacePhone: '+34 600 000 001', phone, title: '' }), /Duplicate phone/);
+    assert.equal(dav.card, typed);
+    assert.equal(dav.puts.length, 0);
+    const both = mergeVCard(typed, { phone: other });
+    assert.ok(both.includes('TEL;TYPE=CELL:+15550102\\;ext=43'));
+    dav.card = both;
+    const edit = { replacePhone: 'tel:' + phone, phone: 'tel:+15550102;ext=44' };
+    await dav.update(edit);
+    await dav.update(edit);
+    assert.deepEqual(dav.puts, [both.replace('tel:' + phone, edit.phone)]);
+    assert.equal(cloud.parseVCard(dav.card).phones[1].label, 'School');
+  });
+
   test(`CLOUD vCard ${version} rejects URI conflicts with text before PUT (#51)`, async t => {
     const dav = mockCardDAV(t);
     dav.card = original;
