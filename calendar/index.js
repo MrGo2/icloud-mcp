@@ -49,11 +49,26 @@ function normalizeCalendar(calendar, local) {
 const WINDOW_ARGS = ['start', 'end', 'offset', 'calendarNames'];
 // EventKit shortens a longer window to its first four years.
 const MAX_WINDOW_DAYS = 1460;
+// Offset pagination expands each series from the window start. Bound that
+// prefix independently of the 100000-slot guard for rejected occurrences.
+const MAX_OFFSET = 200000;
+const windowDate = () => z.iso.datetime({ local: true, offset: true });
+const listInput = z.object({
+  count: z.number().int().min(1).max(50).optional().describe('Number of events to retrieve (default: 25, max: 50)'),
+  daysAhead: z.number().int().min(1).max(365).optional().describe('Number of days to look ahead (default: 30). Ignored when end is given'),
+  start: windowDate().optional().describe('Start of the window, inclusive, as an ISO 8601 date-time: 2026-01-15T00:00:00 is read in the server\'s time zone, 2026-01-15T08:00:00Z and 2026-01-15T00:00:00-08:00 are absolute. May be in the past (default: now)'),
+  end: windowDate().optional().describe('End of the window, exclusive, in the same format (default: daysAhead days after start; at most 4 years after start)'),
+  offset: z.number().int().min(0).max(MAX_OFFSET).optional().describe(`Events to skip (default 0, maximum ${MAX_OFFSET}). Needs start. Use smaller windows for longer lists.`),
+  calendarNames: z.array(z.string().min(1)).min(1).optional().describe('Only events from the calendars with these names, as list-calendars shows them (default: every calendar)')
+});
 
 /**
  * Handler: List events
  */
 async function handleListEvents(args) {
+  const parsed = listInput.safeParse(args);
+  if (!parsed.success) return formatError(parsed.error);
+  args = parsed.data;
   const count = Math.min(args.count || 25, config.DEFAULTS.MAX_RESULTS);
   const daysAhead = args.daysAhead || 30;
 
@@ -93,6 +108,9 @@ async function handleListEvents(args) {
     result.start = page.start.toISOString();
     result.source = page.source;
     result.hasMore = raw.length > count;
+    if (result.hasMore && offset + count > MAX_OFFSET) {
+      return formatError(new Error('Too many events to continue paging. Read a shorter date window.'));
+    }
     if (result.hasMore) result.nextOffset = offset + count;
   }
 
@@ -253,9 +271,6 @@ async function handleListCalendars() {
 // the rule part by part before it reaches AppleScript or iCalendar.
 const recurrenceSchema = z.string().max(512).regex(RECURRENCE_INPUT, 'recurrence may only contain letters, digits and = ; , : + -');
 const RRULE_EXAMPLES = 'e.g. FREQ=YEARLY, FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;COUNT=12';
-// 2026-01-15T00:00:00 (the server's time zone), ...Z or ...-08:00. Not a bare date.
-const windowDate = () => z.iso.datetime({ local: true, offset: true });
-
 // Tool definitions
 const calendarTools = [
   {
@@ -264,19 +279,12 @@ const calendarTools = [
       ...listOutput('Calendar events'),
       start: z.string().optional().describe('Start of the window that was read (ISO 8601), when start, end, offset or calendarNames was passed. Pass it back as start to read the next page'),
       hasMore: z.boolean().optional().describe('Whether events remain in the window after this page, when start, end, offset or calendarNames was passed'),
-      nextOffset: z.number().int().optional().describe('The offset of the next page, present when hasMore is true'),
+      nextOffset: z.number().int().min(1).max(MAX_OFFSET).optional().describe('The offset of the next page, present when hasMore is true'),
       source: z.string().optional().describe('The backend that listed the window: EventKit, Calendar.app or CalDAV. They list recurring events differently, so if it differs between two pages of one window, start again at offset 0')
     },
     title: 'List Events',
     description: 'Lists calendar events, soonest first. With only count and daysAhead it returns the first upcoming events of a look-ahead window (30 days by default, up to 365) and does not say whether more remain. Passing start, end, offset or calendarNames reads a window of your choice instead, past dates included, one page of count events at a time: the result then reports start, hasMore, nextOffset and source, and the next page is the same call with that start and with offset set to nextOffset. Each event carries its title, start and end times, all-day status, recurrence rule when available, and the ref handle that update-event and delete-event take as their eventUrl argument.',
-    inputSchema: {
-      count: z.number().int().min(1).max(50).optional().describe('Number of events to retrieve (default: 25, max: 50)'),
-      daysAhead: z.number().int().min(1).max(365).optional().describe('Number of days to look ahead (default: 30). Ignored when end is given'),
-      start: windowDate().optional().describe('Start of the window, inclusive, as an ISO 8601 date-time: 2026-01-15T00:00:00 is read in the server\'s time zone, 2026-01-15T08:00:00Z and 2026-01-15T00:00:00-08:00 are absolute. May be in the past (default: now)'),
-      end: windowDate().optional().describe('End of the window, exclusive, in the same format (default: daysAhead days after start; at most 4 years after start)'),
-      offset: z.number().int().min(0).optional().describe('Number of events of the window to skip, to read its next page (default: 0). Needs start'),
-      calendarNames: z.array(z.string().min(1)).min(1).optional().describe('Only events from the calendars with these names, as list-calendars shows them (default: every calendar)')
-    },
+    inputSchema: listInput.shape,
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleListEvents, 'list-events')
   },
@@ -318,7 +326,7 @@ const calendarTools = [
   {
     name: 'delete-event',
     title: 'Delete Event',
-    description: 'Deletes a calendar event. In local mode, every occurrence of a recurring event shares the series UID, so this acts on the whole series, not one occurrence.',
+    description: 'Deletes a calendar event. Recurring local events require full EventKit access. In local mode, every occurrence of a recurring event shares the series UID, so this acts on the whole series, not one occurrence.',
     inputSchema: {
       eventUrl: z.string().describe('Event handle from list-events: the URL in cloud mode, the UID in local mode')
     },

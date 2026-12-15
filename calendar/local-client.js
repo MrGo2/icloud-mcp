@@ -198,7 +198,8 @@ function sortAndSlice(events, count, page) {
   // The stores promise no order for events that start together, and the pages
   // of a window must agree on one: by id, then by calendar.
   events.sort((a, b) => new Date(a.startDate) - new Date(b.startDate)
-    || (page ? compare(a.id, b.id) || compare(a.calendar, b.calendar) : 0));
+    || (page ? compare(a.id, b.id) || compare(a.calendar, b.calendar)
+      || compare(a.endDate, b.endDate) || compare(a.summary, b.summary) || compare(a.location, b.location) : 0));
   const offset = page ? asInt(page.offset, 0) : 0;
   return events.slice(offset, offset + asInt(count, 25));
 }
@@ -448,16 +449,16 @@ async function eventKitSeriesAction(eventId, action) {
       if (ev) {
         out.found = true;
         if (${JSON.stringify(action)} === 'delete') {
-          store.removeEventSpanCommitError(ev, ${asInt(EK_SPAN_FUTURE_EVENTS, 1)}, true, null);
-          out.done = fetch() === null;
+          const removed = store.removeEventSpanCommitError(ev, ${asInt(EK_SPAN_FUTURE_EVENTS, 1)}, true, null);
+          out.done = isTrue(removed) && fetch() === null;
         } else {
           const rules = ev.recurrenceRules;
           const copy = [];
           if (rules && !rules.isNil()) for (let i = 0; i < rules.count; i++) copy.push(rules.objectAtIndex(i));
           copy.forEach((rule) => ev.removeRecurrenceRule(rule));
-          store.saveEventSpanCommitError(ev, ${asInt(EK_SPAN_FUTURE_EVENTS, 1)}, true, null);
+          const saved = store.saveEventSpanCommitError(ev, ${asInt(EK_SPAN_FUTURE_EVENTS, 1)}, true, null);
           const again = fetch();
-          out.done = !!again && !isTrue(again.hasRecurrenceRules);
+          out.done = isTrue(saved) && !!again && !isTrue(again.hasRecurrenceRules);
         }
       }
     }
@@ -472,13 +473,14 @@ async function eventKitSeriesAction(eventId, action) {
 
 /**
  * Turn a recurring event into a single one, checking the result each time:
- * EventKit when it has full access, then Calendar.app with "" and
- * missing value, and as a last resort a rule that repeats once
- * (FREQ=DAILY;COUNT=1), which leaves exactly the original occurrence.
+ * only an absent or empty rule counts as success.
  */
 async function clearRecurrence(eventId) {
   const ek = await eventKitSeriesAction(eventId, 'clear-recurrence');
   if (ek.done) return { success: true, method: 'eventkit' };
+  if (ek.found || String(ek.status).startsWith('error:')) {
+    return { success: false, message: 'EventKit could not confirm recurrence removal. Check Calendar before trying again' };
+  }
 
   const script = `
     tell application "Calendar"
@@ -496,23 +498,17 @@ async function clearRecurrence(eventId) {
       end try
       set r to recurrence of theEvent
       if r is missing value or r is "" then return "cleared:missing-value"
-      set recurrence of theEvent to "FREQ=DAILY;COUNT=1"
-      set r to recurrence of theEvent
-      if r contains "COUNT=1" then return "cleared:count-1"
       return "failed:" & r
     end tell
   `;
   const result = await runAppleScript(script);
   if (result === 'not found') return { success: false, message: 'Event not found' };
   const method = result.replace(/^(cleared|failed):/, '');
-  if (result.startsWith('cleared:')) {
+  if (['cleared:none', 'cleared:empty', 'cleared:missing-value'].includes(result)) {
     if (method !== 'none' && method !== 'empty') {
       console.error(`[icloud-mcp] update-event: recurrence cleared via ${method} (EventKit status ${ek.status})`);
     }
-    const note = method === 'count-1'
-      ? 'Calendar.app would not drop the rule, so it now repeats once (FREQ=DAILY;COUNT=1): a single occurrence.'
-      : undefined;
-    return { success: true, method, note };
+    return { success: true, method };
   }
   return { success: false, message: `Calendar.app kept the recurrence (${method})` };
 }
@@ -553,36 +549,23 @@ async function deleteEvent(eventId) {
   const ek = await eventKitSeriesAction(eventId, 'delete');
   if (ek.done) return { success: true, method: 'eventkit', message: 'Event deleted successfully' };
 
-  // Calendar.app reports success on a recurring event and keeps the series,
-  // so every attempt is checked by counting what is left. The last one makes
-  // the series repeat once before deleting it, and restores the rule if that
-  // fails too.
+  // A failed EventKit write may have taken effect. Never issue another delete.
+  if (ek.found || String(ek.status).startsWith('error:')) {
+    return { success: false, message: 'EventKit could not confirm deletion. Check Calendar before trying again' };
+  }
+
+  // Never rewrite a series to make it deletable.
   const uid = escapeAppleScript(eventId);
   const left = `(count of (every event of theCal whose uid is "${uid}"))`;
   const script = `
     tell application "Calendar"
       ${findEventStmts(eventId)}
       if theEvent is missing value then return "not found"
-      try
-        delete theEvent
-      end try
-      if ${left} is 0 then return "deleted:direct"
-      try
-        delete (every event of theCal whose uid is "${uid}")
-      end try
-      if ${left} is 0 then return "deleted:whose"
-      set theEvent to first event of theCal whose uid is "${uid}"
       set original to recurrence of theEvent
-      if original is missing value or original is "" then return "failed:single"
-      try
-        set recurrence of theEvent to "FREQ=DAILY;COUNT=1"
-        delete theEvent
-      end try
-      if ${left} is 0 then return "deleted:count-1"
-      try
-        set recurrence of (first event of theCal whose uid is "${uid}") to original
-      end try
-      return "failed:recurring"
+      if original is not missing value and original is not "" then return "failed:recurring"
+      delete theEvent
+      if ${left} is 0 then return "deleted:direct"
+      return "failed:single"
     end tell
   `;
 
@@ -590,16 +573,12 @@ async function deleteEvent(eventId) {
   if (result === 'not found') {
     return { success: false, message: 'Event not found' };
   }
-  const method = result.replace(/^(deleted|failed):/, '');
-  if (result.startsWith('deleted:')) {
-    if (method !== 'direct') {
-      console.error(`[icloud-mcp] delete-event: deleted via ${method} (EventKit status ${ek.status})`);
-    }
-    return { success: true, method, message: 'Event deleted successfully' };
+  if (result === 'deleted:direct') {
+    return { success: true, method: 'direct', message: 'Event deleted successfully' };
   }
   return {
     success: false,
-    message: method === 'recurring'
+    message: result === 'failed:recurring'
       ? 'Calendar.app did not delete this recurring event; delete it in Calendar, or grant full Calendars access so EventKit can'
       : 'Calendar.app did not delete the event'
   };

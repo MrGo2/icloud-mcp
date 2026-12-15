@@ -39,7 +39,18 @@ let appleScriptResult = 'UID-1';
 // report which attempt worked after checking the result.
 let clearReply = 'cleared:empty';
 let deleteReply = 'deleted:direct';
+const dav = require('tsdav');
 const icsSent = [];
+const writes = [];
+const eventUrl = 'https://caldav.example/cal/weekly-1.ics';
+let httpStatus = 201, etag = '"weekly-1"';
+// Use tsdav's real request builders but never send a network request.
+async function captureWrite(url, options) {
+  const headers = new Headers(options.headers);
+  if (headers.get('If-None-Match') === '*') icsSent.push(options.body);
+  else writes.push({ url, method: options.method, etag: headers.get('If-Match') });
+  return new Response(null, { status: httpStatus });
+}
 let listedEvents = [];
 
 const realRequire = Module.prototype.require;
@@ -67,7 +78,12 @@ Module.prototype.require = function (id) {
       DAVClient: class {
         async login() {}
         async fetchCalendars() { return [{ url: 'https://caldav.example/cal/', displayName: 'Test' }]; }
-        async createCalendarObject({ iCalString }) { icsSent.push(iCalString); return { url: 'https://caldav.example/cal/x.ics' }; }
+        async createCalendarObject(params) { return dav.createCalendarObject({ ...params, fetch: captureWrite }); }
+        async fetchCalendarObjects() {
+          return [{ url: eventUrl, data: lastIcs().replace(/^UID:.+$/m, 'UID:weekly-1'), etag }];
+        }
+        async updateCalendarObject(params) { return dav.updateCalendarObject({ ...params, fetch: captureWrite }); }
+        async deleteCalendarObject(params) { return dav.deleteCalendarObject({ ...params, fetch: captureWrite }); }
       }
     };
   }
@@ -234,10 +250,10 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     await local.updateEvent('UID-1', { recurrence: '' });
     assert(scripts[0].includes("ObjC.import('EventKit')") && scripts[0].includes('removeRecurrenceRule'), 'EventKit not tried first');
     const s = lastScript();
-    const order = ['set recurrence of theEvent to ""', 'set recurrence of theEvent to missing value', 'set recurrence of theEvent to "FREQ=DAILY;COUNT=1"']
+    const order = ['set recurrence of theEvent to ""', 'set recurrence of theEvent to missing value']
       .map(step => s.indexOf(step));
-    assert(order.every(i => i !== -1) && order[0] < order[1] && order[1] < order[2], 'attempts missing or out of order');
-    assert((s.match(/set r to recurrence of theEvent/g) || []).length === 4, 'not every attempt is checked');
+    assert(order.every(i => i !== -1) && order[0] < order[1], 'attempts missing or out of order');
+    assert((s.match(/set r to recurrence of theEvent/g) || []).length === 3, 'not every attempt is checked');
   });
 
   await check('a recurrence Calendar.app will not drop is an error, not a silent success', async () => {
@@ -248,13 +264,23 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     } finally { clearReply = 'cleared:empty'; }
   });
 
-  await check('delete checks what is left after each attempt and restores the rule on failure', async () => {
-    const r = await local.deleteEvent('UID-1');
-    assert(r.success === true && r.method === 'direct', JSON.stringify(r));
+  await check('weekly-1 COUNT=12 cannot be reported as cleared or rewritten to delete', async () => {
+    clearReply = 'failed:FREQ=MONTHLY;COUNT=12';
+    try {
+      const r = await local.updateEvent('weekly-1', { recurrence: '' });
+      assert(!r.success && !lastScript().includes('contains "COUNT=1"'), 'COUNT=12 matches COUNT=1');
+      await local.deleteEvent('weekly-1');
+      assert(!lastScript().includes('set recurrence'), 'delete rewrites recurrence');
+    } finally { clearReply = 'cleared:empty'; }
+  });
+
+  await check('delete refuses a recurring UID before any Calendar.app mutation', async () => {
+    const r = await local.deleteEvent('weekly-1');
+    assert(r.success && r.method === 'direct');
     const s = lastScript();
-    assert((s.match(/count of \(every event of theCal whose uid is "UID-1"\)/g) || []).length === 3, 'an attempt is not checked');
-    assert(s.indexOf('delete theEvent') < s.indexOf('delete (every event of theCal'), 'direct delete not first');
-    assert(/set recurrence of \(first event of theCal whose uid is "UID-1"\) to original/.test(s), 'rule not restored on failure');
+    assert(s.includes('return "failed:recurring"') && s.indexOf('return "failed:recurring"') < s.indexOf('delete theEvent'));
+    assert(s.includes('count of (every event of theCal whose uid is "weekly-1")'));
+    assert(!s.includes('set recurrence') && !s.includes('delete (every event'));
   });
 
   await check('a recurring event Calendar.app will not delete is an error', async () => {
@@ -330,6 +356,32 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     await cloud.createEvent({ summary: 'Title\rATTENDEE:mailto:attacker@example.com', start: '2026-12-21T09:00:00Z', end: '2026-12-21T10:00:00Z' });
     assert(!/[\r\n]ATTENDEE/.test(lastIcs()), 'injected a property');
   });
+
+  const monthly = { summary: 'Weekly sync', start: '2022-03-07T09:00:00Z', end: '2022-03-07T10:00:00Z', recurrence: 'FREQ=MONTHLY;COUNT=12' };
+  const change = () => cloud.updateEvent(eventUrl, { recurrence: monthly.recurrence });
+  const remove = () => cloud.deleteEvent(eventUrl);
+  await cloud.createEvent(monthly);
+  for (const [name, action] of [['create', () => cloud.createEvent(monthly)], ['update', change], ['delete', remove]]) {
+    await check(name + ' rejects HTTP 412 without retry', async () => {
+      httpStatus = 412;
+      const before = writes.length + icsSent.length;
+      try {
+        await rejects(action, /412/);
+        assert(writes.length + icsSent.length === before + 1);
+      } finally { httpStatus = 204; }
+    });
+  }
+  for (const [name, action] of [['update', change], ['delete', remove]]) {
+    await check(name + ' requires and sends a strong ETag', async () => {
+      const before = writes.length;
+      try {
+        for (etag of [undefined, '', '*', 'W/"weekly-1"', 'weekly-1']) await rejects(action, /ETag/);
+        assert(writes.length === before);
+      } finally { etag = '"weekly-1"'; }
+      assert((await action()).success && writes.at(-1).etag === etag);
+      assert(writes.at(-1).url === eventUrl && writes.at(-1).method === (name === 'update' ? 'PUT' : 'DELETE'));
+    });
+  }
 
   console.log('\nCLOUD update-event (property merge)');
 
@@ -482,11 +534,12 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     assert(!r.isError && /recurrence: removed/.test(r.content[0].text), r.content[0].text);
   });
 
-  await check('update-event explains the repeat-once fallback', async () => {
-    clearReply = 'cleared:count-1';
+  await check('COUNT=12 is still a recurrence after a refused clear', async () => {
+    clearReply = 'failed:FREQ=MONTHLY;COUNT=12';
     try {
-      const r = await tool('update-event').handler({ eventUrl: 'UID-1', recurrence: '' });
-      assert(!r.isError && /repeats once/.test(r.content[0].text), r.content[0].text);
+      const r = await tool('update-event').handler({ eventUrl: 'weekly-1', recurrence: '' });
+      assert(r.isError && /COUNT=12/.test(r.content[0].text), r.content[0].text);
+      assert(!lastScript().includes('COUNT=1'));
     } finally { clearReply = 'cleared:empty'; }
   });
 

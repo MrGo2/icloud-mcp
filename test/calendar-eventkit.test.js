@@ -92,7 +92,7 @@ function fakeDollar() {
     requestFullAccessToEventsWithCompletion: () => { ek.requested = 'full'; },
     requestAccessToEntityTypeCompletion: () => { ek.requested = 'legacy'; },
     calendarItemWithIdentifier: (id) => ekItems.get(id) || { isNil: () => true },
-    removeEventSpanCommitError: (ev, span, commit) => { ek.calls.push(['remove', span, commit]); ekItems.delete(ev.id); return true; },
+    removeEventSpanCommitError: (ev, span, commit) => { ek.calls.push(['remove', span, commit]); if (ek.refuse) return false; ekItems.delete(ev.id); return true; },
     saveEventSpanCommitError: (ev, span, commit) => { ek.calls.push(['save', span, commit]); return true; },
     calendarsForEntityType: () => nsArray(EK_CALENDARS.map(title => ({ title }))),
     predicateForEventsWithStartDateEndDateCalendars: (s, e, cals) => (ek.pred = { s, e, cals }),
@@ -334,6 +334,19 @@ const KEYS = 'allDay,calendar,endDate,id,location,recurrence,startDate,summary';
     assert(!scripts.some(s => s.includes('tell application "Calendar"')), 'Calendar.app scripted anyway');
   });
 
+  await check('a refused EventKit delete leaves the monthly series intact without fallback', async () => {
+    setEventKit(3);
+    const rule = ekRule({ frequency: 2, end: { isNil: () => false, endDate: NIL, occurrenceCount: 12 } });
+    ekItems = new Map([['weekly-1', ekItem('weekly-1', [rule])]]);
+    ek.refuse = true;
+    scripts = [];
+    try {
+      const result = await client.deleteEvent('weekly-1');
+      assert(!result.success && ekItems.get('weekly-1').rules[0] === rule);
+      assert(ek.calls.length === 1 && scripts.length === 1);
+    } finally { ek.refuse = false; }
+  });
+
   await check('clearing a recurrence with full access: EventKit strips the rules and saves the series', async () => {
     setEventKit(3);
     const item = ekItem('S', [WEEKLY_MONDAY]);
@@ -507,6 +520,16 @@ const KEYS = 'allDay,calendar,endDate,id,location,recurrence,startDate,summary';
     assert(ids(first) + '|' + ids(second) + '|' + ids(third) === 'S,M|A,Z|', ids(first) + '|' + ids(second) + '|' + ids(third));
   });
 
+  await check('same UID, calendar and start keep the same order across pages', async () => {
+    setEventKit(3);
+    const [z, a] = windowEvents();
+    EK_EVENTS = [z, { ...z, title: a.title }];
+    const first = await run(1, 30, page(0, 4));
+    EK_EVENTS.reverse();
+    const next = await run(1, 30, page(0, 4, { offset: 1 }));
+    assert(first[0].summary === a.title && next[0].summary === z.title);
+  });
+
   await check('calendar names are data in the script, never code', async () => {
     setEventKit(3);
     EK_EVENTS = windowEvents();
@@ -665,6 +688,21 @@ const KEYS = 'allDay,calendar,endDate,id,location,recurrence,startDate,summary';
     assert((await read(3)).length === 0);
   });
 
+  await check('CalDAV ties on one resource are stable if VEVENT order changes', async () => {
+    setDav();
+    const { changed } = weeklyMeeting();
+    const moved = changed.match(/BEGIN:VEVENT[^]*?END:VEVENT/g)[1];
+    const other = moved.replace('20260330T100000', '20260323T100000').replace('Weekly sync', 'Moved sync');
+    const obj = { url: 'weekly-1.ics', data: changed.replace(moved, moved + '\r\n' + other) };
+    dav.calendars[0].objects = [obj];
+    const args = { start: new Date('2026-03-30T09:00Z'), end: new Date('2026-03-30T10:00Z'), calendarNames: ['Work'] };
+    const read = offset => quiet(() => cloud.listEvents(1, 30, { ...args, offset }));
+    const first = await read(0);
+    obj.data = changed.replace(moved, other + '\r\n' + moved);
+    const next = await read(1);
+    assert(first[0].summary === 'Moved sync' && next[0].summary === 'Weekly sync');
+  });
+
   await check('an unknown calendar is an error', async () => {
     setDav();
     await rejects(() => cloud.listEvents(25, 30, page(0, 4, { calendarNames: ['Work', 'Wrok'] })),
@@ -789,6 +827,54 @@ const KEYS = 'allDay,calendar,endDate,id,location,recurrence,startDate,summary';
     await refused({ end: iso(at(0)) }, /end must be after start \(start defaults to now\)/);
     await refused({ start: iso(at(0)), end: iso(at(0) + 1461 * DAY) }, /longer than 1460 days/);
     assert(!(await call({ start: iso(at(0)), end: iso(at(0) + 1460 * DAY) })).isError, 'four years refused');
+  });
+
+  await check('#50 the lookahead and next page cross occurrence 100000', async () => {
+    setDav();
+    const data = weeklyMeeting().data.replace('FREQ=WEEKLY', 'FREQ=MINUTELY;INTERVAL=10');
+    dav.calendars[0].objects = [{ url: 'weekly-1.ics', data }];
+    const args = { start: '2026-03-23T00:00:00Z', end: '2028-02-29T00:00:00Z', offset: 99950, count: 50, calendarNames: ['Work'] };
+    await quiet(async () => mode.setMode('cloud'));
+    try {
+      const schema = z.object(tool.inputSchema);
+      const first = await call(schema.parse(args));
+      assert(!first.isError, first.content[0].text.slice(0, 100));
+      assert(conforms(first) && first.structuredContent.nextOffset === 100000);
+      const next = await call(schema.parse({ ...args, offset: first.structuredContent.nextOffset }));
+      assert(!next.isError && conforms(next) && next.structuredContent.nextOffset === 100050);
+      const rows = [...first.structuredContent.items, ...next.structuredContent.items];
+      assert(rows.length === 100 && rows.every((e, i) => !i || new Date(e.start) - new Date(rows[i - 1].start) === 600000));
+    } finally { await quiet(async () => mode.setMode('local')); }
+  });
+
+  await check('schema and handler reject invalid paging before reading calendars', async () => {
+    const schema = z.object(tool.inputSchema);
+    assert(schema.safeParse({ start: iso(at(0)), offset: 200000 }).success);
+    for (const bad of [{ count: 51 }, { offset: -1 }, { offset: 1.5 }, { offset: 200001 }, { offset: Number.MAX_SAFE_INTEGER }, { count: 0 }]) {
+      const args = { start: iso(at(0)), ...bad };
+      assert(!schema.safeParse(args).success, 'schema accepted ' + JSON.stringify(bad));
+      assert((await call(args)).isError, 'handler accepted ' + JSON.stringify(bad));
+    }
+  });
+
+  await check('at the offset limit a final page works, an unusable continuation is never advertised', async () => {
+    const original = cloud.listEvents;
+    const rows = cloud.eventsInWindow(weeklyMeeting().data, 'weekly-1.ics', new Date('2026-03-23'), new Date('2026-04-06'));
+    await quiet(async () => mode.setMode('cloud'));
+    try {
+      cloud.listEvents = async (count, days, page) => {
+        page.source = 'CalDAV';
+        return rows.slice(0, count);
+      };
+      const args = { start: '2026-03-23T00:00:00Z', offset: 200000 };
+      const last = await call({ ...args, count: 2 });
+      assert(conforms(last) && !last.structuredContent.hasMore);
+      const overflow = await call({ ...args, count: 1 });
+      assert(overflow.isError && /shorter date window/.test(overflow.content[0].text));
+    } finally {
+      cloud.listEvents = original;
+      await quiet(async () => mode.setMode('local'));
+    }
   });
 
   await check('#44 a single weekly master spans the 50-event page limit', async () => {

@@ -186,18 +186,24 @@ function eventsInWindow(data, url, from, until, limit = 50) {
     }
     const iterator = recurrenceIterator(event, from);
     let remaining = limit;
-    // Bound work for malformed or very high-frequency series.
-    for (let steps = 0; remaining > 0; steps++) {
-      if (steps >= 100000) throw new RecurrenceLimitError('Calendar recurrence expansion limit reached');
+    let rejected = 0;
+    // Count rejected slots separately. Offset, page and lookahead all need
+    // productive slots, including when a page ends at occurrence 100000.
+    while (remaining > 0) {
+      if (rejected >= 100000) throw new RecurrenceLimitError('Calendar recurrence expansion limit reached');
       const occurrence = iterator.next();
       if (!occurrence) break;
+      rejected++;
       const { item, startDate, endDate } = event.getOccurrenceDetails(occurrence);
       if (item !== event && !item.modifiesFuture()) continue;
       if (item !== event && item.recurrenceId.compare(occurrence) === 0) continue;
       if (startDate && eventDate(startDate) >= windowEnd(startDate)) break;
       const before = results.length;
       include(item, startDate, endDate);
-      if (results.length > before) remaining--;
+      if (results.length > before) {
+        remaining--;
+        rejected--;
+      }
     }
   }
   return results;
@@ -265,7 +271,14 @@ async function listEvents(count = 25, daysAhead = 30, page) {
   allEvents.sort((a, b) => {
     const diff = a.isAllDay === b.isAllDay ? a.start - b.start
       : a.isAllDay ? a.start - civilTime(b.start) : civilTime(a.start) - b.start;
-    return diff || (page ? (a.url < b.url ? -1 : a.url > b.url ? 1 : 0) : 0);
+    if (diff || !page) return diff;
+    // A moved instance may share the same URL and start as another slot.
+    for (const key of ['url', 'uid', 'calendarName', 'summary', 'location', 'description', 'recurrence']) {
+      const left = a[key] ?? '';
+      const right = b[key] ?? '';
+      if (left !== right) return left < right ? -1 : 1;
+    }
+    return Number(a.isAllDay) - Number(b.isAllDay) || a.end - b.end;
   });
 
   if (page) page.source = 'CalDAV';
@@ -332,6 +345,7 @@ async function createEvent({ summary, start, end, description, location, calenda
     iCalString: icalData
   });
 
+  checkWrite(result, 'create');
   return {
     success: true,
     uid,
@@ -487,59 +501,51 @@ function applyICalChanges(ical, { summary, start, end, description, location, al
   return out.join('\r\n');
 }
 
-/**
- * Update an existing event, preserving every property not being changed.
- */
+// tsdav returns the HTTP Response even on failed PUT and DELETE requests.
+function checkWrite(response, action) {
+  const status = response?.status;
+  if (status === 412) throw new Error('CalDAV ' + action + ' conflict (HTTP 412). Read the event again before making changes.');
+  if (!Number.isInteger(status) || status < 200 || status >= 300 || response.ok === false) {
+    throw new Error('CalDAV ' + action + ' failed (HTTP ' + (status ?? 'unknown') + ')');
+  }
+}
+
+// tsdav sends calendarObject.etag as If-Match, dropping empty values.
+async function readForWrite(client, eventUrl) {
+  for (const calendar of await client.fetchCalendars()) {
+    let objects;
+    try {
+      objects = await client.fetchCalendarObjects({ calendar, objectUrls: [eventUrl] });
+    } catch {
+      continue; // A multiget on the wrong calendar may fail.
+    }
+    const existing = objects.find(obj => obj.url === eventUrl && obj.data);
+    if (!existing) continue;
+    if (typeof existing.etag !== 'string' || !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(existing.etag)) {
+      throw new Error('A strong ETag is required to change this calendar event');
+    }
+    return existing;
+  }
+  throw new Error('Event not found: ' + eventUrl);
+}
+
 async function updateEvent(eventUrl, changes) {
   const client = await getClient();
-  const calendars = await client.fetchCalendars();
-
-  let existing = null;
-  for (const calendar of calendars) {
-    try {
-      const objects = await client.fetchCalendarObjects({
-        calendar,
-        objectUrls: [eventUrl]
-      });
-      if (objects && objects.length && objects[0].data) {
-        existing = objects[0];
-        break;
-      }
-    } catch (error) {
-      // Wrong calendar for this URL; keep looking.
-    }
-  }
-
-  if (!existing) {
-    throw new Error(`Event not found: ${eventUrl}`);
-  }
-
-  const updated = applyICalChanges(existing.data, changes);
-
-  await client.updateCalendarObject({
-    calendarObject: {
-      url: eventUrl,
-      data: updated,
-      etag: existing.etag || ''
-    }
+  const { data, etag } = await readForWrite(client, eventUrl);
+  const response = await client.updateCalendarObject({
+    calendarObject: { url: eventUrl, data: applyICalChanges(data, changes), etag }
   });
-
+  checkWrite(response, 'update');
   return { success: true, url: eventUrl };
 }
 
-/**
- * Delete an event
- */
 async function deleteEvent(eventUrl) {
   const client = await getClient();
-
-  await client.deleteCalendarObject({
-    calendarObject: {
-      url: eventUrl,
-      etag: '' // Will be fetched
-    }
+  const { etag } = await readForWrite(client, eventUrl);
+  const response = await client.deleteCalendarObject({
+    calendarObject: { url: eventUrl, etag }
   });
-
+  checkWrite(response, 'delete');
   return { success: true };
 }
 
