@@ -62,38 +62,141 @@ async function getCalendars() {
   }));
 }
 
-/**
- * Parse iCalendar event to simple object
- */
+// VALUE=DATE has no instant. Use UTC fields as a stable civil-date carrier.
+function eventDate(time) {
+  return time?.isDate ? new Date(Date.UTC(time.year, time.month - 1, time.day)) : time?.toJSDate();
+}
+
+const displayClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: config.DEFAULTS.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
+
+// Compare all-day boundaries against the display zone's calendar and clock.
+function civilTime(date) {
+  const p = Object.fromEntries(displayClock.formatToParts(date).map(part => [part.type, part.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, date.getMilliseconds());
+}
+
+function eventStatus(component) {
+  return component.getFirstPropertyValue('status')?.toUpperCase();
+}
+
+function eventResult(event, url, start = event.startDate, end = event.endDate) {
+  const vevent = event.component;
+  return {
+    url,
+    uid: event.uid,
+    summary: event.summary || '(No title)',
+    description: event.description || '',
+    location: event.location || '',
+    start: eventDate(start),
+    end: eventDate(end),
+    isAllDay: start?.isDate || false,
+    organizer: vevent.getFirstPropertyValue('organizer'),
+    attendees: vevent.getAllProperties('attendee').map(a => a.getFirstValue()),
+    status: eventStatus(vevent),
+    created: vevent.getFirstPropertyValue('created')?.toJSDate(),
+    lastModified: vevent.getFirstPropertyValue('last-modified')?.toJSDate()
+  };
+}
+
 function parseEvent(icalData, url) {
   try {
-    const jcalData = ICAL.parse(icalData);
-    const comp = new ICAL.Component(jcalData);
-    const vevent = comp.getFirstSubcomponent('vevent');
-
-    if (!vevent) return null;
-
-    const event = new ICAL.Event(vevent);
-
-    return {
-      url,
-      uid: event.uid,
-      summary: event.summary || '(No title)',
-      description: event.description || '',
-      location: event.location || '',
-      start: event.startDate?.toJSDate(),
-      end: event.endDate?.toJSDate(),
-      isAllDay: event.startDate?.isDate || false,
-      organizer: vevent.getFirstPropertyValue('organizer'),
-      attendees: vevent.getAllProperties('attendee').map(a => a.getFirstValue()),
-      status: event.status,
-      created: vevent.getFirstPropertyValue('created')?.toJSDate(),
-      lastModified: vevent.getFirstPropertyValue('last-modified')?.toJSDate()
-    };
+    const components = new ICAL.Component(ICAL.parse(icalData)).getAllSubcomponents('vevent');
+    const master = components.find(c => !c.hasProperty('recurrence-id')) || components[0];
+    return master ? eventResult(new ICAL.Event(master), url) : null;
   } catch (error) {
     console.error('Error parsing event:', error.message);
     return null;
   }
+}
+
+class RecurrenceLimitError extends Error {}
+
+// For fixed intervals, jump by whole local-clock steps. Preserve the original
+// phase and include starts before the window whose duration overlaps it.
+function recurrenceIterator(event, from) {
+  const rules = event.component.getAllProperties('rrule');
+  const rule = rules.length === 1 && rules[0].getFirstValue();
+  const unit = { SECONDLY: 1, MINUTELY: 60, HOURLY: 3600 }[rule?.freq];
+  if (!unit || event.startDate.isDate || Object.keys(rule.parts).length || event.rangeExceptions.length) {
+    return event.iterator();
+  }
+  const step = unit * rule.interval;
+  const anchor = event.startDate.clone();
+  const local = anchor.zone === ICAL.Timezone.localTimezone
+    ? ICAL.Time.fromJSDate(from, false)
+    : ICAL.Time.fromJSDate(from, true).convertToZone(anchor.zone);
+  const elapsed = local.subtractDate(anchor).toSeconds() - event.duration.toSeconds();
+  const skipped = Math.floor(elapsed / step) - 1;
+  if (!Number.isFinite(skipped) || skipped <= 0) return event.iterator();
+  anchor.adjust(0, 0, 0, skipped * step);
+  if (rule.count) {
+    // COUNT includes the skipped slots. Never restart an expired series.
+    const component = new ICAL.Component(structuredClone(event.component.toJSON()), event.component.parent);
+    if (skipped >= rule.count) component.removeAllProperties('rrule');
+    else component.getFirstPropertyValue('rrule').count -= skipped;
+    if (!component.hasProperty('rrule') && !component.hasProperty('rdate')) return { next: () => null };
+    return new ICAL.RecurExpansion({ component, dtstart: anchor });
+  }
+  return event.iterator(anchor);
+}
+
+// CalDAV selects resources, not individual occurrences. Expand before the
+// global sort and count, using the same half-open window as the server.
+function eventsInWindow(data, url, from, until, limit = 50) {
+  const components = new ICAL.Component(ICAL.parse(data)).getAllSubcomponents('vevent');
+  const results = [];
+  let civilFrom, civilUntil;
+  const windowEnd = time => time.isDate ? (civilUntil ??= civilTime(until)) : until;
+  function include(event, start, end) {
+    if (!start || eventStatus(event.component) === 'CANCELLED') return;
+    const date = eventDate(start);
+    const windowStart = start.isDate ? (civilFrom ??= civilTime(from)) : from;
+    if (date >= windowEnd(start) || (date < windowStart && (!end || eventDate(end) <= windowStart))) return;
+    const result = eventResult(event, url, start, end);
+    if (event.isRecurring() || event.isRecurrenceException()) result.isRecurring = true;
+    results.push(result);
+  }
+
+  // Detached instances may have moved into the window from outside it.
+  const exceptions = components.filter(c => c.hasProperty('recurrence-id'));
+  const cancelledSeries = new Set(components
+    .filter(c => !c.hasProperty('recurrence-id') && eventStatus(c) === 'CANCELLED')
+    .map(c => c.getFirstPropertyValue('uid')));
+  for (const component of exceptions) {
+    if (cancelledSeries.has(component.getFirstPropertyValue('uid'))) continue;
+    const item = new ICAL.Event(component);
+    if (item.startDate) include(item, item.startDate, item.endDate);
+  }
+  for (const component of components) {
+    if (component.hasProperty('recurrence-id')) continue;
+    const event = new ICAL.Event(component, {
+      exceptions: exceptions.filter(c => c.getFirstPropertyValue('uid') === component.getFirstPropertyValue('uid'))
+    });
+    if (!event.startDate || cancelledSeries.has(event.uid)) continue;
+    if (!event.isRecurring()) {
+      include(event, event.startDate, event.endDate);
+      continue;
+    }
+    const iterator = recurrenceIterator(event, from);
+    let remaining = limit;
+    // Bound work for malformed or very high-frequency series.
+    for (let steps = 0; remaining > 0; steps++) {
+      if (steps >= 100000) throw new RecurrenceLimitError('Calendar recurrence expansion limit reached');
+      const occurrence = iterator.next();
+      if (!occurrence) break;
+      const { item, startDate, endDate } = event.getOccurrenceDetails(occurrence);
+      if (item !== event && !item.modifiesFuture()) continue;
+      if (item !== event && item.recurrenceId.compare(occurrence) === 0) continue;
+      if (startDate && eventDate(startDate) >= windowEnd(startDate)) break;
+      const before = results.length;
+      include(item, startDate, endDate);
+      if (results.length > before) remaining--;
+    }
+  }
+  return results;
 }
 
 /**
@@ -120,19 +223,27 @@ async function listEvents(count = 25, daysAhead = 30) {
       });
 
       for (const obj of calendarObjects) {
-        const event = parseEvent(obj.data, obj.url);
-        if (event) {
-          event.calendarName = calendar.displayName || 'Calendar';
-          allEvents.push(event);
+        try {
+          for (const event of eventsInWindow(obj.data, obj.url, now, endDate, count)) {
+            event.calendarName = calendar.displayName || 'Calendar';
+            allEvents.push(event);
+          }
+        } catch (error) {
+          if (error instanceof RecurrenceLimitError) throw error;
+          console.error('Error expanding calendar object:', error.message);
         }
       }
     } catch (error) {
+      if (error instanceof RecurrenceLimitError) throw error;
       console.error(`Error fetching from calendar ${calendar.displayName}:`, error.message);
     }
   }
 
   // Sort by start date
-  allEvents.sort((a, b) => (a.start || 0) - (b.start || 0));
+  allEvents.sort((a, b) => {
+    if (a.isAllDay === b.isAllDay) return a.start - b.start;
+    return a.isAllDay ? a.start - civilTime(b.start) : civilTime(a.start) - b.start;
+  });
 
   return allEvents.slice(0, count);
 }
@@ -204,32 +315,128 @@ END:VCALENDAR`;
  * @returns {string} - Updated iCalendar text
  */
 function applyICalChanges(ical, { summary, start, end, description, location }) {
-  const updates = [];
-  if (summary !== undefined) updates.push(['SUMMARY', escapeICalText(summary)]);
-  if (start !== undefined) updates.push(['DTSTART', formatICalDate(new Date(start))]);
-  if (end !== undefined) updates.push(['DTEND', formatICalDate(new Date(end))]);
-  if (description !== undefined) updates.push(['DESCRIPTION', escapeICalText(description)]);
-  if (location !== undefined) updates.push(['LOCATION', escapeICalText(location)]);
-  updates.push(['DTSTAMP', formatICalDate(new Date())]);
+  // Adapted from @fernando-augustop's PR #31. Keep untouched folded properties intact.
+  // One entry per property: its first line plus any continuation lines.
+  const props = [];
+  for (const line of ical.split(/\r?\n/)) {
+    if (/^[ \t]/.test(line) && props.length) props[props.length - 1].push(line);
+    else props.push([line]);
+  }
+  const head = i => props[i][0].trim().toUpperCase();
+  const nameOf = i => head(i).split(/[:;]/, 1)[0];
 
-  const lines = ical.split(/\r?\n/);
-
-  for (const [key, value] of updates) {
-    // A property may carry parameters, e.g. DTSTART;TZID=Europe/Madrid:...
-    const idx = lines.findIndex(l => {
-      const upper = l.toUpperCase();
-      return upper.startsWith(key + ':') || upper.startsWith(key + ';');
-    });
-
-    if (idx !== -1) {
-      lines[idx] = `${key}:${value}`;
-    } else {
-      const endIdx = lines.findIndex(l => l.toUpperCase().startsWith('END:VEVENT'));
-      lines.splice(endIdx === -1 ? lines.length : endIdx, 0, `${key}:${value}`);
+  // Locate every VEVENT and its own (depth 0) properties.
+  const vevents = [];
+  for (let i = 0; i < props.length; i++) {
+    if (head(i) !== 'BEGIN:VEVENT') continue;
+    const ev = { end: props.length, own: [], firstChild: null };
+    let depth = 0;
+    for (let j = i + 1; j < props.length; j++) {
+      const h = head(j);
+      if (h.startsWith('BEGIN:')) {
+        if (depth === 0 && ev.firstChild === null) ev.firstChild = j;
+        depth++;
+      } else if (h.startsWith('END:')) {
+        if (depth === 0) { ev.end = j; break; }
+        depth--;
+      } else if (depth === 0) {
+        ev.own.push(j);
+      }
     }
+    ev.isOverride = ev.own.some(j => nameOf(j) === 'RECURRENCE-ID');
+    vevents.push(ev);
+    i = ev.end;
+  }
+  const masters = vevents.filter(ev => !ev.isOverride);
+  if (masters.length !== 1 || masters[0].end >= props.length || head(masters[0].end) !== 'END:VEVENT') {
+    throw new Error('Expected exactly one complete master VEVENT');
+  }
+  const master = masters[0];
+  // EXDATE and detached instances refer to the original recurrence slots.
+  if ((start !== undefined || end !== undefined) &&
+      (vevents.some(ev => ev.isOverride) || master.own.some(j => ['EXDATE', 'RDATE', 'EXRULE'].includes(nameOf(j))))) {
+    throw new Error('Cannot change the schedule of a series with exceptions. Use Calendar to edit it.');
   }
 
-  return lines.join('\r\n');
+  const removed = new Set();
+  const inserts = [];
+  const find = name => master.own.find(j => !removed.has(j) && nameOf(j) === name);
+  const drop = name => master.own.forEach(j => { if (nameOf(j) === name) removed.add(j); });
+  const set = (name, line) => {
+    const idx = find(name);
+    drop(name);
+    if (idx === undefined) {
+      inserts.push(foldLine(line));
+    } else {
+      removed.delete(idx);
+      props[idx] = [foldLine(line)];
+    }
+  };
+
+  if (summary !== undefined) set('SUMMARY', 'SUMMARY:' + escapeICalText(summary));
+  if (description !== undefined) set('DESCRIPTION', 'DESCRIPTION:' + escapeICalText(description));
+  if (location !== undefined) set('LOCATION', 'LOCATION:' + escapeICalText(location));
+  if (start !== undefined || end !== undefined) {
+    const calendar = new ICAL.Component(ICAL.parse(ical));
+    const component = calendar.getAllSubcomponents('vevent').find(c => !c.hasProperty('recurrence-id'));
+    const event = new ICAL.Event(component);
+    const allDay = event.startDate.isDate;
+    const original = name => component.getFirstProperty(name);
+    function instant(value) {
+      if (!allDay) {
+        const date = new Date(value);
+        if (!Number.isFinite(date.getTime())) throw new Error('Invalid event date');
+        return date;
+      }
+      const day = value.slice(0, 10);
+      const date = new Date(day + 'T00:00:00Z');
+      if (date.toISOString().slice(0, 10) !== day) throw new Error('Invalid all-day date');
+      return date;
+    }
+    function writeDate(name, date) {
+      if (allDay) return set(name, name + ';VALUE=DATE:' + formatICalDate(date).slice(0, 8));
+      const prop = original(name) || original('dtstart');
+      const zone = prop.getParameter('tzid');
+      if (!zone) return set(name, name + ':' + formatICalDate(date));
+      // Keep local wall-clock recurrence semantics and the original TZID.
+      const embedded = calendar.getTimeZoneByID(zone);
+      let local;
+      if (embedded) {
+        local = ICAL.Time.fromJSDate(date, true).convertToZone(embedded).toICALString();
+      } else {
+        const formatter = new Intl.DateTimeFormat('en-GB', {
+          timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+          hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit'
+        });
+        const parts = Object.fromEntries(formatter.formatToParts(date).map(p => [p.type, p.value]));
+        local = parts.year + parts.month + parts.day + 'T' + parts.hour + parts.minute + parts.second;
+      }
+      set(name, name + ';TZID=' + zone + ':' + local);
+    }
+    const current = time => allDay ? instant(time.toString()) : time.toJSDate();
+    const oldStart = current(event.startDate);
+    const newStart = start === undefined ? oldStart : instant(start);
+    if (start !== undefined) writeDate('DTSTART', newStart);
+    if (end !== undefined || (start !== undefined && original('dtend'))) {
+      const newEnd = end === undefined
+        ? new Date(newStart.getTime() + (current(event.endDate) - oldStart))
+        : instant(end);
+      if (newEnd <= newStart) throw new Error('Event end must be after start');
+      drop('DURATION');
+      writeDate('DTEND', newEnd);
+    }
+  }
+  set('DTSTAMP', `DTSTAMP:${formatICalDate(new Date())}`);
+
+  // New properties go before the first sub-component (VALARM), as RFC 5545
+  // orders them, or before END:VEVENT.
+  const insertAt = master.firstChild !== null ? master.firstChild : master.end;
+  const out = [];
+  props.forEach((lines, i) => {
+    if (i === insertAt) out.push(...inserts);
+    if (!removed.has(i)) out.push(...lines);
+  });
+  return out.join('\r\n');
 }
 
 /**
@@ -295,6 +502,24 @@ function formatICalDate(date) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 }
 
+function foldLine(line) {
+  const out = [];
+  let current = '';
+  let octets = 0;
+  for (const ch of line) {
+    const size = Buffer.byteLength(ch);
+    if (octets + size > 75) {
+      out.push(current);
+      current = ' ';
+      octets = 1;
+    }
+    current += ch;
+    octets += size;
+  }
+  out.push(current);
+  return out.join('\r\n');
+}
+
 /**
  * Escape text for iCalendar
  */
@@ -316,5 +541,6 @@ module.exports = {
   updateEvent,
   deleteEvent,
   parseEvent,
+  eventsInWindow,
   applyICalChanges
 };

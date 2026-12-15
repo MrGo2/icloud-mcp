@@ -68,7 +68,7 @@ Tools marked local only return an error in cloud mode, because the iCloud protoc
 
 - **list-events**: `count` (number, optional, max 50), `daysAhead` (number, optional)
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
-- **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. Only the fields you pass change
+- **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
 - **list-calendars**: no input
 
@@ -244,6 +244,8 @@ Mail.app tools iterate messages through AppleScript, which is slow on very large
 
 If that access is denied, restricted or left unanswered, `list-events` falls back to the old Calendar.app query and logs `EventKit unavailable` on stderr. That path still filters the window inside Calendar.app with a `whose` query, but on accounts with many calendars, especially subscribed ones carrying years of events (holidays, sports fixtures, travel feeds), it can exceed any reasonable timeout. In that case grant Calendars access, or use cloud mode, where CalDAV filters server-side (see [#11](https://github.com/MrGo2/icloud-mcp/issues/11)).
 
+In cloud mode, each matching occurrence is listed with the same resource URL. Updating or deleting that URL affects the **whole series**. Use Calendar to change just one occurrence.
+
 Through EventKit, a recurring event appears once per occurrence in the window, and every occurrence carries the series id. Passing that id to `update-event` or `delete-event` in local mode changes or deletes the whole series.
 
 ### App-specific password (cloud mode)
@@ -271,6 +273,8 @@ Call `about` for the active mode and service list, and `check-auth-status` to co
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `ICLOUD_TIMEZONE` | System time zone | Display zone, e.g. `America/Chicago`. Invalid values fall back to the system zone. |
+| `ICLOUD_LOCALE` | System locale | Date and relative-day formatting, e.g. `en-US` or `es-ES`. |
 | `USE_LOCAL_MODE` | `true` | `false` selects cloud mode |
 | `ICLOUD_EMAIL` | (unset) | iCloud address, cloud mode only |
 | `ICLOUD_APP_PASSWORD` | (unset) | App-specific password, cloud mode only |
