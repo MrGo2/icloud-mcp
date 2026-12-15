@@ -554,6 +554,7 @@ test('update-contact refuses invalid or failed writes without persisting partial
 
 // Exact reproduction from dlaporte, MrGo2/icloud-mcp#45.
 const card = require('./contacts-45.json').join('\r\n');
+const { mergeVCard } = require('../contacts/vcard');
 test('CLOUD reads grouped values, folded text and extended properties (#45)', async t => {
   const contact = cloud.parseVCard(card);
   assert.deepEqual(contact.emails.map(e => e.type), ['home', 'work']);
@@ -646,7 +647,6 @@ test('experimental CLOUD update preserves the entire #45 card except requested e
 });
 
 test('CLOUD appends once and preserves every other physical line including vendor fields (#37, #45)', () => {
-  const { mergeVCard } = require('../contacts/vcard');
   const edits = { ...additions, firstName: detail.givenName, title: '' };
   const expected = card.replace('N:Example;Pat;', 'N:Example;Ada;')
     .replace('TITLE:Engineer', 'TITLE:')
@@ -656,4 +656,94 @@ test('CLOUD appends once and preserves every other physical line including vendo
   assert.equal(mergeVCard(merged, edits), expected);
   assert.throws(() => mergeVCard(card, { ...edits, replaceEmail: 'other@example.test' }), /Missing email/);
   assert.throws(() => mergeVCard(card, { email: 'pat@example.invalid', replaceEmail: 'pat.work@example.invalid' }), /Duplicate email/);
+});
+
+// PR #51, discussion 4934491758, using the grouped School entry from #45.
+const card4 = card.replace('VERSION:3.0', 'VERSION:4.0');
+const school = 'item2.TEL:+34 600 000 002';
+const uriSchool = 'item2.TEL;TYPE=voice;VaLuE="UrI":tel:+15550101';
+const uriCard = card4.replace(school, uriSchool);
+const replacePhone = 'tel:+15550101';
+
+for (const phone of ['+15550102', 'tel:+15550102;ext=42']) {
+  test('CLOUD preserves TEL URI syntax, group and label for ' + phone, () => {
+    const edits = { replacePhone, phone };
+    const uri = phone.startsWith('tel:') ? phone : 'tel:' + phone;
+    for (const original of [uriCard, card.replace(school, 'TEL;VALUE=uri:' + replacePhone)]) {
+      const updated = mergeVCard(original, edits);
+      assert.equal(updated, original.replace(replacePhone, uri));
+      assert.equal(mergeVCard(updated, edits), updated);
+      assert.throws(() => mergeVCard(updated, { ...edits, title: '' }), /Missing phone/);
+    }
+    const entry = cloud.parseVCard(mergeVCard(uriCard, edits)).phones[1];
+    assert.equal(entry.label, 'School');
+    assert.equal(entry.value, uri);
+    assert.deepEqual(entry.types, ['voice']);
+  });
+}
+
+test('CLOUD keeps exact TEL selectors and checks URI duplicates after serialization', () => {
+  const other = uriCard.replace('END:VCARD', 'TEL;VALUE=uri:tel:+15550102\r\nEND:VCARD');
+  assert.throws(() => mergeVCard(other, { replacePhone, phone: '+15550102' }), /Duplicate phone/);
+  assert.throws(() => mergeVCard(uriCard, { replacePhone: '+15550101', phone: '+15550102' }), /Missing phone/);
+  assert.equal(mergeVCard(uriCard, { phone: '+15550101' }), uriCard);
+  assert.equal(mergeVCard(uriCard, { title: '' }), uriCard.replace('TITLE:Engineer', 'TITLE:'));
+});
+
+test('CLOUD appends tel URIs only as URI values on vCard 4 and preserves text escaping', () => {
+  const phone = 'tel:+15550102;ext=42';
+  const updated = mergeVCard(card4, { phone });
+  assert.equal(updated, card4.replace('END:VCARD', 'TEL;TYPE=CELL;VALUE=uri:' + phone + '\r\nEND:VCARD'));
+  assert.equal(mergeVCard(updated, { phone }), updated);
+  for (const original of [card, card4.replace('item2.TEL:', 'item2.TEL;VALUE="TEXT":')]) {
+    const text = mergeVCard(original, { replacePhone: '+34 600 000 002', phone: '+15550102;ext=42' });
+    assert.equal(text, original.replace('+34 600 000 002', '+15550102\\;ext=42'));
+  }
+});
+
+test('CLOUD unsupported TEL edits abort all changes before PUT and valid retries write once', async t => {
+  const { updateCard } = require('../contacts/update-card');
+  const url = cloud.parseVCard(card).urls[0].value;
+  let current;
+  const puts = [];
+  const client = {
+    fetchAddressBooks: async () => [{ url: new URL('.', url).href }],
+    updateVCard: async ({ vCard }) => {
+      puts.push(vCard.data);
+      current = vCard.data;
+      return { ok: true };
+    }
+  };
+  t.mock.method(globalThis, 'fetch', async () => new Response(current, { headers: { etag: '"strong"' } }));
+  for (const [original, edit] of [
+    [card, { phone: 'tel:+15550102;ext=42' }],
+    [card4, { replacePhone: '+34 600 000 002', phone: 'tel:+15550102;ext=42' }],
+    [uriCard, { replacePhone, phone: 'tel:+15550102;ext=' }],
+    [uriCard, { replacePhone, phone: 'tel:+15550102\r\nTITLE:Other' }],
+    [uriCard, { replacePhone, phone: '555 0102' }],
+    [uriCard, { replacePhone, phone: 'sip:15550102@example.invalid' }],
+    [uriCard.replace('VaLuE="UrI"', 'VALUE=uri;VALUE=text'), { replacePhone, phone: '+15550102' }]
+  ]) {
+    current = original;
+    await assert.rejects(updateCard(client, url, { title: '', ...edit }), /TEL|URI/i);
+    assert.equal(puts.length, 0);
+  }
+  current = uriCard.replace('TITLE:Engineer', 'TITLE:Example Corp;Research');
+  const edit = { replacePhone, phone: '+15550102', title: '' };
+  await updateCard(client, url, edit);
+  await updateCard(client, url, edit);
+  assert.deepEqual(puts, [uriCard.replace('TITLE:Engineer', 'TITLE:').replace(replacePhone, 'tel:+15550102')]);
+});
+
+test('CLOUD replaces and clears entire TITLE and NOTE while preserving N and ORG components', () => {
+  const original = card4.replace('TITLE:Engineer', 'TITLE:Example Corp;Research')
+    .replace(/NOTE:[^\r]+(?:\r\n [^\r]+)*/, 'NOTE:Example Corp;Research');
+  for (const value of ['', 'Engineer']) {
+    const edits = { title: value, notes: value, organization: 'Research', firstName: 'Ada' };
+    const expected = original.replace('TITLE:Example Corp;Research', 'TITLE:' + value)
+      .replace('NOTE:Example Corp;Research', 'NOTE:' + value)
+      .replace('ORG:Example Corp;', 'ORG:Research;').replace('N:Example;Pat;', 'N:Example;Ada;');
+    assert.equal(mergeVCard(original, edits), expected);
+    assert.equal(mergeVCard(expected, edits), expected);
+  }
 });

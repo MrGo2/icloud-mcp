@@ -105,6 +105,22 @@ function encodeVCardValue(value) {
     .replace(/\r\n|\r|\n/g, '\\n');
 }
 
+// URI-valued TEL has its own delimiters. Only accept global numbers with an
+// optional numeric extension, without attempting to interpret local numbers.
+function phoneURI(value) {
+  const match = /^(?:tel:)?(\+\d+)(?:;ext=(\d+))?$/i.exec(value);
+  if (!match) return undefined;
+  return 'tel:' + match[1] + (match[2] ? ';ext=' + match[2] : '');
+}
+
+function phoneType(line) {
+  const values = line.params.filter(p => /^value=/i.test(p));
+  if (!values.length) return 'text';
+  if (values.length === 1 && /^value=(uri|"uri")$/i.test(values[0])) return 'uri';
+  if (values.length === 1 && /^value=(text|"text")$/i.test(values[0])) return 'text';
+  return 'unsupported';
+}
+
 // Edit only the requested logical lines. Never serialize the parsed contact:
 // its projection cannot represent arbitrary vendor extensions or binary data.
 function mergeVCard(data, edits) {
@@ -138,6 +154,10 @@ function mergeVCard(data, edits) {
     requested = true;
     const [line, duplicate] = matching(name);
     if (duplicate) throw new Error('Ambiguous vCard property: ' + name);
+    if (name === 'TITLE' || name === 'NOTE') {
+      write(line, name, encodeVCardValue(edits[fields[0]]));
+      continue;
+    }
     const parts = components(line?.value || '');
     if (name === 'N') while (parts.length < 5) parts.push('');
     fields.forEach((field, i) => {
@@ -158,13 +178,31 @@ function mergeVCard(data, edits) {
     const entries = matching(name);
     const selected = entries.filter(line => decode(line.value) === target);
     if (selected.length > 1) throw new Error('Ambiguous ' + field + ' selector');
-    if (entries.some(line => decode(line.value) === value)) {
-      if (selected.length && target !== value) throw new Error('Duplicate ' + field);
+    const line = selected[0];
+    const uri = name === 'TEL' && phoneURI(value);
+    const type = name === 'TEL' && line ? phoneType(line) : undefined;
+    const appendURI = name === 'TEL' && !line && /^tel:/i.test(value);
+    // Keep selectors exact. Compare destinations in their stored form so
+    // retrying a bare number after it became tel:+... is a no-op.
+    const matches = entry => decode(entry.value) === value ||
+      (uri && (type === 'uri' || appendURI || phoneType(entry) === 'uri') && phoneURI(entry.value) === uri);
+    if (entries.some(matches)) {
+      if (line && !matches(line)) throw new Error('Duplicate ' + field);
       if (target !== undefined && !selected.length) missingSelector = field;
       continue;
     }
     if (target !== undefined && !selected.length) throw new Error('Missing ' + field + ' replacement target');
-    write(selected[0], header, encodeVCardValue(value));
+    if (type === 'uri' || appendURI) {
+      if (!uri || (appendURI && matching('VERSION')[0].value !== '4.0')) {
+        throw new Error('Cannot safely write this TEL URI');
+      }
+      write(line, header + ';VALUE=uri', uri);
+    } else {
+      if (type === 'unsupported' || (type === 'text' && /^tel:/i.test(value))) {
+        throw new Error('Cannot safely replace this TEL value');
+      }
+      write(line, header, encodeVCardValue(value));
+    }
   }
   if (!requested) throw new Error('At least one contact edit is required');
   const merged = lines.map(line => line.raw).join(eol);
