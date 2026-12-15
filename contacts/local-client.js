@@ -3,7 +3,7 @@
  * Uses the macOS Contacts framework for the registered LOCAL tools
  */
 
-const { runAppleScript, runJXA, escapeAppleScript } = require('../utils/applescript');
+const { runJXA } = require('../utils/applescript');
 
 // Fetch individual records so a destructive operation never targets a linked aggregate.
 const FRAMEWORK_CONTACTS = `
@@ -179,6 +179,86 @@ const FRAMEWORK_CONTACTS = `
     return str(contact.identifier);
   }
 
+  function updateEntries(list, value, selector, { field, readValue, makeValue, defaultLabel }) {
+    const entries = map(list, item => item);
+    const values = entries.map(readValue);
+    if (selector === undefined) {
+      if (values.includes(value)) return;
+      entries.push($.CNLabeledValue.labeledValueWithLabelValue(defaultLabel, makeValue(value)));
+    } else {
+      const index = values.indexOf(selector);
+      if (index !== values.lastIndexOf(selector)) {
+        throw new Error('The ' + field + ' replacement selector is ambiguous.');
+      }
+      if (index === -1) {
+        if (values.includes(value)) return;
+        throw new Error('The ' + field + ' replacement target was not found.');
+      }
+      if (selector === value) return;
+      if (values.includes(value)) throw new Error('Replacing this ' + field + ' would create a duplicate.');
+      entries[index] = entries[index].labeledValueBySettingValue(makeValue(value));
+    }
+    return $(entries);
+  }
+
+  function update(id, data) {
+    if (typeof id !== 'string' || !id.trim()) throw new Error('Contact ID is required.');
+    const scalars = [
+      ['firstName', 'givenName', $.CNContactGivenNameKey],
+      ['lastName', 'familyName', $.CNContactFamilyNameKey],
+      ['organization', 'organizationName', $.CNContactOrganizationNameKey],
+      ['jobTitle', 'jobTitle', $.CNContactJobTitleKey],
+      ['note', 'note', $.CNContactNoteKey]
+    ].filter(([field]) => data[field] !== undefined);
+    const collections = [{
+      field: 'email', selector: 'replaceEmail', property: 'emailAddresses', key: $.CNContactEmailAddressesKey,
+      readValue: item => str(item.value), makeValue: value => $(value), defaultLabel: $.CNLabelWork
+    }, {
+      field: 'phone', selector: 'replacePhone', property: 'phoneNumbers', key: $.CNContactPhoneNumbersKey,
+      readValue: item => str(item.value.stringValue),
+      makeValue: value => $.CNPhoneNumber.phoneNumberWithStringValue(value), defaultLabel: $.CNLabelPhoneNumberMobile
+    }];
+    for (const { field, selector } of collections) {
+      for (const name of [field, selector]) {
+        if (data[name] !== undefined && (typeof data[name] !== 'string' || !data[name].trim())) {
+          throw new Error(name + ' must be a nonblank string.');
+        }
+      }
+      if (data[selector] !== undefined && data[field] === undefined) {
+        throw new Error(selector + ' requires ' + field + '.');
+      }
+    }
+    const selected = collections.filter(({ field }) => data[field] !== undefined);
+    if (!scalars.length && !selected.length) throw new Error('At least one contact edit is required.');
+    if (data.note !== undefined && !canAccessNotes()) {
+      throw new Error('Access to the contact note field is not authorized.');
+    }
+
+    const keys = [idKey, ...scalars.map(([, , key]) => key), ...selected.map(({ key }) => key)];
+    const contact = exactContact(id, keys);
+    if (data.note !== undefined && !contact.isKeyAvailable($.CNContactNoteKey)) {
+      throw new Error('Access to the contact note field is not authorized.');
+    }
+    const changes = [];
+    for (const [field, property] of scalars) {
+      if (str(contact[property]) !== data[field]) changes.push([property, data[field]]);
+    }
+    for (const collection of selected) {
+      const { field, selector, property } = collection;
+      const entries = updateEntries(contact[property], data[field], data[selector], collection);
+      if (entries !== undefined) changes.push([property, entries]);
+    }
+    if (!changes.length) return true;
+
+    const mutable = contact.mutableCopy;
+    for (const [property, value] of changes) mutable[property] = value;
+    const request = $.CNSaveRequest.alloc.init;
+    const error = $();
+    request.updateContact(mutable);
+    if (!store.executeSaveRequestError(request, error)) fail(error, 'Could not save contact update');
+    return true;
+  }
+
   function remove(id) {
     const contact = exactContact(id, [idKey]);
     const request = $.CNSaveRequest.alloc.init;
@@ -224,25 +304,8 @@ async function createContact(options) {
  * @param {Object} updates - Fields to update
  * @returns {Promise<Object>} - Result
  */
-async function updateContact(contactId, { firstName, lastName, organization, jobTitle, email, phone, note }) {
-  let updateCommands = [];
-
-  if (firstName !== undefined) updateCommands.push(`set first name of thePerson to "${escapeAppleScript(firstName || '')}"`);
-  if (lastName !== undefined) updateCommands.push(`set last name of thePerson to "${escapeAppleScript(lastName || '')}"`);
-  if (organization !== undefined) updateCommands.push(`set organization of thePerson to "${escapeAppleScript(organization || '')}"`);
-  if (jobTitle !== undefined) updateCommands.push(`set job title of thePerson to "${escapeAppleScript(jobTitle || '')}"`);
-  if (note !== undefined) updateCommands.push(`set note of thePerson to "${escapeAppleScript(note || '')}"`);
-
-  const script = `
-    tell application "Contacts"
-      set thePerson to person id "${escapeAppleScript(contactId)}"
-      ${updateCommands.join('\n      ')}
-      save
-    end tell
-    return "updated"
-  `;
-
-  await runAppleScript(script);
+async function updateContact(contactId, updates) {
+  await runContacts('update(data.id, data.updates)', { id: contactId, updates });
   return { success: true, message: 'Contact updated successfully' };
 }
 
