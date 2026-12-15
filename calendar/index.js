@@ -66,6 +66,7 @@ async function handleListEvents(args) {
       : `${formatDate(event.start)} - ${formatDate(event.end, { year: undefined, month: undefined, day: undefined })}`;
 
     let line = `${i + 1}. ${event.summary}\n   ${dateStr}`;
+    if (!local && event.isRecurring) line += '\n   Recurring event. Updating or deleting this URL affects the whole series.';
     if (event.location) line += `\n   Location: ${event.location}`;
     if (event.calendarName) line += `\n   Calendar: ${event.calendarName}`;
     line += `\n   ${local ? 'ID' : 'URL'}: ${event.ref}`;

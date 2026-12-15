@@ -128,6 +128,11 @@ async function listEmails(folder = 'inbox', count = 25) {
   });
 }
 
+// Let mailparser decode each part using its declared MIME charset (#48).
+function parseMessageChunks(chunks) {
+  return simpleParser(Buffer.concat(chunks));
+}
+
 /**
  * Read full email content
  */
@@ -143,18 +148,19 @@ async function readEmail(uid, folder = 'inbox') {
         }
 
         const fetch = imap.fetch(uid, { bodies: '' });
-        let rawEmail = '';
+        const chunks = [];
 
         fetch.on('message', (msg) => {
           msg.on('body', (stream) => {
-            stream.on('data', (chunk) => rawEmail += chunk.toString('utf8'));
+            stream.once('error', reject);
+            stream.on('data', chunk => chunks.push(chunk));
           });
         });
 
         fetch.once('error', reject);
         fetch.once('end', async () => {
           try {
-            const parsed = await simpleParser(rawEmail);
+            const parsed = await parseMessageChunks(chunks);
             resolve({
               uid,
               from: parsed.from?.text || '',
@@ -342,6 +348,7 @@ async function listFolders() {
 }
 
 module.exports = {
+  parseMessageChunks,
   listEmails,
   readEmail,
   searchEmails,

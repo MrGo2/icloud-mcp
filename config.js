@@ -7,6 +7,19 @@
 // Desktop launch the server from an arbitrary working directory (issue #3)
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 
+const system = new Intl.DateTimeFormat().resolvedOptions();
+
+function displaySetting(key, fallback, resolve) {
+  const value = process.env[key]?.trim();
+  if (!value) return fallback;
+  try {
+    return resolve(value);
+  } catch {
+    console.error('Invalid ' + key + ', using ' + fallback);
+    return fallback;
+  }
+}
+
 module.exports = {
   // Mode flags
   USE_TEST_MODE: process.env.USE_TEST_MODE === 'true',
@@ -50,11 +63,13 @@ module.exports = {
 
   // Default settings
   DEFAULTS: {
-    TIMEZONE: 'Europe/Madrid',
+    TIMEZONE: displaySetting('ICLOUD_TIMEZONE', system.timeZone, timeZone =>
+      new Intl.DateTimeFormat(undefined, { timeZone }).resolvedOptions().timeZone),
     PAGE_SIZE: 25,
     MAX_RESULTS: 50,
     EMAIL_BODY_MAX_LENGTH: 50000,
-    DATE_FORMAT: 'es-ES'
+    DATE_FORMAT: displaySetting('ICLOUD_LOCALE', system.locale, locale =>
+      new Intl.DateTimeFormat(locale).resolvedOptions().locale)
   },
 
   // Email folder mappings

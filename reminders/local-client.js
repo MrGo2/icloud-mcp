@@ -50,29 +50,33 @@ async function listReminders(listName = null, includeCompleted = false, count = 
     const lists = reminders.lists();
     for (let i = 0; i < lists.length; i++) {
       const list = lists[i];
-      if (targetListName && list.name() !== targetListName) continue;
+      const name = list.name();
+      if (targetListName && name !== targetListName) continue;
 
-      try {
-        const rems = list.reminders();
-        for (let j = 0; j < rems.length; j++) {
-          const r = rems[j];
-          const isCompleted = r.completed();
-          if (!includeCompleted && isCompleted) continue;
-
-          let dueDate = null;
-          try { dueDate = r.dueDate() ? r.dueDate().toISOString() : null; } catch(e) {}
-
-          allReminders.push({
-            id: r.id(),
-            name: r.name(),
-            body: r.body() || '',
-            completed: isCompleted,
-            dueDate: dueDate,
-            priority: r.priority(),
-            list: list.name()
-          });
-        }
-      } catch (e) {}
+      // One Apple Event per property per list (issue #28).
+      const rows = includeCompleted ? list.reminders : list.reminders.whose({ completed: false });
+      const ids = rows.id();
+      if (!ids.length) continue;
+      const names = rows.name();
+      const bodies = rows.body();
+      const dates = rows.dueDate();
+      const priorities = rows.priority();
+      const completed = includeCompleted ? rows.completed() : null;
+      if ([names, bodies, dates, priorities, completed].some(column => column && column.length !== ids.length)) {
+        throw new Error('Reminders changed during the read. Please retry.');
+      }
+      for (let j = 0; j < ids.length; j++) {
+        const due = dates[j];
+        allReminders.push({
+          id: ids[j],
+          name: names[j],
+          body: bodies[j] || '',
+          completed: includeCompleted ? completed[j] : false,
+          dueDate: due instanceof Date && !isNaN(due.getTime()) ? due.toISOString() : null,
+          priority: priorities[j],
+          list: name
+        });
+      }
     }
 
     // Sort by due date (nulls at end)
@@ -86,7 +90,7 @@ async function listReminders(listName = null, includeCompleted = false, count = 
     JSON.stringify(allReminders.slice(0, ${limit}));
   `;
 
-  const result = await runJXA(script);
+  const result = await runJXA(script, { timeoutMs: 60000 });
   return result ? JSON.parse(result) : [];
 }
 
