@@ -8,6 +8,7 @@ const config = require('../config');
 const { getCredentials } = require('../auth');
 
 const { updateCard } = require('./update-card');
+const { deleteCard } = require('./delete-card');
 
 let cachedClient = null;
 
@@ -199,15 +200,7 @@ N:${encodeVCardValue(lastName || '')};${encodeVCardValue(firstName || '')};;;`;
  */
 async function deleteContact(contactUrl) {
   const client = await getClient();
-
-  await client.deleteVCard({
-    vCard: {
-      url: contactUrl,
-      etag: ''
-    }
-  });
-
-  return { success: true };
+  return deleteCard(client, contactUrl);
 }
 
 module.exports = {

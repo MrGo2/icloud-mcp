@@ -2,7 +2,7 @@ const { mergeVCard } = require('./vcard');
 
 // A multiget XML response can normalize line endings. GET the original bytes
 // and use only the strong validator returned with that exact representation.
-async function updateCard(client, contactUrl, edits) {
+async function readCardForWrite(client, contactUrl) {
   const url = new URL(contactUrl);
   const parent = new URL('.', url).href;
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
@@ -15,6 +15,11 @@ async function updateCard(client, contactUrl, edits) {
   const etag = response.headers.get('etag');
   if (!/^"[^"\s]+"$/.test(etag)) throw new Error('Missing strong CardDAV ETag. Update cancelled.');
   const original = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await response.arrayBuffer());
+  return { url, etag, data: original };
+}
+
+async function updateCard(client, contactUrl, edits) {
+  const { url, etag, data: original } = await readCardForWrite(client, contactUrl);
   const data = mergeVCard(original, edits);
   if (data !== original) {
     const result = await client.updateVCard({
@@ -27,4 +32,4 @@ async function updateCard(client, contactUrl, edits) {
   return { success: true, message: 'Contact updated successfully' };
 }
 
-module.exports = { updateCard };
+module.exports = { readCardForWrite, updateCard };

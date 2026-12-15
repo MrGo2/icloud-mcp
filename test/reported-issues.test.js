@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { applyICalChanges, parseEvent, eventsInWindow } = require('../calendar/caldav-client');
 const { parseMessageChunks } = require('../email/imap-client');
+const { deleteCard } = require('../contacts/delete-card');
 
 const zone = [
   'BEGIN:VTIMEZONE', 'TZID:Europe/Madrid',
@@ -163,6 +164,50 @@ test('#49 Chicago local defaults and explicit Madrid overrides', () => {
   const madrid = settings('Europe/Madrid', 'es-ES');
   assert.equal(madrid.TIMEZONE, 'Europe/Madrid');
   assert.equal(madrid.DATE_FORMAT, 'es-ES');
+});
+
+test('#55 delete-contact sends a strong ETag and reports failed DELETEs', async () => {
+  const url = 'https://contacts.icloud.com/123/contacts/card-55.vcf';
+  const caller = {
+    authHeaders: { Authorization: 'Basic test' },
+    fetchAddressBooks: async () => [{ url: new URL('.', url).href }],
+    deleteVCard: async () => { throw new Error('unexpected DELETE'); }
+  };
+  let etag = '"strong"';
+  let status = 204;
+  const deletes = [];
+  caller.deleteVCard = async params => {
+    deletes.push(params);
+    return new Response(null, { status });
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options) => {
+    assert.equal(String(input), url);
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    return new Response('BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Test\r\nEND:VCARD\r\n',
+      { headers: etag ? { etag } : {} });
+  };
+  try {
+    for (const bad of [undefined, 'W/"strong"', '*']) {
+      etag = bad;
+      await assert.rejects(() => deleteCard(caller, url), /strong CardDAV ETag/);
+      assert.equal(deletes.length, 0);
+    }
+    etag = '"strong"';
+    await deleteCard(caller, url);
+    assert.equal(deletes.length, 1);
+    assert.equal(deletes[0].vCard.url, url);
+    assert.equal(deletes[0].vCard.etag, '"strong"');
+    assert.deepEqual(deletes[0].fetchOptions, { redirect: 'error' });
+
+    status = 412;
+    await assert.rejects(() => deleteCard(caller, url), /changed on the server/);
+    status = 404;
+    await assert.rejects(() => deleteCard(caller, url), /DELETE failed: 404/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 // Opt in only on a Mac with a populated Reminders database and Automation access.
