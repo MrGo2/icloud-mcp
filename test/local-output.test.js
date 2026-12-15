@@ -64,10 +64,17 @@ function fakeOsascript(script) {
     if (has('mailboxes') && !has('dateReceived')) {
       return JSON.stringify([{ name: 'INBOX', account: 'iCloud' }]);
     }
-    return JSON.stringify([{
-      id: '12345', subject: 'Hello', from: 'someone@example.com',
-      date: new Date().toISOString(), read: false
-    }]);
+    const email = {
+      id: 12345, subject: 'Hello', from: 'someone@example.com',
+      date: new Date().toISOString(), read: false, account: 'iCloud'
+    };
+    // search-emails returns the hits plus what each mailbox search covered.
+    if (has('scope')) {
+      const args = JSON.parse(script.match(/const ARGS = (.*);/)[1]);
+      assert(args.unreadOnly && args.account === 'iCloud', 'lost Mail filters');
+      return JSON.stringify({ items: [email], scope: [{ account: 'iCloud', mailbox: 'INBOX', scanned: 1, messages: 1, bodyWindow: 1, bodiesRead: 0 }] });
+    }
+    return JSON.stringify([email]);
   }
 
   if (has("Application('Reminders')")) {
@@ -136,7 +143,7 @@ const LIST_TOOLS = tools.filter(t => t.outputSchema).map(t => t.name);
   // which would be a fault in the test rather than in the tool.
   const REQUIRED_ARGS = {
     'search-contacts': { query: 'ada' },
-    'search-emails': { query: 'hello' },
+    'search-emails': { query: 'hello', unreadOnly: true, account: 'iCloud' },
     'search-reminders': { query: 'milk' },
     'search-notes': { query: 'ideas' }
   };
@@ -155,6 +162,10 @@ const LIST_TOOLS = tools.filter(t => t.outputSchema).map(t => t.name);
       assert(!result.isError, 'returned isError: ' + (result.content?.[0]?.text || '').slice(0, 100));
       assert(result.structuredContent !== undefined,
         'no structuredContent - the SDK fails this call when outputSchema is declared');
+      if (name === 'search-emails') {
+        assert(result.structuredContent.scope[0].bodiesRead === 0, 'lost coverage');
+        assert(result.structuredContent.items[0].ref === '12345', 'ref must be a string');
+      }
       const parsed = z.object(tool.outputSchema).safeParse(result.structuredContent);
       assert(parsed.success, 'structuredContent violates outputSchema: ' +
         JSON.stringify(parsed.error?.issues?.[0] || {}).slice(0, 140));
