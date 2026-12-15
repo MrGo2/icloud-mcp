@@ -82,11 +82,21 @@ In LOCAL mode, pass an optional `account` name from `list-folders` to `list-emai
 - **delete-event**: `eventUrl` (string)
 - **list-calendars**: no input
 
-With just `count` or `daysAhead`, listing returns the first upcoming events without paging metadata. For paging, pass a window using ISO date-times (inclusive `start`, exclusive `end`, at most 1,460 days), an offset or a list of calendar names. An explicit end overrides `daysAhead`. While `hasMore` is true, reuse the returned `start`, keep the same end and filters, and set `offset` to `nextOffset`. Restart at offset 0 if `source` changes. CalDAV and EventKit page sorted occurrences, so one series can span several pages. The Calendar.app fallback filters by event start and can miss repetitions of an older series.
+With just `count` or `daysAhead`, listing returns the first upcoming events without paging metadata. For paging, pass a window using ISO date-times (inclusive `start`, exclusive `end`, at most 1,460 days), an offset or a list of calendar names. An explicit end overrides `daysAhead`.
+
+CalDAV and EventKit page occurrences in start order across calendars. A series can span several pages. In CalDAV, a moved occurrence sorts by its new start. If two instances of the same series now start together, their original recurrence times (`recurrenceId`) break the tie. The Calendar.app fallback filters by event start and can miss repetitions of an older series.
+
+- When `nextOffset` is present, reuse the returned `start`, keep the same end and filters, and pass `nextOffset` as `offset`. Restart at offset 0 if `source` changes.
+- The maximum `offset` is 200000. If more events remain and the next offset would exceed that limit, the current page still contains its rows, with `hasMore: true` and `truncated: true` but no `nextOffset`. Split the date window into shorter intervals and restart each at offset 0.
+- CalDAV stops with a recurrence expansion error if it reaches 100,000 discarded candidates in one series during a request. Occurrences included in the window do not consume this budget. This error is separate from page truncation.
 
 Both create and update accept `allDay` and `recurrence`. For all-day events use YYYY-MM-DD dates with an exclusive end. For recurrence pass an RRULE without its prefix, for example `FREQ=WEEKLY;BYDAY=MO,WE`. Use a date for all-day UNTIL and a UTC date-time for timed UNTIL. An empty rule on update removes recurrence. LOCAL tries EventKit and then Calendar.app. If Calendar.app cannot clear the rule, the server reports a single-occurrence fallback (`FREQ=DAILY;COUNT=1`).
 
 Use the event's `ref` as `eventUrl`. Updates and deletions affect the **whole series**. CLOUD updates are experimental. Supply both start and end when switching between timed and all-day. CalDAV refuses schedule or rule changes on series with detached instances, EXDATE, RDATE or EXRULE. Use Calendar for those changes.
+
+LOCAL series deletion requires full Calendars access for EventKit. Grant it to the host app in macOS settings or delete the series manually in Calendar. The Calendar.app fallback only deletes nonrecurring events. If EventKit cannot confirm a deletion, check Calendar before trying again.
+
+CLOUD updates and deletions require a strong ETag. The server sends it in `If-Match` and treats HTTP responses outside 2xx as failures. HTTP 412 indicates a conflict. The server does not retry the write. Read the event again and review the current series before making changes.
 
 ### Contacts
 

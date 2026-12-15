@@ -165,12 +165,23 @@ LOCAL sends plain text via Mail.app. CLOUD submits once using the login address 
   `update-event`/`delete-event` on such an id act on the whole series.
   Calendar.app fallback filters by start date and can miss later occurrences.
   For paged windows use `start`, exclusive `end` (maximum 1,460 days), `calendarNames` or `offset`.
-  CalDAV and EventKit page sorted occurrences. While `hasMore`, reuse the returned start and filters
-  with `offset=nextOffset`. Restart at zero if `source` changes.
+  CalDAV and EventKit page occurrences by start across calendars. CalDAV breaks ties by URL,
+  UID, calendar name and original recurrence slot (`recurrenceId`), even for rescheduled instances.
+  When `nextOffset` exists, reuse the returned start and keep the same end and filters with `offset=nextOffset`.
+  Restart at zero if `source` changes. The maximum offset is 200000. If another page would
+  exceed it, return the rows with `hasMore: true`, `truncated: true` and no `nextOffset`.
+  Split the window and restart at zero. CalDAV raises an expansion error after 100,000
+  discarded candidates per series per request. Included occurrences do not count toward that limit.
 - `list-calendars` - List calendars
 - `create-event` - Create event
 - `update-event` - Edit the series by `ref` passed as `eventUrl`
-- `delete-event` - Delete event
+- `delete-event` - LOCAL series deletion requires full EventKit Calendars access. The Calendar.app
+  fallback only deletes nonrecurring events. Never repeat an unconfirmed EventKit deletion
+  automatically. Check Calendar first.
+
+CalDAV update and delete require a strong ETag for `If-Match`. Missing or weak tags stop the write.
+Treat missing status, non-2xx responses and explicit HTTP failure as errors. On HTTP 412, re-read
+the event and review changes before another write. There is no automatic retry.
 
 Create and update accept `allDay` (date-only, exclusive end) and `recurrence` (RRULE value). Empty recurrence removes the rule. LOCAL tries EventKit, then Calendar.app, then a reported single-occurrence rule if clearing fails. CLOUD needs both dates when toggling all-day and rejects schedule or rule edits with detached instances, EXDATE, RDATE or EXRULE. A CalDAV URL identifies the entire series for edits and deletion.
 
