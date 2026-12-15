@@ -105,7 +105,12 @@ const FRAMEWORK_CONTACTS = `
           [row.name, row.organization, ...emails].some(value => value.toLowerCase().includes(lower)) ||
           phones.some(value => value.includes(query) ||
             (digits.length >= 6 && value.replace(/[^0-9]/g, '').includes(digits)))) {
-        rows.push({ ...row, emails, phones, email: emails[0] || '', phone: phones[0] || '' });
+        // Localize labels only for the contacts that will be returned.
+        rows.push({
+          ...row,
+          emails: emails.map((value, i) => ({ value, type: label(contact.emailAddresses.objectAtIndex(i), 'email') })),
+          phones: phones.map((value, i) => ({ value, type: label(contact.phoneNumbers.objectAtIndex(i), 'phone') }))
+        });
       }
       return rows.length >= count;
     });
@@ -179,6 +184,7 @@ const FRAMEWORK_CONTACTS = `
     return str(contact.identifier);
   }
 
+  const possibleRetry = Symbol('missing selector with existing destination');
   function updateEntries(list, value, selector, { field, readValue, makeValue, defaultLabel }) {
     const entries = map(list, item => item);
     const values = entries.map(readValue);
@@ -191,7 +197,7 @@ const FRAMEWORK_CONTACTS = `
         throw new Error('The ' + field + ' replacement selector is ambiguous.');
       }
       if (index === -1) {
-        if (values.includes(value)) return;
+        if (values.includes(value)) return possibleRetry;
         throw new Error('The ' + field + ' replacement target was not found.');
       }
       if (selector === value) return;
@@ -243,12 +249,15 @@ const FRAMEWORK_CONTACTS = `
     for (const [field, property] of scalars) {
       if (str(contact[property]) !== data[field]) changes.push([property, data[field]]);
     }
+    let missingSelector;
     for (const collection of selected) {
       const { field, selector, property } = collection;
       const entries = updateEntries(contact[property], data[field], data[selector], collection);
-      if (entries !== undefined) changes.push([property, entries]);
+      if (entries === possibleRetry) missingSelector = field;
+      else if (entries !== undefined) changes.push([property, entries]);
     }
     if (!changes.length) return true;
+    if (missingSelector) throw new Error('The ' + missingSelector + ' replacement target was not found.');
 
     const mutable = contact.mutableCopy;
     for (const [property, value] of changes) mutable[property] = value;

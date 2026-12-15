@@ -146,6 +146,7 @@ function mergeVCard(data, edits) {
     write(line, name, parts.join(';'));
   }
 
+  let missingSelector;
   for (const [name, field, selector, header] of [
     ['EMAIL', 'email', 'replaceEmail', 'EMAIL;TYPE=WORK'],
     ['TEL', 'phone', 'replacePhone', 'TEL;TYPE=CELL']
@@ -159,13 +160,17 @@ function mergeVCard(data, edits) {
     if (selected.length > 1) throw new Error('Ambiguous ' + field + ' selector');
     if (entries.some(line => decode(line.value) === value)) {
       if (selected.length && target !== value) throw new Error('Duplicate ' + field);
+      if (target !== undefined && !selected.length) missingSelector = field;
       continue;
     }
     if (target !== undefined && !selected.length) throw new Error('Missing ' + field + ' replacement target');
     write(selected[0], header, encodeVCardValue(value));
   }
   if (!requested) throw new Error('At least one contact edit is required');
-  return lines.map(line => line.raw).join(eol);
+  const merged = lines.map(line => line.raw).join(eol);
+  // A stale selector is consistent with a retry only if nothing would be written.
+  if (missingSelector && merged !== data) throw new Error('Missing ' + missingSelector + ' replacement target');
+  return merged;
 }
 
 module.exports = { parseVCard, encodeVCardValue, mergeVCard };

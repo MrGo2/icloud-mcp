@@ -220,7 +220,7 @@ test('LOCAL list counts, empty results and failure', async () => {
   assert.equal(defaultItems.length, 25);
   assert.deepEqual(defaultItems[0], {
     displayName: 'Ada Fixture', firstName: 'Ada', lastName: 'Fixture',
-    emails: [{ value: 'ada@example.test', type: 'work' }],
+    emails: [{ value: 'ada@example.test', type: 'work' }, { value: 'other@example.test', type: 'email' }],
     phones: [{ value: '+1 (555) 010-0123', type: 'mobile' }],
     organization: 'Fable Works', title: 'Tester', notes: undefined, url: 'fixture:read', uid: 'fixture:read'
   });
@@ -388,6 +388,33 @@ const updateFixture = {
 };
 const updateId = { contactUrl: updateFixture.identifier };
 const additions = { email: 'new@example.test', phone: '+1 (555) 010-0125' };
+
+test('LOCAL secondary match exposes every selectable value and label', async () => {
+  reset([updateFixture]);
+  const result = await call('search-contacts', { query: 'OTHER@EXAMPLE' });
+  const [row] = items(result);
+  assert.deepEqual(row.emails, [
+    { type: 'work', value: 'ada@example.test' }, { type: 'email', value: 'other@example.test' }
+  ]);
+  assert.deepEqual(row.phones, [
+    { type: 'mobile', value: '+1 (555) 010-0123' }, { type: 'Studio', value: '+1 (555) 010-0124' }
+  ]);
+  for (const { type, value } of [...row.emails, ...row.phones]) {
+    assert.ok(text(result).includes(value + ' (' + type + ')'), text(result));
+  }
+});
+
+test('LOCAL missing phone selector allows only a completely unchanged retry', async () => {
+  reset([updateFixture]);
+  const retry = { ...updateId, replacePhone: '555-0100', phone: '+1 (555) 010-0124' };
+  assert.equal((await call('update-contact', { ...retry, title: detail.jobTitle })).isError, undefined);
+  for (const edit of [{ title: '' }, { email: additions.email }]) {
+    const result = await call('update-contact', { ...retry, ...edit });
+    assert.equal(f.saveCalls, 0);
+    assert.deepEqual(f.contacts, [updateFixture]);
+    error(result, /phone.*not found/i);
+  }
+});
 const expectedAdditions = {
   emailAddresses: [...updateFixture.emailAddresses, labeled(work, additions.email)],
   phoneNumbers: [...updateFixture.phoneNumbers, labeled(mobile, { stringValue: additions.phone })]
@@ -592,6 +619,14 @@ test('experimental CLOUD update preserves the entire #45 card except requested e
     }
     assert.equal(writes.length, 0);
     etag = strong;
+    const retry = { contactUrl, email: 'pat.work@example.invalid', replaceEmail: 'other@example.test' };
+    assert.equal((await call('update-contact', { ...retry, title: 'Engineer' })).isError, undefined);
+    for (const edit of [{ title: '' }, { phone: additions.phone }]) {
+      const result = await call('update-contact', { ...retry, ...edit });
+      assert.equal(writes.length, 0);
+      assert.equal(current, card);
+      error(result, /missing email/i);
+    }
     status = 412;
     error(await call('update-contact', args), /changed on the server/);
     assert.equal(writes.length, 1);

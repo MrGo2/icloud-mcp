@@ -22,12 +22,16 @@ function getClient() {
  * Normalize contact from local format to common format
  */
 function normalizeLocalContact(contact) {
+  function entries(values, first) {
+    const all = values?.length ? values : (first ? [first] : []);
+    return all.map(item => typeof item === 'string' ? { value: item } : item);
+  }
   return {
     displayName: contact.name || `${contact.firstName || ''} ${contact.lastName || ''}`.trim(),
     firstName: contact.firstName,
     lastName: contact.lastName,
-    emails: contact.email ? [{ value: contact.email, type: 'work' }] : (contact.emails || []),
-    phones: contact.phone ? [{ value: contact.phone, type: 'mobile' }] : (contact.phones || []),
+    emails: entries(contact.emails, contact.email),
+    phones: entries(contact.phones, contact.phone),
     organization: contact.organization,
     title: contact.jobTitle,
     notes: contact.note,
@@ -42,6 +46,26 @@ function normalizeLocalContact(contact) {
 function normalizeContacts(contacts, isLocal) {
   if (!isLocal) return contacts;
   return contacts.map(normalizeLocalContact);
+}
+
+function contactLines(contacts, local) {
+  const formatEntry = entry => local && entry.type ? entry.value + ' (' + entry.type + ')' : entry.value;
+  return contacts.map((contact, i) => {
+    let line = `${i + 1}. ${contact.displayName}`;
+
+    if (contact.emails && contact.emails.length > 0) {
+      line += `\n   Email: ${contact.emails.map(formatEntry).join(', ')}`;
+    }
+    if (contact.phones && contact.phones.length > 0) {
+      line += `\n   Phone: ${contact.phones.map(formatEntry).join(', ')}`;
+    }
+    if (contact.organization) {
+      line += `\n   Company: ${contact.organization}`;
+    }
+    line += `\n   ${local ? 'ID' : 'URL'}: ${contact.url}`;
+
+    return line;
+  });
 }
 
 /**
@@ -59,23 +83,7 @@ async function handleListContacts(args) {
     return formatSuccess('No contacts found.', listResult([]));
   }
 
-  const lines = contacts.map((contact, i) => {
-    let line = `${i + 1}. ${contact.displayName}`;
-
-    if (contact.emails && contact.emails.length > 0) {
-      line += `\n   Email: ${contact.emails.map(e => e.value).join(', ')}`;
-    }
-    if (contact.phones && contact.phones.length > 0) {
-      line += `\n   Phone: ${contact.phones.map(p => p.value).join(', ')}`;
-    }
-    if (contact.organization) {
-      line += `\n   Company: ${contact.organization}`;
-    }
-    line += `\n   ${local ? 'ID' : 'URL'}: ${contact.url}`;
-
-    return line;
-  });
-
+  const lines = contactLines(contacts, local);
   return formatSuccess(`Contacts (${contacts.length}):\n\n${lines.join('\n\n')}`, listResult(contacts));
 }
 
@@ -98,23 +106,7 @@ async function handleSearchContacts(args) {
     return formatSuccess(`No contacts found matching "${args.query}".`, listResult([]));
   }
 
-  const lines = contacts.map((contact, i) => {
-    let line = `${i + 1}. ${contact.displayName}`;
-
-    if (contact.emails && contact.emails.length > 0) {
-      line += `\n   Email: ${contact.emails.map(e => e.value).join(', ')}`;
-    }
-    if (contact.phones && contact.phones.length > 0) {
-      line += `\n   Phone: ${contact.phones.map(p => p.value).join(', ')}`;
-    }
-    if (contact.organization) {
-      line += `\n   Company: ${contact.organization}`;
-    }
-    line += `\n   ${local ? 'ID' : 'URL'}: ${contact.url}`;
-
-    return line;
-  });
-
+  const lines = contactLines(contacts, local);
   return formatSuccess(`Search results for "${args.query}" (${contacts.length}):\n\n${lines.join('\n\n')}`, listResult(contacts));
 }
 
