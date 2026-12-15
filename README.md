@@ -29,6 +29,8 @@ By default, the server exposes 42 tools across Email, Calendar, Contacts, Remind
 
 ## Access and security model
 
+If you suspect a security problem, [report it privately on GitHub](https://github.com/MrGo2/icloud-mcp/security/advisories/new). See the [security policy](https://github.com/MrGo2/icloud-mcp/security/policy) for what to include. Keep account details and logs out of public issues.
+
 The server speaks JSON-RPC over stdin/stdout only. It opens no ports and listens on no socket.
 
 Credentials are never logged. `ICLOUD_APP_PASSWORD` is read once at startup and handed only to the IMAP/SMTP/CalDAV/CardDAV clients; diagnostics print a fixed mask, never the value. Where you keep the password is up to you: a `.env` file beside the module for a manual install, or the `.mcpb` bundle's sensitive field, which the host stores in the macOS Keychain. Local mode has no password anywhere, since macOS gates access per app through its own privacy prompts, and you can revoke those at any time.
@@ -110,6 +112,8 @@ Eight tools are available by default in LOCAL mode. Account and group listing re
 - **delete-contact**: `contactUrl` (string)
 - **list-contact-accounts**: no input (local only). Returns each account's `id`, `name`, `type` (`cardDAV`, `exchange`, `local`) and `groupCount`
 - **list-contact-groups**: `accountId` (string, optional) (local only)
+
+For `read-contact`, `update-contact` and `delete-contact`, copy the full **ID** (LOCAL) or **URL** (CLOUD) from `list-contacts` or `search-contacts` into `contactUrl`. In structured results, both modes use the `url` field. CLOUD accepts only HTTPS contact URLs in an address book discovered for the current account. If you switch modes or accounts, search again before using the contact.
 
 In LOCAL mode, `list-contacts` and `search-contacts` show all email addresses and phone numbers with their available labels, including secondary entries. Copy the exact value without its label into the replacement selector.
 

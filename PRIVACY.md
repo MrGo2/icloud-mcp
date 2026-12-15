@@ -51,5 +51,9 @@ client you chose to connect.
 ## Changes and contact
 
 Changes to this policy are made in this file, in the open, with the
-repository's history as the record. Questions and concerns:
-https://github.com/MrGo2/icloud-mcp/issues
+repository's history as the record.
+
+Use [GitHub issues](https://github.com/MrGo2/icloud-mcp/issues) for general questions.
+For suspected security problems or unintended data exposure,
+[send a private report](https://github.com/MrGo2/icloud-mcp/security/advisories/new).
+Remove personal data and credentials before sharing examples.

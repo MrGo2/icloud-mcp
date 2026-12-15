@@ -2,13 +2,16 @@
 
 Thanks for helping improve icloud-mcp!
 
+For security concerns, follow the [private reporting instructions](SECURITY.md)
+before opening a public issue or pull request.
+
 ## Setup
 
 ```bash
 git clone https://github.com/MrGo2/icloud-mcp.git
 cd icloud-mcp
 pnpm install        # pnpm is the supported lockfile (pnpm-lock.yaml)
-pnpm test           # 51 tests, no real Apple apps or accounts touched
+pnpm test           # run the test suite without an Apple account
 ```
 
 Node 20 or newer is required. The tests stub `osascript` and the network

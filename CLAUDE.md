@@ -112,6 +112,7 @@ icloud-mcp/
 │   └── index.js
 ├── contacts/             # Contacts module
 │   ├── carddav-client.js # Cloud: CardDAV
+│   ├── contact-url.js    # Resolve CLOUD contacts against the account's address books
 │   ├── update-card.js    # Conditional CardDAV edits
 │   ├── vcard.js          # Read and merge vCard fields
 │   ├── local-client.js   # Local: Contacts framework
