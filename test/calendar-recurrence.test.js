@@ -114,7 +114,7 @@ Module.prototype.require = function (id) {
   return realRequire.apply(this, arguments);
 };
 
-const { normalizeRecurrence, allDayRange, allDayDate, parseEventDate } = require(path.join(ROOT, 'calendar/recurrence'));
+const { normalizeRecurrence, checkUntilType, allDayRange, allDayDate, parseEventDate } = require(path.join(ROOT, 'calendar/recurrence'));
 const local = require(path.join(ROOT, 'calendar/local-client'));
 const cloud = require(path.join(ROOT, 'calendar/caldav-client'));
 const mode = require(path.join(ROOT, 'mode'));
@@ -445,6 +445,33 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
   const change = () => cloud.updateEvent(eventUrl, { recurrence: monthly.recurrence });
   const remove = () => cloud.deleteEvent(eventUrl);
   await cloud.createEvent(monthly);
+  const floating = 'FREQ=DAILY;UNTIL=20261228T100000';
+  await check('#51 timed UNTIL requires UTC, all-day UNTIL remains date-only', async () => {
+    for (const [rule, allDay] of [[floating + 'Z', false], ['FREQ=DAILY;UNTIL=20261228', true]]) {
+      assert(normalizeRecurrence(rule) === rule);
+      checkUntilType(rule, allDay);
+    }
+    await rejects(() => checkUntilType(floating, false), /UNTIL/);
+  });
+  await check('#51 normalizeRecurrence rejects a floating UNTIL', async () => {
+    await rejects(() => normalizeRecurrence(floating), /UNTIL/);
+  });
+  for (const [name, client, id] of [['LOCAL', local, 'UID-1'], ['CLOUD', cloud, eventUrl]]) {
+    for (const [operation, run] of [
+      ['create', () => client.createEvent({ ...monthly, recurrence: floating })],
+      ['update', () => client.updateEvent(id, { summary: 'New', recurrence: floating })]
+    ]) {
+      await check(`#51 ${name} ${operation} rejects a floating UNTIL before writing`, async () => {
+        const before = scripts.length + icsSent.length + writes.length;
+        await rejects(run, /UNTIL/);
+        assert(scripts.length + icsSent.length + writes.length === before, 'unexpected script or DAV write');
+      });
+    }
+  }
+  await check('#51 an unrelated edit preserves an existing floating UNTIL', () => {
+    const original = lastIcs().replace(monthly.recurrence, floating);
+    assert(cloud.applyICalChanges(original, { summary: 'New' }).includes('RRULE:' + floating + '\r\n'));
+  });
   for (const [name, action] of [['create', () => cloud.createEvent(monthly)], ['update', change], ['delete', remove]]) {
     await check(name + ' rejects HTTP 412 without retry', async () => {
       httpStatus = 412;

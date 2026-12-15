@@ -27,7 +27,7 @@ function isRealDate(y, mo, d) {
 }
 
 function isUntil(value) {
-  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/.exec(value);
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z)?$/.exec(value);
   if (!m || !isRealDate(Number(m[1]), Number(m[2]), Number(m[3]))) return false;
   return m[4] === undefined || (Number(m[4]) <= 23 && Number(m[5]) <= 59 && Number(m[6]) <= 60);
 }
@@ -108,6 +108,7 @@ function normalizeRecurrence(value) {
 function untilRequirement(rule) {
   const match = /(?:^|;)UNTIL=([0-9TZ]+)/.exec(rule || '');
   if (!match) return undefined;
+  if (!isUntil(match[1])) throw new Error('Invalid recurrence: UNTIL must be a date or a UTC date-time ending in Z');
   const allDay = /^\d{8}$/.test(match[1]);
   const message = allDay
     ? 'Invalid recurrence: a timed event needs UNTIL as a UTC date-time, e.g. UNTIL=20271231T235959Z'
