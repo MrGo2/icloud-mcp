@@ -92,4 +92,80 @@ function parseVCard(data, url) {
   return contact;
 }
 
-module.exports = { parseVCard };
+
+/**
+ * Encode value for vCard
+ */
+function encodeVCardValue(value) {
+  if (!value) return '';
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r\n|\r|\n/g, '\\n');
+}
+
+// Edit only the requested logical lines. Never serialize the parsed contact:
+// its projection cannot represent arbitrary vendor extensions or binary data.
+function mergeVCard(data, edits) {
+  const eol = data.includes('\r\n') ? '\r\n' : '\n';
+  const lines = records(data);
+  const matching = name => lines.filter(line => line.name === name);
+  const end = matching('END')[0];
+  if (/[\r\n]/.test(data.split(eol).join('')) ||
+      matching('BEGIN').length !== 1 || matching('END').length !== 1 ||
+      lines[0].raw.toUpperCase() !== 'BEGIN:VCARD' || end.raw.toUpperCase() !== 'END:VCARD' ||
+      lines.slice(lines.indexOf(end) + 1).some(l => l.raw) ||
+      matching('UID').length !== 1 || matching('VERSION').length !== 1 ||
+      !['3.0', '4.0'].includes(matching('VERSION')[0].value) ||
+      lines.some(l => l.raw && !l.name)) {
+    throw new Error('Unsupported or ambiguous vCard');
+  }
+  function write(line, header, value) {
+    if (line && line.value === value) return;
+    if (line?.params.some(p => /^(encoding|charset)=/i.test(p))) {
+      throw new Error('Cannot safely edit encoded vCard properties');
+    }
+    const raw = (line?.header || header) + ':' + value;
+    if (line) line.raw = raw;
+    else lines.splice(lines.indexOf(end), 0, { raw });
+  }
+
+  let requested = false;
+  for (const [name, fields] of [['N', ['lastName', 'firstName']], ['ORG', ['organization']],
+    ['TITLE', ['title']], ['NOTE', ['notes']]]) {
+    if (!fields.some(field => edits[field] !== undefined)) continue;
+    requested = true;
+    const [line, duplicate] = matching(name);
+    if (duplicate) throw new Error('Ambiguous vCard property: ' + name);
+    const parts = components(line?.value || '');
+    if (name === 'N') while (parts.length < 5) parts.push('');
+    fields.forEach((field, i) => {
+      if (edits[field] !== undefined) parts[i] = encodeVCardValue(edits[field]);
+    });
+    write(line, name, parts.join(';'));
+  }
+
+  for (const [name, field, selector, header] of [
+    ['EMAIL', 'email', 'replaceEmail', 'EMAIL;TYPE=WORK'],
+    ['TEL', 'phone', 'replacePhone', 'TEL;TYPE=CELL']
+  ]) {
+    const value = edits[field], target = edits[selector];
+    if (value === undefined && target === undefined) continue;
+    requested = true;
+    if (!value?.trim() || (target !== undefined && !target.trim())) throw new Error('Invalid ' + field + ' edit');
+    const entries = matching(name);
+    const selected = entries.filter(line => decode(line.value) === target);
+    if (selected.length > 1) throw new Error('Ambiguous ' + field + ' selector');
+    if (entries.some(line => decode(line.value) === value)) {
+      if (selected.length && target !== value) throw new Error('Duplicate ' + field);
+      continue;
+    }
+    if (target !== undefined && !selected.length) throw new Error('Missing ' + field + ' replacement target');
+    write(selected[0], header, encodeVCardValue(value));
+  }
+  if (!requested) throw new Error('At least one contact edit is required');
+  return lines.map(line => line.raw).join(eol);
+}
+
+module.exports = { parseVCard, encodeVCardValue, mergeVCard };

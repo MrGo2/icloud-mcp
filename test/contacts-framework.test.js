@@ -405,7 +405,7 @@ test('update-contact registration has the required schema and annotations', () =
   const [tool] = matches;
   assert.match(tool.title, /update.*contact/i);
   assert.deepEqual(tool.annotations, {
-    readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false
+    readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true
   });
   const schema = z.object(tool.inputSchema);
   const fields = ['firstName', 'lastName', 'organization', 'title', 'notes', 'email', 'phone', 'replaceEmail', 'replacePhone'];
@@ -525,24 +525,6 @@ test('update-contact refuses invalid or failed writes without persisting partial
   assert.deepEqual(f.contacts, [updateFixture]);
 });
 
-test('update-contact CLOUD guard runs before either client or executor', async t => {
-  reset();
-  setMode('cloud');
-  try {
-    const spies = [local, cloud].flatMap(client =>
-      Object.keys(client).map(method => t.mock.method(client, method, () => {
-        throw new Error('Unexpected client call');
-      }))
-    );
-    error(await call('update-contact', { ...updateId, ...additions }), /update-contact.*not supported yet.*CLOUD/i);
-    for (const spy of spies) assert.equal(spy.mock.callCount(), 0);
-    assert.equal(f.jxaCalls, 0);
-    assert.equal(f.appCalls, 0);
-  } finally {
-    setMode('local');
-  }
-});
-
 // Exact reproduction from dlaporte, MrGo2/icloud-mcp#45.
 const card = require('./contacts-45.json').join('\r\n');
 test('CLOUD reads grouped values, folded text and extended properties (#45)', async t => {
@@ -575,4 +557,68 @@ test('CLOUD reads grouped values, folded text and extended properties (#45)', as
   } finally {
     setMode('local');
   }
+});
+
+test('experimental CLOUD update preserves the entire #45 card except requested edits and sends If-Match', async t => {
+  const { DAVClient } = require('tsdav');
+  const { updateCard } = require('../contacts/update-card');
+  const { createHash } = require('node:crypto');
+  const contactUrl = cloud.parseVCard(card).urls[0].value;
+  const client = new DAVClient({ serverUrl: contactUrl, defaultAccountType: 'carddav', fetch: (...args) => globalThis.fetch(...args) });
+  t.mock.method(client, 'fetchAddressBooks', async () => [{ url: new URL('.', contactUrl).href }]);
+  t.mock.method(cloud, 'updateContact', (url, edits) => updateCard(client, url, edits));
+  let current = card;
+  const strong = '"' + createHash('sha256').update(card).digest('hex') + '"';
+  let etag = strong;
+  let status = 204;
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, contactUrl);
+    assert.equal(options.redirect, 'error');
+    if (options.method === 'GET') return new Response(current, { headers: etag ? { etag } : {} });
+    assert.equal(options.method, 'PUT');
+    assert.equal(new Headers(options.headers).get('if-match'), strong);
+    writes.push(options.body);
+    if (status === 204) current = options.body;
+    return new Response(null, { status });
+  });
+  reset();
+  setMode('cloud');
+  try {
+    const args = { contactUrl, ...additions, replaceEmail: 'pat.work@example.invalid',
+      replacePhone: '+34 600 000 002', organization: 'Research' };
+    for (etag of [undefined, 'W/' + strong, '*']) {
+      error(await call('update-contact', args), /strong CardDAV ETag/);
+    }
+    assert.equal(writes.length, 0);
+    etag = strong;
+    status = 412;
+    error(await call('update-contact', args), /changed on the server/);
+    assert.equal(writes.length, 1);
+    assert.equal(current, card);
+    status = 204;
+    for (let i = 0; i < 2; i++) {
+      const result = await call('update-contact', args);
+      assert.equal(result.isError, undefined, text(result));
+    }
+    assert.equal(writes.length, 2);
+    assert.equal(current, card.replace('pat.work@example.invalid', additions.email)
+      .replace('+34 600 000 002', additions.phone).replace('ORG:Example Corp;', 'ORG:Research;'));
+    assert.equal(f.jxaCalls, 0);
+  } finally {
+    setMode('local');
+  }
+});
+
+test('CLOUD appends once and preserves every other physical line including vendor fields (#37, #45)', () => {
+  const { mergeVCard } = require('../contacts/vcard');
+  const edits = { ...additions, firstName: detail.givenName, title: '' };
+  const expected = card.replace('N:Example;Pat;', 'N:Example;Ada;')
+    .replace('TITLE:Engineer', 'TITLE:')
+    .replace('END:VCARD', 'EMAIL;TYPE=WORK:' + additions.email + '\r\nTEL;TYPE=CELL:' + additions.phone + '\r\nEND:VCARD');
+  const merged = mergeVCard(card, edits);
+  assert.equal(merged, expected);
+  assert.equal(mergeVCard(merged, edits), expected);
+  assert.throws(() => mergeVCard(card, { ...edits, replaceEmail: 'other@example.test' }), /Missing email/);
+  assert.throws(() => mergeVCard(card, { email: 'pat@example.invalid', replaceEmail: 'pat.work@example.invalid' }), /Duplicate email/);
 });

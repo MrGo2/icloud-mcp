@@ -3,9 +3,11 @@
  */
 
 const { DAVClient } = require('tsdav');
-const { parseVCard } = require('./vcard');
+const { parseVCard, encodeVCardValue } = require('./vcard');
 const config = require('../config');
 const { getCredentials } = require('../auth');
+
+const { updateCard } = require('./update-card');
 
 let cachedClient = null;
 
@@ -46,18 +48,6 @@ async function getClient() {
  */
 function clearClient() {
   cachedClient = null;
-}
-
-/**
- * Encode value for vCard
- */
-function encodeVCardValue(value) {
-  if (!value) return '';
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/;/g, '\\;')
-    .replace(/,/g, '\\,')
-    .replace(/\n/g, '\\n');
 }
 
 /**
@@ -229,5 +219,6 @@ module.exports = {
   getContact,
   createContact,
   deleteContact,
+  updateContact: async (url, edits) => updateCard(await getClient(), url, edits),
   parseVCard
 };
