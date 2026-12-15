@@ -35,6 +35,26 @@ async function rejects(fn, pattern) {
 
 const scripts = [];
 let appleScriptResult = 'UID-1';
+let existingAllDay = false;
+let selectedUpdate;
+// Interpret the update's guard and branch only. Keep the actual Calendar.app
+// setters in the trace so a mutation before validation fails the test.
+function traceUpdate(script) {
+  const lines = script.split('\n').map(line => line.trim());
+  let active = true;
+  selectedUpdate = [];
+  for (const line of lines) {
+    if (line === 'if existingAllDay then') { active = existingAllDay; continue; }
+    if (line === 'else') { active = !active; continue; }
+    if (line === 'end if') { active = true; continue; }
+    if (!active) continue;
+    if (line === 'set existingAllDay to allday event of theEvent' && existingAllDay instanceof Error) throw existingAllDay;
+    if (line.includes('class of existingAllDay') && typeof existingAllDay !== 'boolean') return 'unknown allDay';
+    if (line === 'if existingAllDay is not ' + !existingAllDay + ' then return "invalid UNTIL"') return 'invalid UNTIL';
+    if (line.startsWith('set ')) selectedUpdate.push(line);
+  }
+  return 'updated';
+}
 // What Calendar.app answers to the clear-recurrence and delete scripts, which
 // report which attempt worked after checking the result.
 let clearReply = 'cleared:empty';
@@ -62,6 +82,7 @@ Module.prototype.require = function (id) {
       runAppleScript: async (script) => {
         scripts.push(script);
         if (appleScriptResult === 'not found') return 'not found';
+        if (script.includes('return "updated"')) return traceUpdate(script);
         if (script.includes('"cleared:none"')) return clearReply;
         if (script.includes('"deleted:direct"')) return deleteReply;
         return appleScriptResult;
@@ -297,6 +318,69 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     const lookupEnd = s.indexOf('end repeat');
     assert(lookupEnd !== -1 && s.indexOf('set summary of theEvent') > lookupEnd, 'write still inside the lookup');
     assert(s.includes('if theEvent is missing value then return "not found"'));
+  });
+
+  for (const zone of ['America/Los_Angeles', 'Europe/Madrid']) {
+    await check('#51 end-only and civil dates use the existing all-day flag in ' + zone, async () => {
+      const previous = process.env.TZ;
+      process.env.TZ = zone;
+      try {
+        existingAllDay = true;
+        const before = scripts.length;
+        await local.updateEvent('UID-1', { end: '2026-12-28' });
+        const script = lastScript();
+        assert(selectedUpdate.includes('set day of newEnd to 27') && selectedUpdate.includes('set time of newEnd to 86399'), selectedUpdate.join(', '));
+        assert(scripts.length === before + 1 && script.includes('first event of cal whose uid is "UID-1"'));
+        assert(script.includes('if uid of theEvent is not "UID-1" then return "not found"'));
+        assert(script.indexOf('set existingAllDay to allday event of theEvent') > script.indexOf('end repeat'));
+        assert(!script.includes('set allday event of theEvent'));
+        const inferred = selectedUpdate.filter(line => line.includes('newEnd'));
+        await local.updateEvent('UID-1', { allDay: true, end: '2026-12-28' });
+        assert(inferred.join() === selectedUpdate.filter(line => line.includes('newEnd')).join());
+        await local.updateEvent('UID-1', { start: '2026-12-25T00:00:00Z' });
+        assert(selectedUpdate.includes('set day of newStart to 25') && selectedUpdate.includes('set time of newStart to 0'));
+        await local.updateEvent('UID-1', { start: '2026-12-25', end: '2026-12-25' });
+        assert(selectedUpdate.includes('set day of newEnd to 25') && selectedUpdate.includes('set time of newEnd to 86399'));
+      } finally { process.env.TZ = previous; existingAllDay = false; }
+    });
+
+    await check('#51 timed updates and explicit false preserve instants in ' + zone, async () => {
+      const previous = process.env.TZ;
+      process.env.TZ = zone;
+      try {
+        const dates = { start: '2026-12-25T00:00:00Z', end: '2026-12-28T00:00:00Z' };
+        for (const explicit of [false, true]) {
+          existingAllDay = explicit;
+          await local.updateEvent('UID-1', explicit ? { ...dates, allDay: false } : dates);
+          for (const [field, value] of Object.entries(dates)) {
+            const name = field === 'start' ? 'newStart' : 'newEnd';
+            const localDate = new Date(value);
+            assert(selectedUpdate.includes('set day of ' + name + ' to ' + localDate.getDate()));
+            assert(selectedUpdate.includes('set time of ' + name + ' to ' + localDate.getHours() * 3600));
+          }
+          assert(lastScript().includes('set allday event of theEvent to false') === explicit);
+        }
+      } finally { process.env.TZ = previous; existingAllDay = false; }
+    });
+  }
+
+  await check('#51 an incompatible UNTIL or unreadable type prevents every setter', async () => {
+    const noWrites = () => assert(!selectedUpdate.some(line => line.includes(' of theEvent to ')), selectedUpdate.join(', '));
+    try {
+      for (existingAllDay of [true, false]) {
+        const date = 'FREQ=YEARLY;UNTIL=20301231';
+        const timed = date + 'T235959Z';
+        for (const fields of [{}, { summary: 'New' }]) {
+          await rejects(() => local.updateEvent('UID-1', { ...fields, recurrence: existingAllDay ? timed : date }), /UNTIL/);
+          noWrites();
+        }
+        assert((await local.updateEvent('UID-1', { recurrence: existingAllDay ? date : timed })).success);
+      }
+      for (existingAllDay of [null, new Error('unreadable')]) {
+        await rejects(() => local.updateEvent('UID-1', { end: '2026-12-28', summary: 'New' }), /all.day|unreadable/i);
+        noWrites();
+      }
+    } finally { existingAllDay = false; }
   });
 
   await check('update toggles allDay before touching the dates', async () => {

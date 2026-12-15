@@ -104,19 +104,20 @@ function normalizeRecurrence(value) {
  * UNTIL must have the same value type as the start (RFC 5545 section 3.3.10):
  * a date (20271231) for all-day events, a UTC date-time (20271231T235959Z)
  * for timed ones.
- *
- * @throws {Error} when the types disagree
  */
+function untilRequirement(rule) {
+  const match = /(?:^|;)UNTIL=([0-9TZ]+)/.exec(rule || '');
+  if (!match) return undefined;
+  const allDay = /^\d{8}$/.test(match[1]);
+  const message = allDay
+    ? 'Invalid recurrence: a timed event needs UNTIL as a UTC date-time, e.g. UNTIL=20271231T235959Z'
+    : 'Invalid recurrence: an all-day event needs UNTIL as a date, e.g. UNTIL=20271231';
+  return { allDay, message };
+}
+
 function checkUntilType(rule, allDay) {
-  const m = /(?:^|;)UNTIL=([0-9TZ]+)/.exec(rule || '');
-  if (!m) return;
-  const isDate = /^\d{8}$/.test(m[1]);
-  if (allDay && !isDate) {
-    throw new Error('Invalid recurrence: an all-day event needs UNTIL as a date, e.g. UNTIL=20271231');
-  }
-  if (!allDay && isDate) {
-    throw new Error('Invalid recurrence: a timed event needs UNTIL as a UTC date-time, e.g. UNTIL=20271231T235959Z');
-  }
+  const required = untilRequirement(rule);
+  if (required && required.allDay !== allDay) throw new Error(required.message);
 }
 
 /**
@@ -178,6 +179,7 @@ module.exports = {
   RECURRENCE_INPUT,
   normalizeRecurrence,
   checkUntilType,
+  untilRequirement,
   parseEventDate,
   allDayDate,
   allDayRange,

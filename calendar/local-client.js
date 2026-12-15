@@ -4,7 +4,7 @@
  */
 
 const { runAppleScript, runJXA, escapeAppleScript, escapeJXA, asInt, asBool, appleScriptDateStmts } = require('../utils/applescript');
-const { normalizeRecurrence, checkUntilType, parseEventDate, allDayDate, allDayRange } = require('./recurrence');
+const { normalizeRecurrence, checkUntilType, untilRequirement, parseEventDate, allDayDate, allDayRange } = require('./recurrence');
 const config = require('../config');
 
 // EKAuthorizationStatus: 0 notDetermined, 1 restricted, 2 denied, 3 fullAccess, 4 writeOnly
@@ -351,6 +351,18 @@ async function createEvent({ summary, start, end, location, description, calenda
   return { success: true, id: uid, message: 'Event created successfully' };
 }
 
+function updateDateStmts(start, end, allDay) {
+  const lines = [];
+  if (start) lines.push(appleScriptDateStmts('newStart', allDay ? allDayDate(start) : parseEventDate(start)));
+  if (end) {
+    const date = allDay
+      ? lastSecondBefore(start ? allDayRange(start, end).endDay : allDayDate(end))
+      : parseEventDate(end);
+    lines.push(appleScriptDateStmts('newEnd', date));
+  }
+  return lines.join('\n      ');
+}
+
 /**
  * Update an existing event
  * @param {string} eventId - Event UID
@@ -358,29 +370,31 @@ async function createEvent({ summary, start, end, location, description, calenda
  * @returns {Promise<Object>} - Result
  */
 async function updateEvent(eventId, { summary, start, end, location, description, allDay, recurrence }) {
-  let updateCommands = [];
-  let dateSetup = [];
+  const rule = normalizeRecurrence(recurrence);
+  const required = allDay === undefined ? untilRequirement(rule) : undefined;
+  const updateCommands = [];
+  const setup = [];
 
-  // allDay first: Calendar.app reinterprets the dates when the flag flips.
-  if (allDay !== undefined) updateCommands.push(`set allday event of theEvent to ${asBool(allDay) ? 'true' : 'false'}`);
+  if (allDay === undefined) {
+    // Resolve the UID only once. Read and validate its type on the same
+    // Calendar.app reference before writing even a title or a location.
+    setup.push('set existingAllDay to allday event of theEvent',
+      'if (class of existingAllDay) is not boolean then return "unknown allDay"');
+    if (required) setup.push(`if existingAllDay is not ${required.allDay} then return "invalid UNTIL"`);
+    if (start || end) {
+      setup.push('if existingAllDay then', updateDateStmts(start, end, true),
+        'else', updateDateStmts(start, end, false), 'end if');
+    }
+  } else {
+    const makeAllDay = asBool(allDay);
+    checkUntilType(rule, makeAllDay);
+    setup.push(updateDateStmts(start, end, makeAllDay));
+    // Calendar.app reinterprets the dates when the flag flips.
+    updateCommands.push(`set allday event of theEvent to ${makeAllDay}`);
+  }
   if (summary) updateCommands.push(`set summary of theEvent to "${escapeAppleScript(summary)}"`);
-  const makeAllDay = allDay !== undefined && asBool(allDay);
-  let startDate = start ? parseEventDate(start) : null;
-  let endDate = end ? parseEventDate(end) : null;
-  if (makeAllDay) {
-    if (start) startDate = allDayDate(start);
-    if (end) endDate = lastSecondBefore(start ? allDayRange(start, end).endDay : allDayDate(end));
-  }
-  if (startDate) {
-    dateSetup.push(appleScriptDateStmts('newStart', startDate));
-    updateCommands.push('set start date of theEvent to newStart');
-  }
-  if (endDate) {
-    dateSetup.push(appleScriptDateStmts('newEnd', endDate));
-    updateCommands.push('set end date of theEvent to newEnd');
-  }
-  const rule = recurrence === undefined ? undefined : normalizeRecurrence(recurrence);
-  if (rule !== undefined && allDay !== undefined) checkUntilType(rule, makeAllDay);
+  if (start) updateCommands.push('set start date of theEvent to newStart');
+  if (end) updateCommands.push('set end date of theEvent to newEnd');
   if (rule) updateCommands.push(`set recurrence of theEvent to "${escapeAppleScript(rule)}"`);
   if (location !== undefined) updateCommands.push(`set location of theEvent to "${escapeAppleScript(location || '')}"`);
   if (description !== undefined) updateCommands.push(`set description of theEvent to "${escapeAppleScript(description || '')}"`);
@@ -394,15 +408,18 @@ async function updateEvent(eventId, { summary, start, end, location, description
     // surfaces as an error instead of reading as "not found".
     const script = `
     tell application "Calendar"
-      ${dateSetup.join('\n      ')}
       ${findEventStmts(eventId)}
       if theEvent is missing value then return "not found"
+      if uid of theEvent is not "${escapeAppleScript(eventId)}" then return "not found"
+      ${setup.join('\n      ')}
       ${updateCommands.join('\n      ')}
       return "updated"
     end tell
   `;
 
     const result = await runAppleScript(script);
+    if (result === 'unknown allDay') throw new Error('Cannot read the all-day flag of this event');
+    if (result === 'invalid UNTIL') throw new Error(required.message);
     if (result === 'not found') {
       return { success: false, message: 'Event not found' };
     }
