@@ -844,3 +844,43 @@ test('CLOUD replaces and clears entire TITLE and NOTE while preserving N and ORG
     assert.equal(mergeVCard(expected, edits), expected);
   }
 });
+
+test('CLOUD contact operations require membership in a current address book', async t => {
+  reset();
+  const { DAVClient } = require('tsdav');
+  const config = require('../config');
+  const { ICLOUD_EMAIL, ICLOUD_APP_PASSWORD } = config;
+  const url = cloud.parseVCard(card).urls[0].value;
+  const book = { url: new URL('.', url).href };
+  cloud.clearClient();
+  t.after(() => {
+    cloud.clearClient();
+    Object.assign(config, { ICLOUD_EMAIL, ICLOUD_APP_PASSWORD });
+  });
+  Object.assign(config, { ICLOUD_EMAIL: 'offline@example.invalid', ICLOUD_APP_PASSWORD: 'offline' });
+  t.mock.method(DAVClient.prototype, 'login', async () => {});
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected network request'));
+  const client = await cloud.getClient();
+  let books = [];
+  t.mock.method(client, 'fetchAddressBooks', async () => books);
+  const read = t.mock.method(client, 'fetchVCards', async () => [{ url, data: card }]);
+  const remove = t.mock.method(client, 'deleteVCard', async () => ({ ok: true }));
+  for (const operation of [cloud.getContact, cloud.deleteContact, cloud.updateContact]) {
+    await assert.rejects(operation(url), /discovered address book/);
+  }
+  assert.equal(read.mock.callCount(), 0);
+  assert.equal(remove.mock.callCount(), 0);
+  books = [book];
+  await assert.rejects(cloud.getContact(book.url), /discovered address book/);
+  await assert.rejects(cloud.deleteContact(book.url), /discovered address book/);
+  assert.deepEqual(await cloud.getContact(url), cloud.parseVCard(card, url));
+  assert.deepEqual(await cloud.deleteContact(url), { success: true });
+  const request = read.mock.calls[0].arguments[0];
+  assert.equal(request.addressBook.url, book.url);
+  assert.deepEqual(request.objectUrls, [url]);
+  const deletion = remove.mock.calls[0].arguments[0];
+  assert.equal(deletion.vCard.url, url);
+  for (const options of [request, deletion]) assert.equal(options.fetchOptions.redirect, 'error');
+  remove.mock.mockImplementation(async () => ({ ok: false, status: 409 }));
+  await assert.rejects(cloud.deleteContact(url), /CardDAV DELETE failed: 409/);
+});
