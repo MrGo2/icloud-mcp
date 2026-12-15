@@ -1,9 +1,9 @@
-// Public reproductions from MrGo2/icloud-mcp issues #44, #46, #48 and #49.
+// Public reproductions from MrGo2/icloud-mcp issues #44, #46, #48, #49 and #53.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { applyICalChanges, parseEvent, eventsInWindow } = require('../calendar/caldav-client');
-const { parseMessageChunks } = require('../email/imap-client');
+const { parseMessageChunks, parseHeaderChunks } = require('../email/imap-client');
 
 const zone = [
   'BEGIN:VTIMEZONE', 'TZID:Europe/Madrid',
@@ -149,6 +149,13 @@ test('#48 preserve split UTF-8 and 8-bit Latin-1 bodies', async () => {
   const latin = await parseMessageChunks([header('iso-8859-1'), Buffer.from('café\r\n', 'latin1')]);
   assert.equal(utf.text.trim(), 'Zoë says hello');
   assert.equal(latin.text.trim(), 'café');
+});
+
+test('#53 decode header chunks once when a multi-byte character is split', () => {
+  const raw = Buffer.from('From: a@example.invalid\r\nSubject: Zoë says hello\r\n\r\n');
+  const cut = raw.indexOf(0xc3) + 1;
+  const headers = parseHeaderChunks([raw.subarray(0, cut), raw.subarray(cut)]);
+  assert.equal(headers.subject[0], 'Zoë says hello');
 });
 
 test('#49 Chicago local defaults and explicit Madrid overrides', () => {

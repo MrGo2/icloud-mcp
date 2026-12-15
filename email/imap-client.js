@@ -121,10 +121,10 @@ async function listEmails(folder = 'inbox', count = 25) {
           const email = { seqno, uid: null };
 
           msg.on('body', (stream, info) => {
-            let buffer = '';
-            stream.on('data', (chunk) => buffer += chunk.toString('utf8'));
+            const chunks = [];
+            stream.on('data', (chunk) => chunks.push(chunk));
             stream.on('end', () => {
-              const headers = Imap.parseHeader(buffer);
+              const headers = parseHeaderChunks(chunks);
               email.from = headers.from?.[0] || '';
               email.to = headers.to?.[0] || '';
               email.subject = headers.subject?.[0] || '(No subject)';
@@ -156,6 +156,12 @@ async function listEmails(folder = 'inbox', count = 25) {
 // Let mailparser decode each part using its declared MIME charset (#48).
 function parseMessageChunks(chunks) {
   return simpleParser(Buffer.concat(chunks));
+}
+
+// Decode the header bytes once after all chunks arrive so a multi-byte UTF-8
+// character split across reads is not corrupted (#53).
+function parseHeaderChunks(chunks) {
+  return Imap.parseHeader(Buffer.concat(chunks).toString('utf8'));
 }
 
 /**
@@ -275,10 +281,10 @@ async function searchEmails(criteria, folder = 'inbox', count = 25) {
             const email = { seqno };
 
             msg.on('body', (stream) => {
-              let buffer = '';
-              stream.on('data', (chunk) => buffer += chunk.toString('utf8'));
+              const chunks = [];
+              stream.on('data', (chunk) => chunks.push(chunk));
               stream.on('end', () => {
-                const headers = Imap.parseHeader(buffer);
+                const headers = parseHeaderChunks(chunks);
                 email.from = headers.from?.[0] || '';
                 email.to = headers.to?.[0] || '';
                 email.subject = headers.subject?.[0] || '(No subject)';
@@ -374,6 +380,7 @@ async function listFolders() {
 
 module.exports = {
   parseMessageChunks,
+  parseHeaderChunks,
   listEmails,
   readEmail,
   searchEmails,
