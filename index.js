@@ -5,16 +5,16 @@
  *
  * Provides Claude with access to Apple services:
  * - Email (via IMAP/SMTP or Mail.app)
- * - Calendar (via CalDAV or Calendar.app)
- * - Contacts (via CardDAV or Contacts.app)
+ * - Calendar (via CalDAV or EventKit and Calendar.app)
+ * - Contacts (via CardDAV or the Contacts framework)
  * - Reminders (via Reminders.app - local only)
  * - Notes (via Notes.app - local only)
  * - Messages (via Messages.app - local only)
  * - Safari (via Safari.app - local only)
  *
  * Modes (switchable at runtime via set-mode tool):
- * - LOCAL: Uses AppleScript to access native macOS apps (fast, requires Mac)
- * - CLOUD: Uses iCloud protocols (IMAP, CalDAV, CardDAV) - works from anywhere
+ * - LOCAL: Uses macOS frameworks and app automation
+ * - CLOUD: Uses iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) - works from anywhere
  */
 
 const { McpServer } = require('@modelcontextprotocol/server');
@@ -24,7 +24,7 @@ const config = require('./config');
 const { version } = require('./package.json');
 const { getMode, onModeChange } = require('./mode');
 
-// Import all modules - tools are always available, handlers check mode
+// Import all modules regardless of the initial mode
 const { authTools } = require('./auth');
 const { emailTools } = require('./email');
 const { calendarTools } = require('./calendar');
@@ -34,8 +34,8 @@ const { notesTools } = require('./notes');
 const { messagesTools } = require('./messages');
 const { safariTools } = require('./safari');
 
-// All tools always available - handlers check mode and error if unsupported
-const TOOLS = [
+// Handlers check mode and error if unsupported
+const ALL_TOOLS = [
   ...authTools,
   ...emailTools,
   ...calendarTools,
@@ -46,8 +46,16 @@ const TOOLS = [
   ...safariTools
 ];
 
+// READ_ONLY=true registers only the tools annotated readOnlyHint: true, so a
+// tool that sends, creates, changes or deletes is neither listed nor callable.
+// A tool with no annotations is left out too: the filter fails closed.
+// set-mode stays: it switches this server's backend and touches no user data.
+const TOOLS = config.READ_ONLY
+  ? ALL_TOOLS.filter(tool => tool.name === 'set-mode' || tool.annotations?.readOnlyHint === true)
+  : ALL_TOOLS;
+
 /**
- * Build a server instance with every tool registered.
+ * Build a server instance with the selected tools registered.
  *
  * serveStdio takes a factory rather than an instance: the opening exchange
  * decides the protocol era and pins one instance for the connection, so the
@@ -62,8 +70,9 @@ function buildServer() {
     },
     {
       capabilities: { tools: { listChanged: true } },
-      // The 41-tool list is identical in both modes (mode changes behaviour,
-      // not the roster), so clients may cache it. Without this the SDK
+      // The tool list is identical in both modes (mode changes behaviour,
+      // not the roster) and READ_ONLY is fixed at startup, so clients may
+      // cache it. Without this the SDK
       // advertises ttlMs: 0 and every 2026-era client re-fetches constantly.
       cacheHints: { 'tools/list': { ttlMs: 3600000, cacheScope: 'public' } },
       instructions: `Access to Apple services in two modes.
@@ -72,7 +81,10 @@ LOCAL (default, macOS only) drives the native apps via AppleScript.
 CLOUD uses the iCloud protocols and needs an app-specific password.
 
 Reminders, Notes, Messages and Safari are LOCAL only: calling them in CLOUD
-mode returns an error. Use set-mode to switch without restarting.`
+mode returns an error. Use set-mode to switch without restarting.${config.READ_ONLY ? `
+
+This server is read-only (READ_ONLY=true): the tools that send, create, change
+or delete are not available.` : ''}`
     }
   );
 
@@ -102,6 +114,9 @@ mode returns an error. Use set-mode to switch without restarting.`
 console.error(`[icloud-mcp] Starting iCloud MCP server v${version}...`);
 console.error(`[icloud-mcp] Initial mode: ${getMode().toUpperCase()}`);
 console.error(`[icloud-mcp] Tools available: ${TOOLS.length}`);
+if (config.READ_ONLY) {
+  console.error(`[icloud-mcp] READ-ONLY: ${ALL_TOOLS.length - TOOLS.length} tools excluded from registration`);
+}
 
 if (getMode() === 'local') {
   console.error('[icloud-mcp] Services: Email, Calendar, Contacts, Reminders, Notes, Messages, Safari');

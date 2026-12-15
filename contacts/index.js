@@ -22,12 +22,16 @@ function getClient() {
  * Normalize contact from local format to common format
  */
 function normalizeLocalContact(contact) {
+  function entries(values, first) {
+    const all = values?.length ? values : (first ? [first] : []);
+    return all.map(item => typeof item === 'string' ? { value: item } : item);
+  }
   return {
     displayName: contact.name || `${contact.firstName || ''} ${contact.lastName || ''}`.trim(),
     firstName: contact.firstName,
     lastName: contact.lastName,
-    emails: contact.email ? [{ value: contact.email, type: 'work' }] : (contact.emails || []),
-    phones: contact.phone ? [{ value: contact.phone, type: 'mobile' }] : (contact.phones || []),
+    emails: entries(contact.emails, contact.email),
+    phones: entries(contact.phones, contact.phone),
     organization: contact.organization,
     title: contact.jobTitle,
     notes: contact.note,
@@ -42,6 +46,26 @@ function normalizeLocalContact(contact) {
 function normalizeContacts(contacts, isLocal) {
   if (!isLocal) return contacts;
   return contacts.map(normalizeLocalContact);
+}
+
+function contactLines(contacts, local) {
+  const formatEntry = entry => local && entry.type ? entry.value + ' (' + entry.type + ')' : entry.value;
+  return contacts.map((contact, i) => {
+    let line = `${i + 1}. ${contact.displayName}`;
+
+    if (contact.emails && contact.emails.length > 0) {
+      line += `\n   Email: ${contact.emails.map(formatEntry).join(', ')}`;
+    }
+    if (contact.phones && contact.phones.length > 0) {
+      line += `\n   Phone: ${contact.phones.map(formatEntry).join(', ')}`;
+    }
+    if (contact.organization) {
+      line += `\n   Company: ${contact.organization}`;
+    }
+    line += `\n   ${local ? 'ID' : 'URL'}: ${contact.url}`;
+
+    return line;
+  });
 }
 
 /**
@@ -59,23 +83,7 @@ async function handleListContacts(args) {
     return formatSuccess('No contacts found.', listResult([]));
   }
 
-  const lines = contacts.map((contact, i) => {
-    let line = `${i + 1}. ${contact.displayName}`;
-
-    if (contact.emails && contact.emails.length > 0) {
-      line += `\n   Email: ${contact.emails[0].value}`;
-    }
-    if (contact.phones && contact.phones.length > 0) {
-      line += `\n   Phone: ${contact.phones[0].value}`;
-    }
-    if (contact.organization) {
-      line += `\n   Company: ${contact.organization}`;
-    }
-    line += `\n   ${local ? 'ID' : 'URL'}: ${contact.url}`;
-
-    return line;
-  });
-
+  const lines = contactLines(contacts, local);
   return formatSuccess(`Contacts (${contacts.length}):\n\n${lines.join('\n\n')}`, listResult(contacts));
 }
 
@@ -98,23 +106,7 @@ async function handleSearchContacts(args) {
     return formatSuccess(`No contacts found matching "${args.query}".`, listResult([]));
   }
 
-  const lines = contacts.map((contact, i) => {
-    let line = `${i + 1}. ${contact.displayName}`;
-
-    if (contact.emails && contact.emails.length > 0) {
-      line += `\n   Email: ${contact.emails[0].value}`;
-    }
-    if (contact.phones && contact.phones.length > 0) {
-      line += `\n   Phone: ${contact.phones[0].value}`;
-    }
-    if (contact.organization) {
-      line += `\n   Company: ${contact.organization}`;
-    }
-    line += `\n   ${local ? 'ID' : 'URL'}: ${contact.url}`;
-
-    return line;
-  });
-
+  const lines = contactLines(contacts, local);
   return formatSuccess(`Search results for "${args.query}" (${contacts.length}):\n\n${lines.join('\n\n')}`, listResult(contacts));
 }
 
@@ -137,19 +129,24 @@ async function handleReadContact(args) {
   const contact = local ? normalizeLocalContact(rawContact) : rawContact;
 
   const emailList = contact.emails && contact.emails.length > 0
-    ? contact.emails.map(e => `  - ${e.value} (${e.type || e.label || 'other'})`).join('\n')
+    ? contact.emails.map(e => `  - ${e.value} (${e.label || e.type || 'other'})`).join('\n')
     : '  (none)';
 
   const phoneList = contact.phones && contact.phones.length > 0
-    ? contact.phones.map(p => `  - ${p.value} (${p.type || p.label || 'other'})`).join('\n')
+    ? contact.phones.map(p => `  - ${p.value} (${p.label || p.type || 'other'})`).join('\n')
     : '  (none)';
 
-  let localDetails = '';
+  let extraDetails = '';
   if (local) {
     const addresses = rawContact.addresses.map(address =>
       `  - ${[address.street, address.city, address.state, address.zip, address.country].filter(Boolean).join(', ')} (${address.label})`
     ).join('\n');
-    localDetails = `\nDepartment: ${rawContact.department || '(not set)'}\nBirthday: ${rawContact.birthday || '(not set)'}\n\nAddresses:\n${addresses || '  (none)'}\n`;
+    extraDetails = `\nDepartment: ${rawContact.department || '(not set)'}\nBirthday: ${rawContact.birthday || '(not set)'}\n\nAddresses:\n${addresses || '  (none)'}\n`;
+  } else {
+    extraDetails = Object.entries(contact)
+      .filter(([key, value]) => !['url', 'uid', 'displayName', 'firstName', 'lastName', 'organization', 'title', 'notes'].includes(key)
+        && value?.length)
+      .map(([key, value]) => key + ': ' + JSON.stringify(value)).join('\n');
   }
 
   return formatSuccess(
@@ -167,7 +164,7 @@ ${phoneList}
 
 Organization: ${contact.organization || '(not set)'}
 Title: ${contact.title || '(not set)'}
-${localDetails}
+${extraDetails}
 Notes: ${contact.notes || '(none)'}
 
 ${local ? 'ID' : 'URL'}: ${contact.url}
@@ -205,6 +202,20 @@ async function handleCreateContact(args) {
   return formatSuccess(
     `Contact created successfully!\n\nName: ${name}${args.email ? `\nEmail: ${args.email}` : ''}${args.phone ? `\nPhone: ${args.phone}` : ''}${args.organization ? `\nOrganization: ${args.organization}` : ''}\n${local ? 'ID' : 'UID'}: ${result.uid || result.id}`
   );
+}
+
+/**
+ * Handler: Update contact
+ */
+async function handleUpdateContact(args) {
+  const { contactUrl, ...edits } = args;
+  if (!isLocalMode()) {
+    const result = await cloudClient.updateContact(contactUrl, edits);
+    return formatSuccess(result.message);
+  }
+  const { title, notes, ...updates } = edits;
+  const result = await localClient.updateContact(contactUrl, { ...updates, jobTitle: title, note: notes });
+  return formatSuccess(result.message);
 }
 
 /**
@@ -269,7 +280,7 @@ const contactsTools = [
     name: 'list-contacts',
     outputSchema: listOutput('Contacts'),
     title: 'List Contacts',
-    description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle that read-contact and delete-contact take. For a targeted lookup, search-contacts filters by name, email or phone, and by organization in LOCAL mode.',
+    description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle for read-contact, delete-contact and update-contact. For a targeted lookup, search-contacts filters by name, email or phone, and by organization in LOCAL mode.',
     inputSchema: {
       count: z.number().int().min(1).max(50).optional().describe('Number of contacts to retrieve (default: 25, max: 50)')
     },
@@ -317,6 +328,25 @@ const contactsTools = [
     handler: withErrorHandler(handleCreateContact, 'create-contact')
   },
   {
+    name: 'update-contact',
+    title: 'Update Contact',
+    description: 'Updates an existing contact. Experimental in CLOUD with a strong ETag. CLOUD edits to structured names preserve the formatted display name (FN). Omitted fields stay as they are, and an empty string clears a name, organization, title or notes. Email and phone values are appended unless a replacement selector is supplied.',
+    inputSchema: {
+      contactUrl: z.string().describe('CLOUD contact URL or complete LOCAL contact ID from list-contacts or search-contacts'),
+      firstName: z.string().optional().describe('First name'),
+      lastName: z.string().optional().describe('Last name'),
+      organization: z.string().optional().describe('Company/Organization'),
+      title: z.string().optional().describe('Job title'),
+      notes: z.string().optional().describe('Notes about the contact (LOCAL requires the Contacts notes entitlement)'),
+      email: z.string().optional().describe('Email address to add or use as a replacement'),
+      phone: z.string().optional().describe('Phone number to add or use as a replacement'),
+      replaceEmail: z.string().optional().describe('Exact existing email address to replace (requires email)'),
+      replacePhone: z.string().optional().describe('Exact existing phone number to replace (requires phone)')
+    },
+    annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true},
+    handler: withErrorHandler(handleUpdateContact, 'update-contact')
+  },
+  {
     name: 'delete-contact',
     title: 'Delete Contact',
     description: 'Permanently deletes a contact from the user\'s address book. Takes the handle returned by list-contacts or search-contacts; there is no undo through this server.',
@@ -354,6 +384,7 @@ module.exports = {
   handleSearchContacts,
   handleReadContact,
   handleCreateContact,
+  handleUpdateContact,
   handleDeleteContact,
   handleListContactAccounts,
   handleListContactGroups

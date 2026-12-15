@@ -3,8 +3,11 @@
  */
 
 const { DAVClient } = require('tsdav');
+const { parseVCard, encodeVCardValue } = require('./vcard');
 const config = require('../config');
 const { getCredentials } = require('../auth');
+
+const { updateCard } = require('./update-card');
 
 let cachedClient = null;
 
@@ -45,117 +48,6 @@ async function getClient() {
  */
 function clearClient() {
   cachedClient = null;
-}
-
-/**
- * Parse vCard to simple object
- */
-function parseVCard(vcardData, url) {
-  try {
-    const contact = {
-      url,
-      uid: '',
-      displayName: '',
-      firstName: '',
-      lastName: '',
-      emails: [],
-      phones: [],
-      organization: '',
-      title: '',
-      notes: ''
-    };
-
-    const lines = vcardData.split(/\r?\n/);
-
-    for (const line of lines) {
-      const colonIndex = line.indexOf(':');
-      if (colonIndex === -1) continue;
-
-      const key = line.substring(0, colonIndex).toUpperCase();
-      const value = line.substring(colonIndex + 1);
-
-      // Handle property parameters (like TYPE=WORK)
-      const keyParts = key.split(';');
-      const mainKey = keyParts[0];
-
-      switch (mainKey) {
-        case 'UID':
-          contact.uid = value;
-          break;
-        case 'FN':
-          contact.displayName = decodeVCardValue(value);
-          break;
-        case 'N':
-          const nameParts = value.split(';');
-          contact.lastName = decodeVCardValue(nameParts[0] || '');
-          contact.firstName = decodeVCardValue(nameParts[1] || '');
-          break;
-        case 'EMAIL':
-          const emailType = extractType(keyParts) || 'other';
-          contact.emails.push({ type: emailType, value: decodeVCardValue(value) });
-          break;
-        case 'TEL':
-          const phoneType = extractType(keyParts) || 'other';
-          contact.phones.push({ type: phoneType, value: decodeVCardValue(value) });
-          break;
-        case 'ORG':
-          contact.organization = decodeVCardValue(value.split(';')[0]);
-          break;
-        case 'TITLE':
-          contact.title = decodeVCardValue(value);
-          break;
-        case 'NOTE':
-          contact.notes = decodeVCardValue(value);
-          break;
-      }
-    }
-
-    // Use first/last name if no display name
-    if (!contact.displayName && (contact.firstName || contact.lastName)) {
-      contact.displayName = `${contact.firstName} ${contact.lastName}`.trim();
-    }
-
-    return contact;
-  } catch (error) {
-    console.error('Error parsing vCard:', error.message);
-    return null;
-  }
-}
-
-/**
- * Extract TYPE parameter from vCard property
- */
-function extractType(keyParts) {
-  for (const part of keyParts) {
-    if (part.startsWith('TYPE=')) {
-      return part.substring(5).toLowerCase();
-    }
-  }
-  return null;
-}
-
-/**
- * Decode vCard escaped value
- */
-function decodeVCardValue(value) {
-  if (!value) return '';
-  return value
-    .replace(/\\n/gi, '\n')
-    .replace(/\\,/g, ',')
-    .replace(/\\;/g, ';')
-    .replace(/\\\\/g, '\\');
-}
-
-/**
- * Encode value for vCard
- */
-function encodeVCardValue(value) {
-  if (!value) return '';
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/;/g, '\\;')
-    .replace(/,/g, '\\,')
-    .replace(/\n/g, '\\n');
 }
 
 /**
@@ -327,5 +219,6 @@ module.exports = {
   getContact,
   createContact,
   deleteContact,
+  updateContact: async (url, edits) => updateCard(await getClient(), url, edits),
   parseVCard
 };

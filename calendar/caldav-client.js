@@ -7,6 +7,8 @@ const ICAL = require('ical.js');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 
+const { normalizeRecurrence, checkUntilType, parseEventDate, allDayRange } = require('./recurrence');
+
 let cachedClient = null;
 
 /**
@@ -48,15 +50,16 @@ function clearClient() {
   cachedClient = null;
 }
 
-/**
- * Get all calendars
- */
+// The name a calendar goes by. tsdav turns a name like "2026" into a number,
+// and "0" or "False" into values that only look like a missing name.
+const calendarLabel = cal => String(cal.displayName ?? '') || 'Unnamed Calendar';
+
 async function getCalendars() {
   const client = await getClient();
   const calendars = await client.fetchCalendars();
   return calendars.map(cal => ({
     url: cal.url,
-    displayName: cal.displayName || 'Unnamed Calendar',
+    displayName: calendarLabel(cal),
     ctag: cal.ctag,
     syncToken: cal.syncToken
   }));
@@ -93,6 +96,7 @@ function eventResult(event, url, start = event.startDate, end = event.endDate) {
     start: eventDate(start),
     end: eventDate(end),
     isAllDay: start?.isDate || false,
+    recurrence: vevent.getFirstPropertyValue('rrule')?.toString() || null,
     organizer: vevent.getFirstPropertyValue('organizer'),
     attendees: vevent.getAllProperties('attendee').map(a => a.getFirstValue()),
     status: eventStatus(vevent),
@@ -145,19 +149,36 @@ function recurrenceIterator(event, from) {
 
 // CalDAV selects resources, not individual occurrences. Expand before the
 // global sort and count, using the same half-open window as the server.
-function eventsInWindow(data, url, from, until, limit = 50) {
+function visitWindow(data, url, from, until, limit, visit) {
   const components = new ICAL.Component(ICAL.parse(data)).getAllSubcomponents('vevent');
-  const results = [];
+  const templates = new WeakMap();
   let civilFrom, civilUntil;
   const windowEnd = time => time.isDate ? (civilUntil ??= civilTime(until)) : until;
-  function include(event, start, end) {
+  function include(event, start, end, original) {
     if (!start || eventStatus(event.component) === 'CANCELLED') return;
     const date = eventDate(start);
     const windowStart = start.isDate ? (civilFrom ??= civilTime(from)) : from;
     if (date >= windowEnd(start) || (date < windowStart && (!end || eventDate(end) <= windowStart))) return;
-    const result = eventResult(event, url, start, end);
-    if (event.isRecurring() || event.isRecurrenceException()) result.isRecurring = true;
-    results.push(result);
+    // Share VEVENT metadata across slots. Only the returned page needs
+    // full result objects. A reschedule changes DTSTART, not the slot ID.
+    let template = templates.get(event);
+    if (!template) {
+      template = eventResult(event, url, start, end);
+      if (original) {
+        template.isRecurring = true;
+        const zone = original.zone;
+        if (!original.isDate && zone && zone !== ICAL.Timezone.localTimezone) {
+          template.recurrenceTimeZone = zone.tzid;
+        }
+      }
+      templates.set(event, template);
+    }
+    // Pack the original civil fields as a sortable number. Converting to an
+    // instant would collapse distinct wall-clock slots at a DST transition.
+    const slotId = original && Date.UTC(original.year, original.month - 1, original.day,
+      original.hour, original.minute, original.second);
+    visit({ template, start: +date, end: end ? +eventDate(end) : null, slotId });
+    return true;
   }
 
   // Detached instances may have moved into the window from outside it.
@@ -168,7 +189,7 @@ function eventsInWindow(data, url, from, until, limit = 50) {
   for (const component of exceptions) {
     if (cancelledSeries.has(component.getFirstPropertyValue('uid'))) continue;
     const item = new ICAL.Event(component);
-    if (item.startDate) include(item, item.startDate, item.endDate);
+    if (item.startDate) include(item, item.startDate, item.endDate, item.recurrenceId);
   }
   for (const component of components) {
     if (component.hasProperty('recurrence-id')) continue;
@@ -182,35 +203,95 @@ function eventsInWindow(data, url, from, until, limit = 50) {
     }
     const iterator = recurrenceIterator(event, from);
     let remaining = limit;
-    // Bound work for malformed or very high-frequency series.
-    for (let steps = 0; remaining > 0; steps++) {
-      if (steps >= 100000) throw new RecurrenceLimitError('Calendar recurrence expansion limit reached');
+    let rejected = 0;
+    // Count rejected slots separately. Offset, page and lookahead all need
+    // productive slots, including when a page ends at occurrence 100000.
+    while (remaining > 0) {
+      if (rejected >= 100000) throw new RecurrenceLimitError('Calendar recurrence expansion limit reached');
       const occurrence = iterator.next();
       if (!occurrence) break;
+      rejected++;
       const { item, startDate, endDate } = event.getOccurrenceDetails(occurrence);
       if (item !== event && !item.modifiesFuture()) continue;
       if (item !== event && item.recurrenceId.compare(occurrence) === 0) continue;
       if (startDate && eventDate(startDate) >= windowEnd(startDate)) break;
-      const before = results.length;
-      include(item, startDate, endDate);
-      if (results.length > before) remaining--;
+      if (include(item, startDate, endDate, occurrence)) {
+        remaining--;
+        rejected--;
+      }
     }
   }
+}
+
+function materialize(slot) {
+  const result = { ...slot.template, start: new Date(slot.start), end: slot.end === null ? null : new Date(slot.end) };
+  if (slot.slotId !== undefined) {
+    const civil = new Date(slot.slotId).toISOString();
+    result.recurrenceId = result.isAllDay ? civil.slice(0, 10) : civil.slice(0, 19);
+    if (result.recurrenceTimeZone === 'UTC') result.recurrenceId += 'Z';
+  }
+  return result;
+}
+
+function eventsInWindow(data, url, from, until, limit = 50) {
+  const results = [];
+  visitWindow(data, url, from, until, limit, slot => results.push(materialize(slot)));
   return results;
+}
+
+function compareSlots(a, b, paged) {
+  const left = a.template;
+  const right = b.template;
+  const diff = left.isAllDay === right.isAllDay ? a.start - b.start
+    : left.isAllDay ? a.start - civilTime(new Date(b.start)) : civilTime(new Date(a.start)) - b.start;
+  if (diff || !paged) return diff;
+  for (const key of ['url', 'uid', 'calendarName']) {
+    const x = left[key] ?? '';
+    const y = right[key] ?? '';
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return (a.slotId ?? -Infinity) - (b.slotId ?? -Infinity) || 0;
 }
 
 /**
  * List events from all calendars
  */
-async function listEvents(count = 25, daysAhead = 30) {
+async function listEvents(count = 25, daysAhead = 30, page) {
   const client = await getClient();
-  const calendars = await client.fetchCalendars();
+  let calendars = await client.fetchCalendars();
 
-  const now = new Date();
-  const endDate = new Date();
-  endDate.setDate(endDate.getDate() + daysAhead);
+  // tsdav answers a failed discovery with no calendars, which a window would
+  // report as holding no events.
+  if (page && calendars.length === 0) throw new Error('No calendar found');
 
-  const allEvents = [];
+  if (page && page.calendarNames) {
+    const missing = page.calendarNames.filter(name => !calendars.some(cal => calendarLabel(cal) === name));
+    if (missing.length) {
+      throw new Error(`Calendar not found: ${missing.join(', ')}. list-calendars shows the names.`);
+    }
+    calendars = calendars.filter(cal => page.calendarNames.includes(calendarLabel(cal)));
+  }
+
+  const now = page ? page.start : new Date();
+  const endDate = (page && page.end) || new Date(now);
+  if (!(page && page.end)) endDate.setDate(endDate.getDate() + daysAhead);
+  // tsdav cuts both bounds to whole seconds, which would drop the last second
+  // of a window whose end carries a fraction.
+  const reportEnd = page ? new Date(Math.ceil(endDate.getTime() / 1000) * 1000) : endDate;
+
+  // A series may fill every page up to this one, including the lookahead.
+  const offset = page?.offset ?? 0;
+  // Keep only the earliest global prefix plus a bounded sorting buffer.
+  // Stable sorts preserve server order for non-paged ties. Once discarded,
+  // a slot cannot re-enter the prefix as more resources are added.
+  const limit = offset + count;
+  const buffer = Math.min(8192, Math.max(256, Math.ceil(limit / 4)));
+  const slots = [];
+  const compare = (a, b) => compareSlots(a, b, page);
+  function trim() {
+    slots.sort(compare);
+    if (slots.length > limit) slots.length = limit;
+  }
 
   for (const calendar of calendars) {
     try {
@@ -218,16 +299,18 @@ async function listEvents(count = 25, daysAhead = 30) {
         calendar,
         timeRange: {
           start: now.toISOString(),
-          end: endDate.toISOString()
+          end: reportEnd.toISOString()
         }
       });
 
       for (const obj of calendarObjects) {
         try {
-          for (const event of eventsInWindow(obj.data, obj.url, now, endDate, count)) {
-            event.calendarName = calendar.displayName || 'Calendar';
-            allEvents.push(event);
-          }
+          const name = calendarLabel(calendar);
+          visitWindow(obj.data, obj.url, now, endDate, limit, slot => {
+            slot.template.calendarName = name;
+            slots.push(slot);
+            if (slots.length >= limit + buffer) trim();
+          });
         } catch (error) {
           if (error instanceof RecurrenceLimitError) throw error;
           console.error('Error expanding calendar object:', error.message);
@@ -235,23 +318,22 @@ async function listEvents(count = 25, daysAhead = 30) {
       }
     } catch (error) {
       if (error instanceof RecurrenceLimitError) throw error;
+      if (page) throw new Error(`Calendar could not be read: ${calendarLabel(calendar)} (${error.message})`);
       console.error(`Error fetching from calendar ${calendar.displayName}:`, error.message);
     }
   }
 
-  // Sort by start date
-  allEvents.sort((a, b) => {
-    if (a.isAllDay === b.isAllDay) return a.start - b.start;
-    return a.isAllDay ? a.start - civilTime(b.start) : civilTime(a.start) - b.start;
-  });
-
-  return allEvents.slice(0, count);
+  trim();
+  if (page) page.source = 'CalDAV';
+  return slots.slice(offset).map(materialize);
 }
 
 /**
  * Create a new event
  */
-async function createEvent({ summary, start, end, description, location, calendarUrl }) {
+async function createEvent({ summary, start, end, description, location, calendarUrl, allDay = false, recurrence }) {
+  const rule = normalizeRecurrence(recurrence);
+  checkUntilType(rule, allDay === true);
   const client = await getClient();
 
   // Get calendars if URL not provided
@@ -273,20 +355,32 @@ async function createEvent({ summary, start, end, description, location, calenda
   // Create iCalendar data
   const uid = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}@icloud-mcp`;
 
-  const startDate = new Date(start);
-  const endDate = new Date(end);
+  let dtStart, dtEnd;
+  if (allDay === true) {
+    const { startDay, endDay } = allDayRange(start, end);
+    dtStart = `DTSTART;VALUE=DATE:${formatICalDay(startDay)}`;
+    dtEnd = `DTEND;VALUE=DATE:${formatICalDay(endDay)}`;
+  } else {
+    dtStart = `DTSTART:${formatICalDate(parseEventDate(start))}`;
+    dtEnd = `DTEND:${formatICalDate(parseEventDate(end))}`;
+  }
 
-  const icalData = `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//iCloud MCP//EN
-BEGIN:VEVENT
-UID:${uid}
-DTSTAMP:${formatICalDate(new Date())}
-DTSTART:${formatICalDate(startDate)}
-DTEND:${formatICalDate(endDate)}
-SUMMARY:${escapeICalText(summary)}${description ? `\nDESCRIPTION:${escapeICalText(description)}` : ''}${location ? `\nLOCATION:${escapeICalText(location)}` : ''}
-END:VEVENT
-END:VCALENDAR`;
+  const icalData = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//iCloud MCP//EN',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${formatICalDate(new Date())}`,
+    dtStart,
+    dtEnd,
+    `SUMMARY:${escapeICalText(summary)}`,
+    description ? `DESCRIPTION:${escapeICalText(description)}` : null,
+    location ? `LOCATION:${escapeICalText(location)}` : null,
+    rule ? `RRULE:${rule}` : null,
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].filter(Boolean).map(foldLine).join('\r\n');
 
   const result = await client.createCalendarObject({
     calendar: targetCalendar,
@@ -294,6 +388,7 @@ END:VCALENDAR`;
     iCalString: icalData
   });
 
+  checkWrite(result, 'create');
   return {
     success: true,
     uid,
@@ -314,7 +409,8 @@ END:VCALENDAR`;
  * @param {Object} changes - Properties to set; undefined values are left alone
  * @returns {string} - Updated iCalendar text
  */
-function applyICalChanges(ical, { summary, start, end, description, location }) {
+function applyICalChanges(ical, { summary, start, end, description, location, allDay: requestedDay, recurrence }) {
+  const rule = normalizeRecurrence(recurrence);
   // Adapted from @fernando-augustop's PR #31. Keep untouched folded properties intact.
   // One entry per property: its first line plus any continuation lines.
   const props = [];
@@ -322,7 +418,8 @@ function applyICalChanges(ical, { summary, start, end, description, location }) 
     if (/^[ \t]/.test(line) && props.length) props[props.length - 1].push(line);
     else props.push([line]);
   }
-  const head = i => props[i][0].trim().toUpperCase();
+  const unfolded = i => props[i].map((line, n) => n ? line.slice(1) : line).join('');
+  const head = i => unfolded(i).trim().toUpperCase();
   const nameOf = i => head(i).split(/[:;]/, 1)[0];
 
   // Locate every VEVENT and its own (depth 0) properties.
@@ -352,8 +449,10 @@ function applyICalChanges(ical, { summary, start, end, description, location }) 
     throw new Error('Expected exactly one complete master VEVENT');
   }
   const master = masters[0];
+  const wasDay = master.own.some(i => nameOf(i) === 'DTSTART' && /;VALUE="?DATE"?[;:]/i.test(unfolded(i)));
+  const allDay = requestedDay ?? wasDay;
   // EXDATE and detached instances refer to the original recurrence slots.
-  if ((start !== undefined || end !== undefined) &&
+  if ((start !== undefined || end !== undefined || rule !== undefined || allDay !== wasDay) &&
       (vevents.some(ev => ev.isOverride) || master.own.some(j => ['EXDATE', 'RDATE', 'EXRULE'].includes(nameOf(j))))) {
     throw new Error('Cannot change the schedule of a series with exceptions. Use Calendar to edit it.');
   }
@@ -373,6 +472,16 @@ function applyICalChanges(ical, { summary, start, end, description, location }) 
     }
   };
 
+  if (allDay !== wasDay) {
+    if (start === undefined || end === undefined) throw new Error('Changing allDay needs start and end');
+    const oldRule = find('RRULE');
+    if (rule === undefined && oldRule !== undefined) checkUntilType(unfolded(oldRule).replace(/^RRULE:/i, ''), allDay);
+  }
+  if (rule) {
+    checkUntilType(rule, allDay);
+    set('RRULE', 'RRULE:' + rule);
+  } else if (rule === '') drop('RRULE');
+
   if (summary !== undefined) set('SUMMARY', 'SUMMARY:' + escapeICalText(summary));
   if (description !== undefined) set('DESCRIPTION', 'DESCRIPTION:' + escapeICalText(description));
   if (location !== undefined) set('LOCATION', 'LOCATION:' + escapeICalText(location));
@@ -380,14 +489,9 @@ function applyICalChanges(ical, { summary, start, end, description, location }) 
     const calendar = new ICAL.Component(ICAL.parse(ical));
     const component = calendar.getAllSubcomponents('vevent').find(c => !c.hasProperty('recurrence-id'));
     const event = new ICAL.Event(component);
-    const allDay = event.startDate.isDate;
     const original = name => component.getFirstProperty(name);
     function instant(value) {
-      if (!allDay) {
-        const date = new Date(value);
-        if (!Number.isFinite(date.getTime())) throw new Error('Invalid event date');
-        return date;
-      }
+      if (!allDay) return parseEventDate(value);
       const day = value.slice(0, 10);
       const date = new Date(day + 'T00:00:00Z');
       if (date.toISOString().slice(0, 10) !== day) throw new Error('Invalid all-day date');
@@ -414,13 +518,14 @@ function applyICalChanges(ical, { summary, start, end, description, location }) 
       set(name, name + ';TZID=' + zone + ':' + local);
     }
     const current = time => allDay ? instant(time.toString()) : time.toJSDate();
-    const oldStart = current(event.startDate);
+    const oldStart = allDay === wasDay ? current(event.startDate) : null;
     const newStart = start === undefined ? oldStart : instant(start);
     if (start !== undefined) writeDate('DTSTART', newStart);
     if (end !== undefined || (start !== undefined && original('dtend'))) {
-      const newEnd = end === undefined
+      let newEnd = end === undefined
         ? new Date(newStart.getTime() + (current(event.endDate) - oldStart))
         : instant(end);
+      if (allDay && newEnd <= newStart) newEnd = new Date(newStart.getTime() + 86400000);
       if (newEnd <= newStart) throw new Error('Event end must be after start');
       drop('DURATION');
       writeDate('DTEND', newEnd);
@@ -439,65 +544,62 @@ function applyICalChanges(ical, { summary, start, end, description, location }) 
   return out.join('\r\n');
 }
 
-/**
- * Update an existing event, preserving every property not being changed.
- */
+// tsdav returns the HTTP Response even on failed PUT and DELETE requests.
+function checkWrite(response, action) {
+  const status = response?.status;
+  if (status === 412) throw new Error('CalDAV ' + action + ' conflict (HTTP 412). Read the event again before making changes.');
+  if (!Number.isInteger(status) || status < 200 || status >= 300 || response.ok === false) {
+    throw new Error('CalDAV ' + action + ' failed (HTTP ' + (status ?? 'unknown') + ')');
+  }
+}
+
+// tsdav sends calendarObject.etag as If-Match, dropping empty values.
+async function readForWrite(client, eventUrl) {
+  for (const calendar of await client.fetchCalendars()) {
+    let objects;
+    try {
+      objects = await client.fetchCalendarObjects({ calendar, objectUrls: [eventUrl] });
+    } catch {
+      continue; // A multiget on the wrong calendar may fail.
+    }
+    const existing = objects.find(obj => obj.url === eventUrl && obj.data);
+    if (!existing) continue;
+    if (typeof existing.etag !== 'string' || !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(existing.etag)) {
+      throw new Error('A strong ETag is required to change this calendar event');
+    }
+    return existing;
+  }
+  throw new Error('Event not found: ' + eventUrl);
+}
+
 async function updateEvent(eventUrl, changes) {
   const client = await getClient();
-  const calendars = await client.fetchCalendars();
-
-  let existing = null;
-  for (const calendar of calendars) {
-    try {
-      const objects = await client.fetchCalendarObjects({
-        calendar,
-        objectUrls: [eventUrl]
-      });
-      if (objects && objects.length && objects[0].data) {
-        existing = objects[0];
-        break;
-      }
-    } catch (error) {
-      // Wrong calendar for this URL; keep looking.
-    }
-  }
-
-  if (!existing) {
-    throw new Error(`Event not found: ${eventUrl}`);
-  }
-
-  const updated = applyICalChanges(existing.data, changes);
-
-  await client.updateCalendarObject({
-    calendarObject: {
-      url: eventUrl,
-      data: updated,
-      etag: existing.etag || ''
-    }
+  const { data, etag } = await readForWrite(client, eventUrl);
+  const response = await client.updateCalendarObject({
+    calendarObject: { url: eventUrl, data: applyICalChanges(data, changes), etag }
   });
-
+  checkWrite(response, 'update');
   return { success: true, url: eventUrl };
 }
 
-/**
- * Delete an event
- */
 async function deleteEvent(eventUrl) {
   const client = await getClient();
-
-  await client.deleteCalendarObject({
-    calendarObject: {
-      url: eventUrl,
-      etag: '' // Will be fetched
-    }
+  const { etag } = await readForWrite(client, eventUrl);
+  const response = await client.deleteCalendarObject({
+    calendarObject: { url: eventUrl, etag }
   });
-
+  checkWrite(response, 'delete');
   return { success: true };
 }
 
 /**
  * Format date for iCalendar
  */
+function formatICalDay(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+}
+
 function formatICalDate(date) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 }
@@ -529,7 +631,7 @@ function escapeICalText(text) {
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\n/g, '\\n');
+    .replace(/\r\n|\r|\n/g, '\\n');
 }
 
 module.exports = {
@@ -542,5 +644,6 @@ module.exports = {
   deleteEvent,
   parseEvent,
   eventsInWindow,
-  applyICalChanges
+  applyICalChanges,
+  foldLine
 };

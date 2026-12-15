@@ -26,17 +26,22 @@ function fakeMail() {
   const state = { deleted: null };
   let byId;
   const message = (raw) => new Proxy({
-    mailbox: () => ({ messages: { byId: (id) => byId(id) } }),
+    mailbox: () => mailbox(raw.mailbox),
     exists: () => true, id: () => raw.id, subject: () => raw.subject, sender: () => raw.sender,
-    toRecipients: () => [{ address: () => 'me@example.com' }], ccRecipients: () => [],
+    // Both forms work in JXA: per-element (r.address()) and bulk (.address()).
+    toRecipients: Object.assign(() => [{ address: () => 'me@example.com' }], { address: () => ['me@example.com'] }),
+    ccRecipients: Object.assign(() => [], { address: () => [] }),
     dateReceived: () => new Date('2026-10-22T16:50:19Z'), content: () => 'body', readStatus: () => raw.read
   }, { set(t, k, v) { assert(k === 'readStatus'); raw.read = v; return true; } });
   byId = (id) => { const raw = store.find(m => m.id === id); return raw ? message(raw) : { exists: () => false }; };
   const mailbox = (name) => ({
+    name: () => name,
+    account: () => account,
     exists: () => name !== 'Missing',
     messages: { byId: (id) => { const raw = store.find(m => m.id === id); return raw ? message(raw) : { exists: () => false }; } }
   });
   const account = {
+    name: () => 'iCloud',
     mailboxes: Object.assign(() => [mailbox('INBOX'), mailbox('Archive')], { byName: (n) => mailbox(n) })
   };
   const mail = {
@@ -96,6 +101,44 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
     let threw = false;
     try { await local.readEmail('1); mail.delete(x); (1'); } catch (e) { threw = true; }
     assert(threw && fake.state.deleted === null);
+  });
+
+  await check('switching LOCAL to CLOUD rejects account before any IMAP call', async () => {
+    const config = require('../config');
+    const mode = require('../mode');
+    const { emailTools } = require('../email');
+    const imap = require('../email/imap-client');
+    const previous = mode.getMode();
+    const mac = config.IS_MACOS;
+    const calls = [];
+    const originals = {};
+    const handler = name => emailTools.find(tool => tool.name === name).handler;
+    try {
+      for (const method of ['listEmails', 'readEmail', 'searchEmails', 'markAsRead']) {
+        originals[method] = imap[method];
+        imap[method] = async () => { calls.push(method); return []; };
+      }
+      config.IS_MACOS = true;
+      mode.setMode('local');
+      fake = fakeMail();
+      const read = await handler('read-email')({ uid: '30372' });
+      assert(!read.isError && read.content[0].text.includes('Test message'));
+      mode.setMode('cloud');
+      const results = [];
+      for (const name of ['mark-as-read', 'read-email', 'list-emails', 'search-emails']) {
+        for (const account of ['Work', '']) {
+          results.push(await handler(name)({ uid: '30372', account }));
+        }
+      }
+      assert(!calls.length, 'unexpected IMAP calls: ' + calls.join(', '));
+      assert(results.every(r => r.isError && /account.*local/i.test(r.content[0].text)));
+      const unscoped = await handler('list-emails')({});
+      assert(!unscoped.isError && calls.join() === 'listEmails');
+    } finally {
+      Object.assign(imap, originals);
+      mode.setMode(previous);
+      config.IS_MACOS = mac;
+    }
   });
 
   console.log('\n' + '='.repeat(56));

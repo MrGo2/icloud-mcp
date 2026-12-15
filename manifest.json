@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "mcp-icloud",
   "display_name": "iCloud MCP",
-  "version": "2.2.3",
+  "version": "2.3.0",
   "description": "Apple services for Claude: Email, Calendar, Contacts, Reminders, Notes, Messages and Safari, in local (AppleScript) or cloud (IMAP/CalDAV/CardDAV) mode.",
-  "long_description": "Gives Claude access to seven Apple services through a single MCP server.\n\nLOCAL mode (the default) drives the native macOS apps with AppleScript. It needs no credentials and works offline, but requires macOS and the per-app Automation permissions the system prompts for on first use.\n\nCLOUD mode uses the iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) and works from any machine, but covers only Email, Calendar and Contacts and needs an app-specific password from appleid.apple.com.\n\nSwitch between them at runtime with the set-mode tool; no restart required.",
+  "long_description": "Gives Claude access to seven Apple services (42 tools by default, 25 in read-only mode) through a single MCP server.\n\nLOCAL mode (the default) drives the native macOS apps through frameworks and automation. It needs no server credentials, but requires macOS and the per-app Automation permissions the system prompts for on first use.\n\nCLOUD mode uses the iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) and works from any machine, but covers only Email, Calendar and Contacts and needs an app-specific password from appleid.apple.com.\n\nSwitch between them at runtime with the set-mode tool; no restart required.\n\nRead-only mode keeps set-mode available across backend switches. Restart after changing settings.",
   "author": {
     "name": "Carlos Lorenzo",
     "url": "https://github.com/MrGo2"
@@ -40,7 +40,11 @@
       "env": {
         "USE_LOCAL_MODE": "${user_config.use_local_mode}",
         "ICLOUD_EMAIL": "${user_config.icloud_email}",
-        "ICLOUD_APP_PASSWORD": "${user_config.app_password}"
+        "ICLOUD_APP_PASSWORD": "${user_config.app_password}",
+        "READ_ONLY": "${user_config.read_only}",
+        "ICLOUD_FROM_ADDRESS": "${user_config.icloud_from_address}",
+        "ICLOUD_FROM_NAME": "${user_config.icloud_from_name}",
+        "ICLOUD_SAVE_TO_SENT": "${user_config.icloud_save_to_sent}"
       }
     }
   },
@@ -63,6 +67,32 @@
       "title": "iCloud app-specific password",
       "description": "Only needed for cloud mode. Generate one at appleid.apple.com under Sign-In and Security > App-Specific Passwords. This is NOT your Apple ID password.",
       "sensitive": true,
+      "required": false
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Read-only mode",
+      "description": "Register only read-only tools and set-mode. Applies to both backends.",
+      "default": false,
+      "required": false
+    },
+    "icloud_from_address": {
+      "type": "string",
+      "title": "Outgoing email address",
+      "description": "Cloud SMTP only. Use an authorized address or leave blank for the login address.",
+      "required": false
+    },
+    "icloud_from_name": {
+      "type": "string",
+      "title": "Sender name",
+      "description": "Optional display name for outgoing cloud email.",
+      "required": false
+    },
+    "icloud_save_to_sent": {
+      "type": "boolean",
+      "title": "Save a copy in Sent",
+      "description": "After cloud SMTP acceptance, append a copy via IMAP. Disable if the provider already files a copy.",
+      "default": true,
       "required": false
     }
   },

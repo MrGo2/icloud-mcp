@@ -8,51 +8,20 @@ const { spawn } = require('child_process');
 /**
  * Execute an AppleScript string via stdin (handles multi-line scripts)
  * @param {string} script - The AppleScript code to execute
+ * @param {Object} [options] - Optional timeoutMs
  * @returns {Promise<string>} - The script output
  */
-async function runAppleScript(script) {
-  return new Promise((resolve, reject) => {
-    const proc = spawn('osascript', ['-']);
-
-    let stdout = '';
-    let stderr = '';
-
-    proc.stdout.on('data', (data) => {
-      stdout += data.toString();
-    });
-
-    proc.stderr.on('data', (data) => {
-      stderr += data.toString();
-    });
-
-    proc.on('close', (code) => {
-      if (code === 0) {
-        resolve(stdout.trim());
-      } else {
-        reject(new AppleScriptError(stderr || stdout, script));
-      }
-    });
-
-    proc.on('error', (err) => {
-      reject(new AppleScriptError(err.message, script));
-    });
-
-    // Write script to stdin
-    proc.stdin.write(script);
-    proc.stdin.end();
-  });
+function runAppleScript(script, options) {
+  return runOsascript(script, ['-'], options);
 }
 
-/**
- * Execute a JXA (JavaScript for Automation) script via stdin
- * @param {string} script - The JXA code to execute
- * @param {Object} [options]
- * @param {number} [options.timeoutMs] - Kill osascript and reject after this long
- * @returns {Promise<string>} - The script output
- */
-async function runJXA(script, { timeoutMs } = {}) {
+function runJXA(script, options) {
+  return runOsascript(script, ['-l', 'JavaScript', '-'], options);
+}
+
+function runOsascript(script, args, { timeoutMs } = {}) {
   return new Promise((resolve, reject) => {
-    const proc = spawn('osascript', ['-l', 'JavaScript', '-']);
+    const proc = spawn('osascript', args);
 
     let stdout = '';
     let stderr = '';
@@ -85,9 +54,13 @@ async function runJXA(script, { timeoutMs } = {}) {
       reject(new AppleScriptError(err.message, script));
     });
 
-    // Write script to stdin
-    proc.stdin.write(script);
-    proc.stdin.end();
+    // A timeout can close the pipe while a large script is still being written.
+    proc.stdin.on('error', (err) => {
+      clearTimeout(timer);
+      proc.kill('SIGKILL');
+      reject(new AppleScriptError(err.message, script));
+    });
+    proc.stdin.end(script);
   });
 }
 

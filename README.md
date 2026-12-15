@@ -18,14 +18,14 @@
 
 <img src="assets/demo.gif" alt="Claude creating a note, a reminder and a calendar event through icloud-mcp" width="100%">
 
-icloud-mcp covers seven Apple services with two interchangeable backends, and as far as we know it is the only MCP server that does. In local mode it drives the native macOS apps through AppleScript: no credentials, no network, and it reaches the services the iCloud protocols do not expose (Reminders, Notes, Messages, Safari). In cloud mode it speaks IMAP/SMTP, CalDAV and CardDAV instead, so it runs on any machine, not just a Mac. The `set-mode` tool switches between the two at runtime, without a restart.
+icloud-mcp covers seven Apple services with two interchangeable backends, and as far as we know it is the only MCP server that does. In local mode it uses native frameworks and app automation. It needs no server credentials and it reaches the services the iCloud protocols do not expose (Reminders, Notes, Messages, Safari). In cloud mode it speaks IMAP/SMTP, CalDAV and CardDAV instead, so it runs on any machine, not just a Mac. The `set-mode` tool switches between the two at runtime, without a restart.
 
 [![Install with NPX in VS Code](https://img.shields.io/badge/VS_Code-NPM-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=icloud&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mcp-icloud%22%5D%7D)
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=icloud&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1jcC1pY2xvdWQiXX0=)
 
 ## Features
 
-The server exposes 41 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output. Local mode needs no passwords at all; macOS privacy permissions take their place: Automation for the apps, plus one-time Calendars and Contacts prompts for `list-events` and the LOCAL Contacts tools, and Full Disk Access for reading messages.
+By default, the server exposes 42 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output. Local mode needs no passwords at all; macOS privacy permissions take their place: Automation for the apps, plus one-time Calendars and Contacts prompts for `list-events` and the LOCAL Contacts tools, and Full Disk Access for reading messages.
 
 ## Access and security model
 
@@ -34,6 +34,12 @@ The server speaks JSON-RPC over stdin/stdout only. It opens no ports and listens
 Credentials are never logged. `ICLOUD_APP_PASSWORD` is read once at startup and handed only to the IMAP/SMTP/CalDAV/CardDAV clients; diagnostics print a fixed mask, never the value. Where you keep the password is up to you: a `.env` file beside the module for a manual install, or the `.mcpb` bundle's sensitive field, which the host stores in the macOS Keychain. Local mode has no password anywhere, since macOS gates access per app through its own privacy prompts, and you can revoke those at any time.
 
 Every tool argument is validated against a zod schema before the handler runs. Arguments are also coerced at each AppleScript interpolation site, so a value that is not a number cannot reach a script template.
+
+### Read-only mode
+
+Set `READ_ONLY=true` in the server environment or its `.env` file and restart the server. Only the exact lowercase value `true` enables this mode. At startup the server registers 25 tools, the 24 marked `readOnlyHint: true` and one exception, `set-mode`. Excluded tools such as `send-email` and `delete-event` are absent from `tools/list` and cannot be called by name.
+
+`set-mode` switches between LOCAL and CLOUD without changing user data. The same read-only filter stays in effect across mode switches. Restart the server after changing `READ_ONLY`.
 
 ## Privacy Policy
 
@@ -64,23 +70,56 @@ Tools marked local only return an error in cloud mode, because the iCloud protoc
 - **mark-as-read**: `uid` (string), `folder` (string, optional), `isRead` (boolean, optional)
 - **list-folders**: no input
 
+In LOCAL mode, pass an optional `account` name from `list-folders` to `list-emails`, `search-emails`, `read-email` or `mark-as-read`. CLOUD rejects `account` before any IMAP call, even for an empty string. After switching to CLOUD, omit the field and use a UID from the current IMAP folder for reading or marking. In LOCAL mode, omitting the filter lets list and search merge matching mailboxes across accounts, newest first. Search combines filters with AND and returns up to 50 results (default 25). Sender, subject and unread filters can reach the entire mailbox. A free-text `query` checks subjects throughout, but only checks bodies among the newest 20 messages per mailbox. Mail stops starting body reads after a shared 10-second budget. A read already in progress can take longer. Check the reported coverage and skipped accounts before concluding there are no matches. CLOUD delegates free text to IMAP TEXT.
+
+`send-email` sends immediately. Mail.app sends plain text and returns no message ID. CLOUD submits once over SMTP and returns a Message-ID only when SMTP accepts every recipient. Partial acceptance reports accepted and rejected counts without addresses or a Message-ID. **Do not resend** after partial acceptance. If a transport error leaves delivery unconfirmed, check delivery before retrying. SMTP acceptance does not guarantee delivery. By default the server then saves a copy with Bcc in Sent via IMAP. If filing fails, check Sent and **do not resend**. Disable filing if your provider already saves a copy.
+
 ### Calendar
 
-- **list-events**: `count` (number, optional, max 50), `daysAhead` (number, optional)
+- **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
 - **list-calendars**: no input
 
+With just `count` or `daysAhead`, listing returns the first upcoming events without paging metadata. For paging, pass a window using ISO date-times (inclusive `start`, exclusive `end`, at most 1,460 days), an offset or a list of calendar names. An explicit end overrides `daysAhead`.
+
+CalDAV and EventKit page occurrences in start order across calendars. A series can span several pages. In CalDAV, a moved occurrence sorts by its new start. If two instances of the same series now start together, their original recurrence times (`recurrenceId`) break the tie. The Calendar.app fallback filters by event start and can miss repetitions of an older series.
+
+- When `nextOffset` is present, reuse the returned `start`, keep the same end and filters, and pass `nextOffset` as `offset`. Restart at offset 0 if `source` changes.
+- The maximum `offset` is 200000. If more events remain and the next offset would exceed that limit, the current page still contains its rows, with `hasMore: true` and `truncated: true` but no `nextOffset`. Split the date window into shorter intervals and restart each at offset 0.
+- CalDAV stops with a recurrence expansion error if it reaches 100,000 discarded candidates in one series during a request. Occurrences included in the window do not consume this budget. This error is separate from page truncation.
+
+Both create and update accept `allDay` and `recurrence`. For all-day events use YYYY-MM-DD dates with an exclusive end. For recurrence pass an RRULE without its prefix, for example `FREQ=WEEKLY;BYDAY=MO,WE`. Use a date for all-day UNTIL and a UTC date-time for timed UNTIL. An empty rule on update removes recurrence. LOCAL tries EventKit and then Calendar.app. If Calendar.app cannot clear the rule, the server reports a single-occurrence fallback (`FREQ=DAILY;COUNT=1`).
+
+Use the event's `ref` as `eventUrl`. Updates and deletions affect the **whole series**. CLOUD updates are experimental. Supply both start and end when switching between timed and all-day. CalDAV refuses schedule or rule changes on series with detached instances, EXDATE, RDATE or EXRULE. Use Calendar for those changes.
+
+LOCAL series deletion requires full Calendars access for EventKit. Grant it to the host app in macOS settings or delete the series manually in Calendar. The Calendar.app fallback only deletes nonrecurring events. If EventKit cannot confirm a deletion, check Calendar before trying again.
+
+CLOUD updates and deletions require a strong ETag. The server sends it in `If-Match` and treats HTTP responses outside 2xx as failures. HTTP 412 indicates a conflict. The server does not retry the write. Read the event again and review the current series before making changes.
+
 ### Contacts
+
+Eight tools are available by default in LOCAL mode. Account and group listing require LOCAL mode.
 
 - **list-contacts**: `count` (integer, optional, 1–50, default 25)
 - **search-contacts**: `query` (string), `count` (integer, optional, 1–50, default 25). In LOCAL mode, matches name, organisation and email substrings regardless of case, plus literal phone substrings or matching phone digits when the query contains at least six digits.
 - **read-contact**: `contactUrl` (string)
 - **create-contact**: `displayName`, `firstName`, `lastName`, `email`, `phone`, `organization`, `title`, `notes` (all optional), plus `accountId` (optional, LOCAL only)
+- **update-contact**: `contactUrl` plus one or more of `firstName`, `lastName`, `organization`, `title`, `notes`, `email` or `phone`. Omitted fields stay unchanged. An empty string clears a name, organization, title or notes. Email and phone values append by default. To replace one entry and preserve its label, include its exact old value as `replaceEmail` or `replacePhone`. Ambiguous targets always fail.
 - **delete-contact**: `contactUrl` (string)
 - **list-contact-accounts**: no input (local only). Returns each account's `id`, `name`, `type` (`cardDAV`, `exchange`, `local`) and `groupCount`
 - **list-contact-groups**: `accountId` (string, optional) (local only)
+
+In LOCAL mode, `list-contacts` and `search-contacts` show all email addresses and phone numbers with their available labels, including secondary entries. Copy the exact value without its label into the replacement selector.
+
+In both modes, if the old value is missing, a retry succeeds without writing only when the new value is already present and the entire request leaves the contact unchanged. If any field would change, the whole request fails. Read the contact again before revising the edit.
+
+For CLOUD phone edits, copy the exact stored value into `replacePhone`, including any `tel:` prefix and extension. On a `TEL;VALUE=uri` entry, `phone` accepts a global number such as `+15550102` or `tel:+15550102;ext=42`. Use digits only after the plus sign and for the optional extension. The server keeps the URI type, group and label. To add a new URI, supply `tel:` on a vCard 4.0 contact. New URI entries on vCard 3.0, converting a text entry to a URI, and unsupported URI replacements stop the entire edit before PUT.
+
+Changing or clearing `title` or `notes` replaces the whole field, including any semicolons. Changing `organization` keeps the department and other organizational units.
+
+CLOUD `update-contact` is experimental. Tests use a simulated CardDAV transport. The live GET/PUT round trip against iCloud remains unverified. It preserves the formatted vCard name (`FN`) when editing structured names (`N`), so the displayed name may stay the same. It requires a strong ETag and sends it with `If-Match`. On HTTP 412, read the contact again and review the changes before editing.
 
 ### Reminders (local only)
 
@@ -118,7 +157,7 @@ Reading requires the [`imsg`](https://github.com/steipete/imsg) CLI and Full Dis
 
 ### Tool annotations (MCP hints)
 
-Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `about` and `check-auth-status`, are marked read-only. Nine tools carry `destructiveHint`: the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the two in-place updates (`update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event` and `set-mode` are marked idempotent.
+Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `about` and `check-auth-status`, are marked read-only. Ten tools carry `destructiveHint`: the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the three in-place updates (`update-contact`, `update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `update-contact`, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event`, `update-contact` and `set-mode` are marked idempotent.
 
 ## Installation
 
@@ -201,7 +240,7 @@ That clears Automation permissions for every app, so expect the prompts to retur
 
 ### Contacts access (local mode)
 
-The seven LOCAL Contacts tools use the macOS Contacts framework. Grant the app
+The eight LOCAL Contacts tools use the macOS Contacts framework. Grant the app
 that launches the server (for example Claude Desktop or your terminal) access
 under **System Settings → Privacy & Security → Contacts**.
 
@@ -212,13 +251,13 @@ CLOUD uses CardDAV and ignores `accountId`.
 
 Contact notes require Apple's separate `com.apple.developer.contacts.notes`
 entitlement for the script runner. Without it, `read-contact` returns the
-other details with an empty note and create requests with a nonempty note fail
+other details with an empty note. Creating a contact with a nonempty note or editing notes fails
 before the contact is saved.
 
 LOCAL list, search and create return the identifier for an individual contact
-record. Pass the full ID as `contactUrl` to read or delete. In a disposable
+record. Pass the full ID as `contactUrl` to read, update or delete. In a disposable
 local address book on macOS 26.6.2, Contacts.app and the framework returned
-the same `UUID:ABPerson` ID for the test contact. Read and delete require an
+the same `UUID:ABPerson` ID for the test contact. Read, update and delete require an
 exact individual ID. If an old ID no longer resolves, retrieve the current
 ID with `search-contacts`.
 
@@ -236,7 +275,7 @@ The server otherwise looks in `ICLOUD_MCP_IMSG_PATH`, `IMSG_PATH`, both Homebrew
 
 ### Known limitation: large mailboxes
 
-Mail.app tools iterate messages through AppleScript, which is slow on very large mailboxes and can exceed the Apple Event timeout before returning. Narrow the request with `folder` and a smaller `count`, or use cloud mode, where IMAP does the filtering server-side. This is a property of the AppleScript bridge, not something the server can work around.
+Mail.app reads message IDs and filter fields in bulk, then fetches details by ID. The 90-second limit includes time waiting for earlier Mail requests. A smaller `count` limits the results, but Mail may still need to read every ID. Narrow the request with `account` and `folder`, or use cloud mode for server-side IMAP filtering.
 
 ### Calendar access (local mode)
 
@@ -276,6 +315,10 @@ Call `about` for the active mode and service list, and `check-auth-status` to co
 | `ICLOUD_TIMEZONE` | System time zone | Display zone, e.g. `America/Chicago`. Invalid values fall back to the system zone. |
 | `ICLOUD_LOCALE` | System locale | Date and relative-day formatting, e.g. `en-US` or `es-ES`. |
 | `USE_LOCAL_MODE` | `true` | `false` selects cloud mode |
+| `READ_ONLY` | `false` | Set to `true` and restart to expose only read-only tools and `set-mode` |
+| `ICLOUD_FROM_ADDRESS` | Login address | Authorized sender address for cloud SMTP |
+| `ICLOUD_FROM_NAME` | (unset) | Display name for cloud SMTP |
+| `ICLOUD_SAVE_TO_SENT` | `true` | Set to `false` to skip the IMAP copy after SMTP acceptance |
 | `ICLOUD_EMAIL` | (unset) | iCloud address, cloud mode only |
 | `ICLOUD_APP_PASSWORD` | (unset) | App-specific password, cloud mode only |
 | `ICLOUD_MCP_IMSG_PATH` | (unset) | Explicit path to the `imsg` binary |

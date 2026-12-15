@@ -3,8 +3,24 @@
  */
 
 const nodemailer = require('nodemailer');
+const MailComposer = require('nodemailer/lib/mail-composer');
 const config = require('../config');
 const { getCredentials } = require('../auth');
+const imapClient = require('./imap-client');
+
+const fromAddress = process.env.ICLOUD_FROM_ADDRESS?.trim();
+const fromName = process.env.ICLOUD_FROM_NAME?.trim();
+const saveToSent = process.env.ICLOUD_SAVE_TO_SENT?.trim().toLowerCase() !== 'false';
+
+/**
+ * Resolve the From: header. Defaults to the authenticating Apple ID; an
+ * override must be an address verified on that same account or iCloud's
+ * SMTP rejects the message at submission time.
+ */
+function resolveFrom() {
+  const address = fromAddress || getCredentials().email;
+  return fromName ? { name: fromName, address } : address;
+}
 
 /**
  * Create SMTP transporter
@@ -27,11 +43,13 @@ function createTransporter() {
  * Send an email
  */
 async function sendEmail({ to, cc, bcc, subject, body, isHtml = false }) {
-  const creds = getCredentials();
   const transporter = createTransporter();
 
   const mailOptions = {
-    from: creds.email,
+    from: resolveFrom(),
+    // Fixed here so the Sent copy, built separately when there is a Bcc, gets
+    // the identical Date header.
+    date: new Date(),
     to,
     subject,
     [isHtml ? 'html' : 'text']: body
@@ -40,18 +58,56 @@ async function sendEmail({ to, cc, bcc, subject, body, isHtml = false }) {
   if (cc) mailOptions.cc = cc;
   if (bcc) mailOptions.bcc = bcc;
 
+  // Compile the MIME message once and transmit exactly those bytes. A raw
+  // message carries no envelope, so take it from the compiled node: MailComposer
+  // has already parsed the address lists (quoted display names containing
+  // commas included) and folded Bcc into the envelope without leaving a Bcc:
+  // header in the transmitted bytes.
+  const compiled = new MailComposer(mailOptions).compile();
+  const envelope = compiled.getEnvelope();
+  const messageId = compiled.messageId();
+  const raw = await compiled.build();
+
+  // The copy filed in Sent shares the Message-ID and Date of what was sent.
+  // It differs only by keeping the Bcc: header, so Sent shows who was blind-
+  // copied; the transmitted message never carries it.
+  let sentCopy = raw;
+  if (bcc && saveToSent) {
+    const withBcc = new MailComposer({ ...mailOptions, messageId }).compile();
+    withBcc.keepBcc = true;
+    sentCopy = await withBcc.build();
+  }
+
   try {
-    const info = await transporter.sendMail(mailOptions);
-    return {
+    const info = await transporter.sendMail({ envelope, raw });
+
+    // Best-effort: a failed APPEND must not be reported as a failed send,
+    // because the message has already left. Surface it instead.
+    let savedToSent = null;
+    if (saveToSent) {
+      try {
+        await imapClient.appendToFolder(sentCopy, 'sent');
+        savedToSent = true;
+      } catch {
+        // Server diagnostics can include addresses. Report only the copy status.
+        savedToSent = false;
+      }
+    }
+
+    const delivery = {
       success: true,
-      messageId: info.messageId,
-      accepted: info.accepted,
-      rejected: info.rejected
+      acceptedCount: info.accepted?.length ?? 0,
+      rejectedCount: info.rejected?.length ?? 0,
+      savedToSent
     };
+    if (delivery.rejectedCount) return delivery;
+    return { ...delivery, messageId: messageId || info.messageId, from: envelope.from };
   } catch (error) {
     if (error.message?.includes('auth') || error.code === 'EAUTH') {
       throw new Error('UNAUTHORIZED');
     }
+    // Transport errors can quote rejected envelope recipients, including Bcc.
+    if (bcc) throw new Error('SMTP delivery unconfirmed. Check delivery before retrying.');
     throw error;
   }
 }

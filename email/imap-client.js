@@ -27,9 +27,20 @@ function createConnection() {
 /**
  * Execute IMAP operation with connection management
  */
-function withImap(operation) {
+function withImap(operation, timeoutMs) {
+  let timer;
   return new Promise((resolve, reject) => {
     const imap = createConnection();
+
+    // SMTP has already succeeded when filing a Sent copy. Bound the entire
+    // connection and APPEND so a stalled IMAP server cannot hide that result.
+    if (timeoutMs) {
+      timer = setTimeout(() => {
+        reject(new Error('IMAP APPEND timed out'));
+        imap.destroy();
+      }, timeoutMs);
+      imap.once('close', () => reject(new Error('IMAP connection closed before APPEND completed')));
+    }
 
     imap.once('ready', async () => {
       try {
@@ -51,7 +62,7 @@ function withImap(operation) {
     });
 
     imap.connect();
-  });
+  }).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -60,6 +71,20 @@ function withImap(operation) {
 function getFolderName(folder) {
   const lower = (folder || 'inbox').toLowerCase();
   return config.EMAIL_FOLDERS[lower] || folder;
+}
+
+/**
+ * Append a raw MIME message to a folder (used to save a Sent copy)
+ */
+function appendToFolder(message, folder = 'sent', flags = ['\\Seen']) {
+  const folderName = getFolderName(folder);
+
+  return withImap((imap) => new Promise((resolve, reject) => {
+    imap.append(message, { mailbox: folderName, flags, date: new Date() }, (err) => {
+      if (err) reject(err);
+      else resolve(true);
+    });
+  }), 15000);
 }
 
 /**
@@ -354,5 +379,6 @@ module.exports = {
   searchEmails,
   markAsRead,
   listFolders,
-  getFolderName
+  getFolderName,
+  appendToFolder
 };
