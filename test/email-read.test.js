@@ -47,6 +47,8 @@ function fakeMail() {
   const mail = {
     // No `messages` here: mail.messages.byId(...) throws, as on a real Mac.
     accounts: () => [account],
+    // Mail's own mailboxes ("On My Mac"): none here.
+    mailboxes: Object.assign(() => [], { byName: () => ({ exists: () => false }) }),
     delete: (m) => { state.deleted = m.id(); }
   };
   return { mail, store, state };
@@ -132,6 +134,13 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
       }
       assert(!calls.length, 'unexpected IMAP calls: ' + calls.join(', '));
       assert(results.every(r => r.isError && /account.*local/i.test(r.content[0].text)));
+      for (const name of ['list-emails', 'search-emails']) {
+        for (const page of [{ allFolders: true }, { start: '2026-10-01T00:00:00Z' }, { end: '2026-10-01T00:00:00Z' }, { offset: 0 }]) {
+          const refused = await handler(name)(page);
+          assert(refused.isError && /require LOCAL mode/.test(refused.content[0].text), JSON.stringify(page));
+        }
+      }
+      assert(!calls.length, 'a page reached IMAP: ' + calls.join(', '));
       const unscoped = await handler('list-emails')({});
       assert(!unscoped.isError && calls.join() === 'listEmails');
     } finally {

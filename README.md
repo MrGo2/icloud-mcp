@@ -63,14 +63,22 @@ Tools marked local only return an error in cloud mode, because the iCloud protoc
 
 ### Email
 
-- **list-emails**: `folder` (string, optional), `count` (number, optional, max 50)
+- **list-emails**: `folder` (string, optional), `count` (number, optional, max 50). For every folder, a date window or the next page, in LOCAL mode: `allFolders` (boolean), `start`, `end` (strings, ISO 8601 date-time), `offset` (number), all optional
 - **read-email**: `uid` (string), `folder` (string, optional)
 - **send-email**: `to`, `subject`, `body` (strings); `cc`, `bcc` (strings, optional); `isHtml` (boolean, optional, cloud mode only)
-- **search-emails**: `query`, `from`, `subject`, `folder` (strings, optional), `unreadOnly` (boolean, optional), `count` (number, optional)
+- **search-emails**: `query`, `from`, `subject`, `folder` (strings, optional), `unreadOnly` (boolean, optional), `count` (number, optional), and the same `allFolders`, `start`, `end` and `offset`
 - **mark-as-read**: `uid` (string), `folder` (string, optional), `isRead` (boolean, optional)
 - **list-folders**: no input
 
 In LOCAL mode, pass an optional `account` name from `list-folders` to `list-emails`, `search-emails`, `read-email` or `mark-as-read`. CLOUD rejects `account` before any IMAP call, even for an empty string. After switching to CLOUD, omit the field and use a UID from the current IMAP folder for reading or marking. In LOCAL mode, omitting the filter lets list and search merge matching mailboxes across accounts, newest first. Search combines filters with AND and returns up to 50 results (default 25). Sender, subject and unread filters can reach the entire mailbox. A free-text `query` checks subjects throughout, but only checks bodies among the newest 20 messages per mailbox. Mail stops starting body reads after a shared 10-second budget. A read already in progress can take longer. Check the reported coverage and skipped accounts before concluding there are no matches. CLOUD delegates free text to IMAP TEXT.
+
+In LOCAL mode, `list-emails` and `search-emails` can also read one page of a window of your choice. Passing `allFolders: true`, `start`, `end` or `offset` selects it; CLOUD rejects these four.
+
+- `allFolders: true` reads every folder of every account, nested ones included, and the folders that belong to no account, which Mail shows under "On My Mac". Results label those `On My Mac`. That label is not an `account` value: read or mark such an email by its ID with no `account`. `list-folders` lists the folders of accounts only; the `scope` of an `allFolders` page names the others. `account` narrows a page to that account's folders; `folder` cannot be combined with `allFolders`. A page of one `folder` with no `account` also finds it among the folders that belong to no account.
+- `start` (inclusive) and `end` (exclusive) bound the date received. They are ISO 8601 date-times in the format `list-events` takes. `end` defaults to now, a later `end` is read as now, and it must be after `start`.
+- Emails come newest first, emails received in the same second by ID, each with its `account` and `mailbox`. The result reports `end`, `hasMore` and, when more remain, `nextOffset`. For the next page, repeat the call with that `end` and with `offset` set to `nextOffset`. An `offset` above 0 needs that `end`, so that new mail does not shift the pages. An offset holds only while the emails that match stay the same: after marking or deleting, start again at 0.
+- `scope` lists every mailbox that was read, and each one Mail could not read with its error; an account whose folders could not be listed appears once, as mailbox `*`. Such a mailbox is left out, so check `scope` before taking a page as complete. Pages line up only over the same mailboxes: if a page reports a different set of mailboxes with an error than the page before it, none included, start again at offset 0.
+- In a page, `query` matches subjects only, and `unreadOnly` reads the read status of every email instead of asking Mail to filter.
 
 `send-email` sends immediately. Mail.app sends plain text and returns no message ID. CLOUD submits once over SMTP and returns a Message-ID only when SMTP accepts every recipient. Partial acceptance reports accepted and rejected counts without addresses or a Message-ID. **Do not resend** after partial acceptance. If a transport error leaves delivery unconfirmed, check delivery before retrying. SMTP acceptance does not guarantee delivery. By default the server then saves a copy with Bcc in Sent via IMAP. If filing fails, check Sent and **do not resend**. Disable filing if your provider already saves a copy.
 
@@ -276,6 +284,8 @@ The server otherwise looks in `ICLOUD_MCP_IMSG_PATH`, `IMSG_PATH`, both Homebrew
 ### Known limitation: large mailboxes
 
 Mail.app reads message IDs and filter fields in bulk, then fetches details by ID. The 90-second limit includes time waiting for earlier Mail requests. A smaller `count` limits the results, but Mail may still need to read every ID. Narrow the request with `account` and `folder`, or use cloud mode for server-side IMAP filtering.
+
+A page (`allFolders`, `start`, `end`, `offset`) reads two fields of every email in its mailboxes, the ID and the date received, plus one for each of `subject` or `query`, `from` and `unreadOnly`, and then the emails it returns by ID. It does so again for every page, whatever the `offset` or the window: paging is for reading on a few pages, not for walking a whole store. A page is not a snapshot either: the fields are read one after another, so an email that arrives while another leaves the same mailbox in between can make a page miss one. On a Mac holding about 155,000 emails in about 20 mailboxes, with Mail running in the background at low priority, a page took about 5 seconds for a mailbox of 14,000, 20 seconds for one of 54,000 and 45 seconds for all folders, and a search of all folders 45 to 65 seconds. While macOS ran Mail at normal priority the same calls took about a quarter of that. So with `allFolders` on a store of that size, pass `account` when you can, and expect a call that waits behind another Mail request to run into the 90-second limit.
 
 ### Calendar access (local mode)
 

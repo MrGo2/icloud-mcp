@@ -8,7 +8,9 @@
  *   - `mail.messages` does not exist at application level (the -1728 bug);
  *   - `mailbox.messages.byId(n)` resolves by id alone, from any mailbox;
  *   - bulk reads (`messages.subject()`) are one event; index access is not
- *     modelled, so a script that walks messages by index fails here.
+ *     modelled, so a script that walks messages by index fails here;
+ *   - Mail's own mailboxes (`mail.mailboxes`, "On My Mac") have no account;
+ *   - `account.mailboxes()` is flat: it lists nested mailboxes as well.
  * Every property read is counted, so the tests also pin the cost.
  */
 
@@ -32,8 +34,9 @@ function notFound() {
 /**
  * @param {Array} accounts - [{ name, mailboxes: [{ name, messages: [...] }] }],
  *   messages newest first: { id, subject, sender, date, read, content, to, cc }
+ * @param {Array} [own] - Mail's own mailboxes: [{ name, messages: [...] }]
  */
-function fakeMail(accounts) {
+function fakeMail(accounts, own = []) {
   const stats = { events: 0, bulk: 0, byId: 0, whose: 0, bodies: 0 };
   const ev = (v) => { stats.events++; return v; };
   const all = [];
@@ -65,6 +68,7 @@ function fakeMail(accounts) {
       id: bulk('id'),
       subject: bulk('subject'),
       sender: bulk('sender'),
+      readStatus: bulk('read'),
       dateReceived: () => { stats.bulk++; return ev(list.map(r => new Date(r.date))); },
       byId(id) {
         stats.byId++;
@@ -81,18 +85,20 @@ function fakeMail(accounts) {
     };
   }
 
-  const accountObjs = accounts.map(a => {
-    const acct = { name: () => ev(a.name), exists: () => ev(true) };
-    const mbs = a.mailboxes.map(m => {
+  // What `owner.mailboxes` is: a call lists the mailboxes, byName finds one.
+  function mailboxesOf(source, acct) {
+    const mbs = source.map(m => {
       const mbObj = { name: () => ev(m.name), exists: () => ev(true), account: () => acct, messages: collection(m.messages) };
       for (const raw of m.messages) all.push({ raw, mb: mbObj });
       return mbObj;
     });
+    return Object.assign(() => mbs, { byName: (n) => mbs[source.findIndex(x => x.name === n)] || missing });
+  }
+  const accountObjs = accounts.map(a => {
+    const acct = { name: () => ev(a.name), exists: () => ev(true) };
     // `broken: true` models an account Mail cannot read right now (offline, rebuilding).
     const unreadable = () => { throw new Error('Mail got an error: AppleEvent handler failed.'); };
-    acct.mailboxes = a.broken
-      ? Object.assign(unreadable, { byName: unreadable })
-      : Object.assign(() => mbs, { byName: (n) => mbs[a.mailboxes.findIndex(x => x.name === n)] || missing });
+    acct.mailboxes = a.broken ? Object.assign(unreadable, { byName: unreadable }) : mailboxesOf(a.mailboxes, acct);
     return acct;
   });
 
@@ -100,16 +106,20 @@ function fakeMail(accounts) {
     accounts: Object.assign(() => accountObjs, {
       byName: (n) => accountObjs.find((x, i) => accounts[i].name === n) || missing
     }),
+    mailboxes: mailboxesOf(own, null),
     delete: (m) => { stats.deleted = m.id(); }
   };
   return { mail, stats };
 }
 
-function runScript(script, accounts) {
-  const { mail, stats } = fakeMail(accounts);
+function evaluate(script, mail) {
   const ctx = { Application: (name) => { if (name !== 'Mail') throw new Error('wrong app'); return mail; }, JSON, Set, Math, String, Date, Error };
-  const out = vm.runInNewContext(script, ctx, { timeout: 2000 });
-  return { result: JSON.parse(out), stats };
+  return JSON.parse(vm.runInNewContext(script, ctx, { timeout: 2000 }));
+}
+
+function runScript(script, accounts, own) {
+  const { mail, stats } = fakeMail(accounts, own);
+  return { result: evaluate(script, mail), stats };
 }
 
 function inbox(n, start, extra = {}) {
@@ -305,7 +315,7 @@ check('from and unread combine as AND across the whole mailbox', () => {
 });
 check('unread only uses the read-status whose, no full scan', () => {
   const { result, stats } = runScript(lc.buildSearchScript({ unreadOnly: true, account: 'Work' }), world());
-  assert(result.items.length === 2 && result.items.every(e => e.read === false));
+  assert(result.items.length === 2 && result.items.every(e => e.read === false && e.mailbox === undefined));
   assert(stats.bulk === 1 && stats.whose === 1, JSON.stringify(stats));
 });
 check('search with no filters returns the newest messages instead of throwing', () => {
@@ -364,6 +374,249 @@ check('delete targets the resolved message', () => {
   assert(stats.deleted === 30372);
 });
 
-console.log('\n' + '='.repeat(56));
-console.log(fail === 0 ? 'ALL PASS (' + pass + ')' : 'PASS ' + pass + '  FAIL ' + fail);
-process.exit(fail === 0 ? 0 : 1);
+console.log('\na page: every folder, a date window, paging');
+// Two accounts and one mailbox of Mail's own. Message `id` was received `hoursAgo`
+// before FOLDERS_END; 45, 41 and 40 share a second, as do 51 and 50.
+const FOLDERS_END = Date.UTC(2026, 9, 27);
+const hoursAgo = (h) => FOLDERS_END - h * 3600e3;
+function folders() {
+  const msg = (id, h, extra) => ({ id, subject: `Message ${id}`, sender: `Person ${id} <p${id}@example.com>`,
+    date: new Date(hoursAgo(h)).toISOString(), read: true, content: 'an invoice in the body', ...extra });
+  return {
+    accounts: [
+      { name: 'iCloud', mailboxes: [
+        { name: 'INBOX', messages: [msg(11, 1), msg(10, 5)] },
+        { name: 'Sent Messages', messages: [msg(20, 3)] }] },
+      { name: 'Work', mailboxes: [
+        { name: 'Inbox', messages: [msg(31, 2, { read: false }), msg(30, 6, { subject: 'Invoice 30' })] },
+        { name: 'Archived', messages: [msg(41, 4, { subject: 'Invoice 41', read: false }), msg(40, 4)] },
+        { name: 'Empty', messages: [] }] }
+    ],
+    own: [{ name: 'Import', messages: [msg(45, 4), msg(51, 7, { subject: 'Invoice 51' }), msg(50, 7)] }]
+  };
+}
+const NEWEST_FIRST = [11, 31, 20, 45, 41, 40, 10, 30, 51, 50];
+const pageOf = (extra) => ({ allFolders: true, start: null, end: FOLDERS_END, offset: 0, ...extra });
+function page(options, world = folders()) {
+  const { result, stats } = runScript(lc.buildSearchScript({ count: 50, ...options }), world.accounts, world.own);
+  return { ...result, ids: result.items.map(e => e.id), stats };
+}
+function failure(fn) { try { fn(); return ''; } catch (e) { return e.message; } }
+
+check('all folders: every mailbox of every account and Mail\'s own, newest first, the same second by id', () => {
+  const all = page({ page: pageOf() });
+  assert(all.ids.join() === NEWEST_FIRST.join(), all.ids.join());
+  assert(all.hasMore === false);
+  const first = all.items[0];
+  assert(first.account === 'iCloud' && first.mailbox === 'INBOX' && first.subject === 'Message 11', JSON.stringify(first));
+  const mine = all.items[3];
+  assert(mine.id === 45 && mine.account === 'On My Mac' && mine.mailbox === 'Import', JSON.stringify(mine));
+  assert(all.scope.map(s => `${s.account}/${s.mailbox}:${s.messages}`).join() ===
+    'iCloud/INBOX:2,iCloud/Sent Messages:1,Work/Inbox:2,Work/Archived:2,Work/Empty:0,On My Mac/Import:3', JSON.stringify(all.scope));
+});
+check('a page costs two columns per mailbox and reads by id only the rows it returns', () => {
+  const { stats, ids } = page({ count: 3, page: pageOf() });
+  assert(ids.join() === '11,31,20');
+  assert(stats.bulk === 12 && stats.byId === 3 && stats.whose === 0 && stats.bodies === 0, JSON.stringify(stats));
+});
+check('pages reach the end with no duplicate and no gap, and only the last says no more remain', () => {
+  const seen = [];
+  const more = [];
+  for (let offset = 0; offset < 12; offset += 3) {
+    const one = page({ count: 3, page: pageOf({ offset }) });
+    seen.push(...one.ids);
+    more.push(one.hasMore);
+  }
+  assert(seen.join() === NEWEST_FIRST.join(), seen.join());
+  assert(more.join() === 'true,true,true,false', more.join());
+  assert(page({ count: 5, page: pageOf({ offset: 5 }) }).hasMore === false, 'a page that ends with the last email');
+});
+check('start is inclusive and end exclusive', () => {
+  const { ids } = page({ page: pageOf({ start: hoursAgo(6), end: hoursAgo(2) }) });
+  assert(ids.join() === '20,45,41,40,10,30', ids.join());
+});
+check('account narrows a page to that account; the label of Mail\'s own mailboxes is not an account', () => {
+  assert(page({ account: 'Work', page: pageOf() }).ids.join() === '31,41,40,30');
+  assert(failure(() => page({ account: 'On My Mac', page: pageOf() })).includes('No Mail account named "On My Mac"'));
+  // A real account of that name is an account like any other.
+  const named = folders();
+  named.accounts[0].name = 'On My Mac';
+  assert(page({ account: 'On My Mac', page: pageOf() }, named).ids.join() === '11,20,10');
+  assert(failure(() => runScript(lc.buildReadScript(45, 'inbox', 'On My Mac'), named.accounts, named.own)).includes('Email not found: 45'));
+});
+check('a page of one folder finds it among Mail\'s own too; a call without a page does not', () => {
+  const one = page({ folder: 'Import', page: pageOf({ allFolders: false }) });
+  assert(one.ids.join() === '45,51,50' && one.items[0].account === 'On My Mac' && one.items[0].mailbox === 'Import');
+  const plain = page({ folder: 'Import' });
+  assert(plain.items.length === 0 && plain.scope.length === 0 && plain.hasMore === undefined, JSON.stringify(plain.scope));
+  assert(page({ folder: 'inbox', page: pageOf({ allFolders: false }) }).ids.join() === '11,10');
+});
+check('filters apply to a page: subject, and unread from the column, not a whose', () => {
+  assert(page({ subject: 'invoice', page: pageOf() }).ids.join() === '41,30,51');
+  const unread = page({ unreadOnly: true, page: pageOf() });
+  assert(unread.ids.join() === '31,41' && unread.items.every(e => e.read === false), unread.ids.join());
+  assert(unread.stats.whose === 0 && unread.stats.bulk === 18, JSON.stringify(unread.stats));
+  assert(page({ subject: 'invoice', unreadOnly: true, page: pageOf({ start: hoursAgo(5) }) }).ids.join() === '41');
+});
+check('in a page a query matches subjects only', () => {
+  const found = page({ query: 'invoice', page: pageOf() });
+  assert(found.ids.join() === '41,30,51', found.ids.join());
+  assert(found.stats.bodies === 0 && found.scope.every(s => s.bodiesRead === 0 && s.bodyWindow === 0), JSON.stringify(found.scope));
+});
+check('a mailbox or account Mail cannot read is reported in scope; the others are still returned', () => {
+  const world = folders();
+  world.accounts[0].broken = true;
+  const { mail } = fakeMail(world.accounts, world.own);
+  mail.accounts.byName('Work').mailboxes.byName('Archived').messages.id = () => { throw notFound(); };
+  const out = evaluate(lc.buildSearchScript({ count: 50, page: pageOf() }), mail);
+  assert(out.items.map(e => e.id).join() === '31,45,30,51,50', out.items.map(e => e.id).join());
+  const errors = out.scope.filter(s => s.error).map(s => `${s.account}/${s.mailbox}: ${s.error}`);
+  // The account whose folders could not be listed is one entry, for all of them.
+  assert(errors.length === 2 && errors[0].startsWith('iCloud/*: ') && errors[0].includes('AppleEvent handler failed') &&
+    errors[1].startsWith('Work/Archived: Can\'t get object'), JSON.stringify(errors));
+  // Without allFolders it is still the named mailbox that was not searched.
+  const inboxes = folders();
+  inboxes.accounts[1].broken = true;
+  const named = page({ page: pageOf({ allFolders: false }) }, inboxes);
+  assert(named.ids.join() === '11,10' && named.scope[1].mailbox === 'INBOX' && named.scope[1].error, JSON.stringify(named.scope));
+  for (const a of world.accounts) a.broken = true;
+  assert(failure(() => page({ account: 'Work', page: pageOf() }, world)).includes('AppleEvent handler failed'));
+});
+check('a mailbox that changes while a page is read is read again, or fails the page', () => {
+  const run = (change) => {
+    const world = folders();
+    const list = world.accounts[0].mailboxes[0].messages;
+    const { mail } = fakeMail(world.accounts, world.own);
+    const coll = mail.accounts.byName('iCloud').mailboxes.byName('INBOX').messages;
+    const realIds = coll.id;
+    let changed = false;
+    coll.id = () => { const r = realIds(); if (!changed) { changed = true; change(list); } return r; };
+    return evaluate(lc.buildSearchScript({ account: 'iCloud', page: pageOf({ allFolders: false }) }), mail);
+  };
+  const arrival = { id: 32, subject: 'new', sender: 'n', date: new Date(hoursAgo(-1)).toISOString(), read: false };
+  // Mail arrives between two columns: their lengths differ, and the mailbox is read again.
+  // The arrival is later than the end of the window, so the page is what it was.
+  assert(run(list => list.unshift(arrival)).items.map(e => e.id).join() === '11,10');
+  // One message leaves and another arrives: same length, but row 11 now carries another date.
+  const swapped = failure(() => run(list => { list.shift(); list.push({ ...arrival, id: 29, date: new Date(hoursAgo(9)).toISOString() }); }));
+  assert(swapped === 'Mail changed while the page was read; try again', swapped);
+  // A row Mail cannot read by id (the fake does not know this arrival): the page fails with Mail's error.
+  const gone = failure(() => run(list => list.unshift({ ...arrival, date: new Date(hoursAgo(0.5)).toISOString() })));
+  assert(gone === 'Mail changed while the page was read; try again (Can\'t get object.)', gone);
+});
+
+console.log('\nwhat a page lists can be read: messages in Mail\'s own mailboxes');
+check('read-email finds one by id with no account, and never through an account', () => {
+  const { accounts, own } = folders();
+  const read = runScript(lc.buildReadScript(45), accounts, own).result;
+  assert(read.id === 45 && read.account === 'On My Mac' && read.mailbox === 'Import', JSON.stringify(read).slice(0, 160));
+  assert(failure(() => runScript(lc.buildReadScript(45, 'inbox', 'Work'), accounts, own)).includes('Email not found: 45'));
+  assert(failure(() => runScript(lc.buildMarkAsReadScript(45, false, 'inbox', 'Work'), accounts, own)).includes('Email not found: 45'));
+  assert(own[0].messages[0].read === true);
+});
+check('a Mail with no account reads and marks them', () => {
+  const { own } = folders();
+  assert(runScript(lc.buildReadScript(51), [], own).result.account === 'On My Mac');
+  runScript(lc.buildMarkAsReadScript(51, false), [], own);
+  assert(own[0].messages[1].read === false);
+});
+
+(async () => {
+  console.log('\nlist-emails and search-emails: a page through the handlers');
+  const config = require(path.join(__dirname, '..', 'config'));
+  const mode = require(path.join(__dirname, '..', 'mode'));
+  const { emailTools } = require(path.join(__dirname, '..', 'email'));
+  const { z } = require('zod');
+  const tool = (name) => emailTools.find(t => t.name === name);
+  const strict = (name, result) => z.strictObject(tool(name).outputSchema).safeParse(result.structuredContent).success;
+  async function checkAsync(name, fn) {
+    try { await fn(); console.log('  PASS  ' + name); pass++; }
+    catch (e) { console.log('  FAIL  ' + name + ' -> ' + e.message); fail++; }
+  }
+  // The handlers reach Mail only through these two: run the search in the fake, and count plain lists.
+  const real = { searchEmails: lc.searchEmails, listEmails: lc.listEmails, mac: config.IS_MACOS, mode: mode.getMode() };
+  let plainLists = 0;
+  let offline = false;
+  lc.searchEmails = async (options) => {
+    const w = folders();
+    w.accounts[1].broken = offline;
+    return runScript(lc.buildSearchScript(options), w.accounts, w.own).result;
+  };
+  lc.listEmails = async () => { plainLists++; return []; };
+  config.IS_MACOS = true;
+  mode.setMode('local');
+  try {
+    await checkAsync('list-emails { allFolders }: emails with their place, what was read, and the next page', async () => {
+      const result = await tool('list-emails').handler({ allFolders: true, count: 3 });
+      const sc = result.structuredContent;
+      assert(!result.isError && strict('list-emails', result), result.content[0].text);
+      assert(sc.total === 3 && sc.hasMore === true && sc.nextOffset === 3 && sc.scope.length === 6, JSON.stringify(sc).slice(0, 200));
+      assert(sc.items[0].ref === '11' && sc.items[0].mailbox === 'INBOX' && sc.items[0].unread === false);
+      assert(new Date(sc.end) <= new Date() && sc.end.endsWith('.000Z'), sc.end);
+      const text = result.content[0].text;
+      assert(text.startsWith('Emails (3):') && text.includes('1. Message 11') && text.includes('Account: iCloud\n   Folder: INBOX'), text);
+      assert(text.includes('Searched: iCloud/INBOX: 2 of 2 messages checked') && text.includes('On My Mac/Import: 3 of 3'), text);
+      assert(text.endsWith(`repeat the call with end "${sc.end}" and offset 3.`), text);
+
+      const input = z.object(tool('list-emails').inputSchema);
+      assert(input.safeParse({ allFolders: true, end: sc.end, offset: sc.nextOffset }).success && !input.safeParse({ start: '2026-10-26' }).success);
+      const next = await tool('list-emails').handler({ allFolders: true, count: 3, end: sc.end, offset: sc.nextOffset });
+      assert(next.structuredContent.items.map(e => e.ref).join() === '45,41,40' && next.content[0].text.includes('4. Message 45'));
+      const last = await tool('list-emails').handler({ allFolders: true, count: 3, end: sc.end, offset: 9 });
+      assert(last.structuredContent.total === 1 && last.structuredContent.hasMore === false && !('nextOffset' in last.structuredContent));
+    });
+    await checkAsync('search-emails pages the same way; an empty page keeps its fields', async () => {
+      const result = await tool('search-emails').handler({ allFolders: true, subject: 'invoice', count: 2 });
+      const sc = result.structuredContent;
+      assert(strict('search-emails', result) && sc.items.map(e => e.ref).join() === '41,30' && sc.nextOffset === 2);
+      assert(result.content[0].text.startsWith('Search results (2):'), result.content[0].text);
+      const query = await tool('search-emails').handler({ allFolders: true, query: 'invoice', count: 2 });
+      assert(query.structuredContent.items.length === 2 && /checked\.\nIn a page, query matches subjects only/.test(query.content[0].text), query.content[0].text);
+      assert(!query.content[0].text.includes('bodies read') && !result.content[0].text.includes('In a page'), result.content[0].text);
+      const none = await tool('search-emails').handler({ start: '2026-10-26T00:00:00Z', end: '2026-10-26T00:00:01Z' });
+      assert(!none.isError && strict('search-emails', none), none.content[0].text);
+      assert(none.structuredContent.total === 0 && none.structuredContent.hasMore === false && none.structuredContent.end === '2026-10-26T00:00:01.000Z');
+      assert(none.content[0].text.startsWith('No search results in this window.\n\nSearched: iCloud/INBOX'), none.content[0].text);
+    });
+    await checkAsync('a page that left a mailbox out says so, and when its offsets stop lining up', async () => {
+      offline = true;
+      try {
+        const result = await tool('list-emails').handler({ allFolders: true, count: 2 });
+        const text = result.content[0].text;
+        assert(result.structuredContent.items.map(e => e.ref).join() === '11,20' && result.structuredContent.nextOffset === 2);
+        assert(text.includes('Work/*: not searched (Mail got an error: AppleEvent handler failed.)'), text);
+        const hint = 'if the previous page did not, or the next one does not, start again at offset 0.';
+        assert(text.includes('and offset 2.') && text.endsWith(hint), text);
+        // A last page that left a mailbox out after earlier pages says so too; a first and only page does not.
+        const last = await tool('list-emails').handler({ allFolders: true, count: 50, end: result.structuredContent.end, offset: 2 });
+        assert(last.structuredContent.hasMore === false && last.content[0].text.endsWith(hint), last.content[0].text);
+        const only = await tool('list-emails').handler({ allFolders: true, count: 50 });
+        assert(only.structuredContent.hasMore === false && !only.content[0].text.includes('start again'), only.content[0].text);
+      } finally {
+        offline = false;
+      }
+    });
+    await checkAsync('a page refuses what would break it; allFolders: false asks for no page', async () => {
+      const refused = async (args) => { const r = await tool('list-emails').handler(args); return r.isError ? r.content[0].text : ''; };
+      assert(/offset needs the end/.test(await refused({ offset: 3 })));
+      assert(/offset needs the end/.test(await refused({ offset: 3, end: '2999-01-01T00:00:00Z' })), 'an end after now pins nothing');
+      assert(/folder or allFolders, not both/.test(await refused({ allFolders: true, folder: 'inbox' })));
+      assert(/end must be after start/.test(await refused({ start: '2026-10-02T00:00:00Z', end: '2026-10-01T00:00:00Z' })));
+      assert(/end must be after start/.test(await refused({ start: '2999-01-01T00:00:00Z' })), 'a window that starts after now');
+      const future = await tool('list-emails').handler({ end: '2999-01-01T00:00:00Z' });
+      assert(new Date(future.structuredContent.end) <= new Date(), 'a later end is read as now');
+      assert(plainLists === 0);
+      const plain = await tool('list-emails').handler({ allFolders: false });
+      assert(plainLists === 1 && Object.keys(plain.structuredContent).join() === 'items,total');
+    });
+  } finally {
+    lc.searchEmails = real.searchEmails;
+    lc.listEmails = real.listEmails;
+    mode.setMode(real.mode);
+    config.IS_MACOS = real.mac;
+  }
+
+  console.log('\n' + '='.repeat(56));
+  console.log(fail === 0 ? 'ALL PASS (' + pass + ')' : 'PASS ' + pass + '  FAIL ' + fail);
+  process.exit(fail === 0 ? 0 : 1);
+})();

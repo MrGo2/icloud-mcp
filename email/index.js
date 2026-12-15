@@ -37,9 +37,76 @@ function useLocalMail(account) {
 }
 
 /**
+ * One email of a list, as text.
+ */
+function emailLine(email, number, local) {
+  const unread = email.unread ? '[UNREAD] ' : '';
+  const date = formatRelative(new Date(email.date));
+  return `${number}. ${unread}${email.subject}\n   From: ${email.from}${email.account ? `\n   Account: ${email.account}` : ''}${email.mailbox ? `\n   Folder: ${email.mailbox}` : ''}\n   Date: ${date}\n   ${local ? 'ID' : 'UID'}: ${email.ref}`;
+}
+
+// 2026-01-15T00:00:00 (the server's time zone), ...Z or ...-08:00. Not a bare date.
+const pageDate = () => z.iso.datetime({ local: true, offset: true });
+const pageInput = {
+  allFolders: z.boolean().optional().describe('LOCAL only. true reads every folder instead of one: of the account passed or, with no account, of every account and the folders that belong to no account. Not with folder.'),
+  start: pageDate().optional().describe('LOCAL only. Only emails received at or after this ISO 8601 date-time: 2026-01-15T00:00:00 is read in the server\'s time zone, 2026-01-15T08:00:00Z and 2026-01-15T00:00:00-08:00 are absolute (default: no limit).'),
+  end: pageDate().optional().describe('LOCAL only. Only emails received before this date-time, in the same format (default: now; a later time is read as now). For the next page, pass the end the previous page reported.'),
+  offset: z.number().int().min(0).optional().describe('LOCAL only. Emails of the window to skip (default 0). Above 0 it needs end. An offset holds while the emails that match stay the same: start again at 0 after marking or deleting.')
+};
+
+/**
+ * The page a call asks for, or null for a call with none of the pageInput
+ * arguments (allFolders: false asks for nothing).
+ */
+function pageOf(args) {
+  if (!Object.keys(pageInput).some(name => args[name] !== undefined && args[name] !== false)) return null;
+  if (!isLocalMode()) throw new Error(`${Object.keys(pageInput).join(', ')} require LOCAL mode.`);
+  if (args.allFolders && args.folder) throw new Error('Pass folder or allFolders, not both');
+  // New mail must not shift the pages: a window never ends later than now,
+  // and a later page names the end that its first page reported.
+  const now = Math.floor(Date.now() / 1000) * 1000;
+  const end = args.end ? new Date(args.end).getTime() : now;
+  const offset = args.offset || 0;
+  if (offset > 0 && !(args.end && end <= now)) {
+    throw new Error('offset needs the end reported with the previous page, so that every page reads the same window');
+  }
+  const start = args.start ? new Date(args.start).getTime() : null;
+  if (start !== null && Math.min(end, now) <= start) throw new Error('end must be after start (and a window never ends later than now)');
+  return { allFolders: !!args.allFolders, start, end: Math.min(end, now), offset };
+}
+
+/**
+ * Handler: one page of list-emails or search-emails. Both run the local
+ * search, which lists when it has no filter.
+ */
+async function handleEmailPage(args, page, title) {
+  const { items, scope, hasMore } = await localClient.searchEmails({ ...args, page });
+  const emails = items.map(e => normalizeEmail(e, true));
+  const structured = { ...listResult(emails), scope, end: new Date(page.end).toISOString(), hasMore };
+  if (hasMore) structured.nextOffset = page.offset + emails.length;
+
+  const lines = emails.map((email, i) => emailLine(email, page.offset + i + 1, true));
+  let text = emails.length
+    ? `${title} (${emails.length}):\n\n${lines.join('\n\n')}`
+    : `No ${title.toLowerCase()} in this window${page.offset ? ` from offset ${page.offset}` : ''}.`;
+  text += `\n\n${describeScope(scope, false)}`;
+  if (args.query) text += '\nIn a page, query matches subjects only: no body was searched.';
+  if (hasMore) {
+    text += `\n\nMore emails remain in this window. For the next page, repeat the call with end "${structured.end}" and offset ${structured.nextOffset}.`;
+  }
+  if (scope.some(s => s.error) && (hasMore || page.offset)) {
+    text += '\n\nThis page left out mailboxes Mail could not read. Its offsets line up only with pages that left out the same ones: if the previous page did not, or the next one does not, start again at offset 0.';
+  }
+  return formatSuccess(text, structured);
+}
+
+/**
  * Handler: List emails
  */
 async function handleListEmails(args) {
+  const page = pageOf(args);
+  if (page) return handleEmailPage(args, page, 'Emails');
+
   const folder = args.folder || 'inbox';
   const count = Math.min(args.count || 25, config.DEFAULTS.MAX_RESULTS);
 
@@ -53,11 +120,7 @@ async function handleListEmails(args) {
     return formatSuccess(`No emails found in ${folder}.`, listResult([]));
   }
 
-  const lines = emails.map((email, i) => {
-    const unread = email.unread ? '[UNREAD] ' : '';
-    const date = formatRelative(new Date(email.date));
-    return `${i + 1}. ${unread}${email.subject}\n   From: ${email.from}${email.account ? `\n   Account: ${email.account}` : ''}\n   Date: ${date}\n   ${local ? 'ID' : 'UID'}: ${email.ref}`;
-  });
+  const lines = emails.map((email, i) => emailLine(email, i + 1, local));
 
   return formatSuccess(`Emails in ${folder} (${emails.length}):\n\n${lines.join('\n\n')}`, listResult(emails));
 }
@@ -148,6 +211,9 @@ async function handleSendEmail(args) {
  * Handler: Search emails
  */
 async function handleSearchEmails(args) {
+  const page = pageOf(args);
+  if (page) return handleEmailPage(args, page, 'Search results');
+
   const folder = args.folder || 'inbox';
   const count = Math.min(args.count || 25, config.DEFAULTS.MAX_RESULTS);
 
@@ -181,11 +247,7 @@ async function handleSearchEmails(args) {
     return formatSuccess(`No emails found matching your search criteria in ${folder}.${coverage}`, structured);
   }
 
-  const lines = emails.map((email, i) => {
-    const unread = email.unread ? '[UNREAD] ' : '';
-    const date = formatRelative(new Date(email.date));
-    return `${i + 1}. ${unread}${email.subject}\n   From: ${email.from}${email.account ? `\n   Account: ${email.account}` : ''}\n   Date: ${date}\n   ${local ? 'ID' : 'UID'}: ${email.ref}`;
-  });
+  const lines = emails.map((email, i) => emailLine(email, i + 1, local));
 
   return formatSuccess(`Search results in ${folder} (${emails.length}):\n\n${lines.join('\n\n')}${coverage}`, structured);
 }
@@ -239,17 +301,26 @@ async function handleListFolders() {
   return formatSuccess(`Email folders:\n\n${lines.join('\n')}`, listResult(folders));
 }
 
+const scopeOutput = z.array(z.looseObject({})).optional().describe('Local mode: per mailbox, how many messages were checked and how many bodies were searched, or the error that kept Mail from reading it (mailbox "*": none of that account\'s folders could be listed). A mailbox with an error is left out of the result');
+const pageOutput = {
+  end: z.string().optional().describe('For a page: the end of the window that was read (ISO 8601). Pass it back as end to read the next page'),
+  hasMore: z.boolean().optional().describe('For a page: whether emails remain in the window after it'),
+  nextOffset: z.number().int().min(1).optional().describe('The offset of the next page, present when hasMore is true. Pages line up only over the same mailboxes: if scope reports a different set of mailboxes with an error than the previous page did (none is a different set too), start again at offset 0')
+};
+const PAGE_NOTE = 'allFolders: true, start, end or offset make the result one page of a window, in local mode: emails received in [start, end), newest first, each with its account and mailbox; scope names every mailbox that was read or could not be; and the result reports end, hasMore and nextOffset. With no account, a page also covers the folders that belong to no account. Their emails carry the label "On My Mac", which is not an account value: read or mark one by its ID with no account. The next page is the same call with that end and with offset set to nextOffset. Every page reads its mailboxes in full again, whatever the offset or window, so on large mailboxes narrow it with account or folder.';
+
 // Tool definitions
 const emailTools = [
   {
     name: 'list-emails',
-    outputSchema: listOutput('Emails'),
+    outputSchema: { ...listOutput('Emails'), scope: scopeOutput, ...pageOutput },
     title: 'List Emails',
-    description: 'Lists the newest emails in a folder (default: inbox). In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account.',
+    description: `Lists the newest emails in a folder (default: inbox). In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account. To reach every email Mail holds, pass allFolders: true. ${PAGE_NOTE}`,
     inputSchema: {
       folder: z.string().optional().describe('Email folder (inbox, sent, drafts, trash, archive, junk)'),
       account: z.string().optional().describe('Mail account name (from list-folders). Omit to merge all local accounts. CLOUD rejects this filter.'),
-      count: z.number().int().min(1).max(50).optional().describe('Number of emails to retrieve (default: 25, max: 50)')
+      count: z.number().int().min(1).max(50).optional().describe('Number of emails to retrieve (default: 25, max: 50)'),
+      ...pageInput
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleListEmails, 'list-emails')
@@ -283,20 +354,18 @@ const emailTools = [
   },
   {
     name: 'search-emails',
-    outputSchema: {
-      ...listOutput('Matching emails'),
-      scope: z.array(z.looseObject({})).optional().describe('Local mode: per mailbox, how many messages were checked and how many bodies were searched')
-    },
+    outputSchema: { ...listOutput('Matching emails'), scope: scopeOutput, ...pageOutput },
     title: 'Search Emails',
-    description: `Searches one mail folder (inbox by default) by free text, sender, subject and unread state; the filters combine as AND. Results carry the same summary fields as list-emails, including the ref handle that read-email and mark-as-read take. In local mode, from, subject and unreadOnly cover the whole mailbox; query checks subjects and, within a time budget, bodies among the newest ${localClient.BODY_SCAN}. The result says what was searched. Pass account to search one Mail account.`,
+    description: `Searches one mail folder (inbox by default) by free text, sender, subject and unread state; the filters combine as AND. Results carry the same summary fields as list-emails, including the ref handle that read-email and mark-as-read take. In local mode, from, subject and unreadOnly cover the whole mailbox; query checks subjects and, within a time budget, bodies among the newest ${localClient.BODY_SCAN}. The result says what was searched. Pass account to search one Mail account. To search every email Mail holds, pass allFolders: true. ${PAGE_NOTE} In a page, query matches subjects only.`,
     inputSchema: {
-      query: z.string().optional().describe('Text to search in email content'),
+      query: z.string().optional().describe('Text to search in email content (in a page: in subjects)'),
       from: z.string().optional().describe('Filter by sender'),
       subject: z.string().optional().describe('Filter by subject'),
       folder: z.string().optional().describe('Email folder to search (default: inbox)'),
       account: z.string().optional().describe('Local Mail account name from list-folders. CLOUD rejects this filter.'),
       unreadOnly: z.boolean().optional().describe('Only show unread emails'),
-      count: z.number().int().min(1).max(50).optional().describe('Max results (default: 25, max: 50)')
+      count: z.number().int().min(1).max(50).optional().describe('Max results (default: 25, max: 50)'),
+      ...pageInput
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleSearchEmails, 'search-emails')
