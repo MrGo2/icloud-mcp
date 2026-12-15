@@ -62,9 +62,26 @@ async function getCalendars() {
   }));
 }
 
-/**
- * Parse iCalendar event to simple object
- */
+// VALUE=DATE has no instant. Use UTC fields as a stable civil-date carrier.
+function eventDate(time) {
+  return time?.isDate ? new Date(Date.UTC(time.year, time.month - 1, time.day)) : time?.toJSDate();
+}
+
+const displayClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: config.DEFAULTS.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
+
+// Compare all-day boundaries against the display zone's calendar and clock.
+function civilTime(date) {
+  const p = Object.fromEntries(displayClock.formatToParts(date).map(part => [part.type, part.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, date.getMilliseconds());
+}
+
+function eventStatus(component) {
+  return component.getFirstPropertyValue('status')?.toUpperCase();
+}
+
 function eventResult(event, url, start = event.startDate, end = event.endDate) {
   const vevent = event.component;
   return {
@@ -73,12 +90,12 @@ function eventResult(event, url, start = event.startDate, end = event.endDate) {
     summary: event.summary || '(No title)',
     description: event.description || '',
     location: event.location || '',
-    start: start?.toJSDate(),
-    end: end?.toJSDate(),
+    start: eventDate(start),
+    end: eventDate(end),
     isAllDay: start?.isDate || false,
     organizer: vevent.getFirstPropertyValue('organizer'),
     attendees: vevent.getAllProperties('attendee').map(a => a.getFirstValue()),
-    status: event.status,
+    status: eventStatus(vevent),
     created: vevent.getFirstPropertyValue('created')?.toJSDate(),
     lastModified: vevent.getFirstPropertyValue('last-modified')?.toJSDate()
   };
@@ -100,10 +117,13 @@ function parseEvent(icalData, url) {
 function eventsInWindow(data, url, from, until, limit = 50) {
   const components = new ICAL.Component(ICAL.parse(data)).getAllSubcomponents('vevent');
   const results = [];
+  let civilFrom, civilUntil;
+  const windowEnd = time => time.isDate ? (civilUntil ??= civilTime(until)) : until;
   function include(event, start, end) {
-    if (!start || event.status === 'CANCELLED') return;
-    const date = start.toJSDate();
-    if (date >= until || (date < from && (!end || end.toJSDate() <= from))) return;
+    if (!start || eventStatus(event.component) === 'CANCELLED') return;
+    const date = eventDate(start);
+    const windowStart = start.isDate ? (civilFrom ??= civilTime(from)) : from;
+    if (date >= windowEnd(start) || (date < windowStart && (!end || eventDate(end) <= windowStart))) return;
     const result = eventResult(event, url, start, end);
     if (event.isRecurring() || event.isRecurrenceException()) result.isRecurring = true;
     results.push(result);
@@ -111,7 +131,11 @@ function eventsInWindow(data, url, from, until, limit = 50) {
 
   // Detached instances may have moved into the window from outside it.
   const exceptions = components.filter(c => c.hasProperty('recurrence-id'));
+  const cancelledSeries = new Set(components
+    .filter(c => !c.hasProperty('recurrence-id') && eventStatus(c) === 'CANCELLED')
+    .map(c => c.getFirstPropertyValue('uid')));
   for (const component of exceptions) {
+    if (cancelledSeries.has(component.getFirstPropertyValue('uid'))) continue;
     const item = new ICAL.Event(component);
     if (item.startDate) include(item, item.startDate, item.endDate);
   }
@@ -120,7 +144,7 @@ function eventsInWindow(data, url, from, until, limit = 50) {
     const event = new ICAL.Event(component, {
       exceptions: exceptions.filter(c => c.getFirstPropertyValue('uid') === component.getFirstPropertyValue('uid'))
     });
-    if (!event.startDate || event.status === 'CANCELLED') continue;
+    if (!event.startDate || cancelledSeries.has(event.uid)) continue;
     if (!event.isRecurring()) {
       include(event, event.startDate, event.endDate);
       continue;
@@ -131,7 +155,7 @@ function eventsInWindow(data, url, from, until, limit = 50) {
     for (let steps = 0; remaining > 0; steps++) {
       if (steps >= 100000) throw new Error('Calendar recurrence expansion limit reached');
       const occurrence = iterator.next();
-      if (!occurrence || occurrence.toJSDate() >= until) break;
+      if (!occurrence || eventDate(occurrence) >= windowEnd(occurrence)) break;
       const { item, startDate, endDate } = event.getOccurrenceDetails(occurrence);
       if (item !== event && !item.modifiesFuture()) continue;
       if (item !== event && item.recurrenceId.compare(occurrence) === 0) continue;
@@ -182,7 +206,10 @@ async function listEvents(count = 25, daysAhead = 30) {
   }
 
   // Sort by start date
-  allEvents.sort((a, b) => (a.start || 0) - (b.start || 0));
+  allEvents.sort((a, b) => {
+    if (a.isAllDay === b.isAllDay) return a.start - b.start;
+    return a.isAllDay ? a.start - civilTime(b.start) : civilTime(a.start) - b.start;
+  });
 
   return allEvents.slice(0, count);
 }
@@ -291,6 +318,11 @@ function applyICalChanges(ical, { summary, start, end, description, location }) 
     throw new Error('Expected exactly one complete master VEVENT');
   }
   const master = masters[0];
+  // EXDATE and detached instances refer to the original recurrence slots.
+  if ((start !== undefined || end !== undefined) &&
+      (vevents.some(ev => ev.isOverride) || master.own.some(j => ['EXDATE', 'RDATE', 'EXRULE'].includes(nameOf(j))))) {
+    throw new Error('Cannot change the schedule of a series with exceptions. Use Calendar to edit it.');
+  }
 
   const removed = new Set();
   const inserts = [];

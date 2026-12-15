@@ -62,7 +62,7 @@ async function handleListEvents(args) {
 
   const lines = events.map((event, i) => {
     const dateStr = event.isAllDay
-      ? `All day: ${formatDate(event.start, { hour: undefined, minute: undefined })}`
+      ? `All day: ${formatDate(event.start, { timeZone: 'UTC', hour: undefined, minute: undefined })}`
       : `${formatDate(event.start)} - ${formatDate(event.end, { year: undefined, month: undefined, day: undefined })}`;
 
     let line = `${i + 1}. ${event.summary}\n   ${dateStr}`;

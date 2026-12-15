@@ -40,14 +40,40 @@ test('#46 move a holiday without changing its type or length', () => {
   assert.ok(out.includes('DTEND;VALUE=DATE:20270309'));
 });
 
-test('#44 list the weekly Madrid meeting across the DST boundary', () => {
+test('#46 a Madrid host shows the March 8 holiday throughout March 8 in Chicago', () => {
+  const holiday = applyICalChanges(calendar('UID:event-2', 'DTSTART;VALUE=DATE:20270301',
+    'DTEND;VALUE=DATE:20270302', 'SUMMARY:Holiday'), { start: '2027-03-08' });
+  const output = execFileSync(process.execPath, ['-e', `
+    const cloud = require('./calendar/caldav-client');
+    const { handleListEvents } = require('./calendar');
+    const holiday = JSON.parse(process.argv[1]);
+    function list(from, until) {
+      return cloud.eventsInWindow(holiday, 'holiday.ics', new Date(from), new Date(until));
+    }
+    cloud.listEvents = async () => list('2027-03-09T05:00Z', '2027-03-09T06:00Z');
+    handleListEvents({}).then(result => console.log(JSON.stringify({
+      text: result.content[0].text,
+      count: result.structuredContent.total,
+      start: result.structuredContent.items[0]?.start,
+      end: result.structuredContent.items[0]?.end,
+      before: list('2027-03-08T05:00Z', '2027-03-08T06:00Z').length
+    })));
+  `, JSON.stringify(holiday)], {
+    cwd: require('node:path').join(__dirname, '..'),
+    env: { TZ: 'Europe/Madrid', ICLOUD_TIMEZONE: 'America/Chicago', ICLOUD_LOCALE: 'en-US', USE_LOCAL_MODE: 'false' }
+  });
+  const result = JSON.parse(output);
+  assert.match(result.text, /All day: 03\/08\/2027/);
+  assert.equal(result.count, 1);
+  assert.equal(result.start, '2027-03-08T00:00:00.000Z');
+  assert.equal(result.end, '2027-03-09T00:00:00.000Z');
+  assert.equal(result.before, 0);
+});
+
+function weeklyMeeting() {
   const data = calendar('UID:weekly-1', 'DTSTAMP:20220301T000000Z',
     'DTSTART;TZID=Europe/Madrid:20220307T100000', 'DTEND;TZID=Europe/Madrid:20220307T110000',
     'RRULE:FREQ=WEEKLY', 'SUMMARY:Weekly sync');
-  const events = eventsInWindow(data, 'weekly-1.ics', new Date('2026-03-23'), new Date('2026-04-06'));
-  assert.ok(events.every(e => e.isRecurring));
-  assert.deepEqual(events.map(e => e.start.toISOString()),
-    ['2026-03-23T09:00:00.000Z', '2026-03-30T08:00:00.000Z']);
 
   // The skipped and individually rescheduled occurrences described in #44.
   const changed = data.replace('END:VEVENT', [
@@ -56,8 +82,42 @@ test('#44 list the weekly Madrid meeting across the DST boundary', () => {
     'DTSTART;TZID=Europe/Madrid:20260330T110000', 'DTEND;TZID=Europe/Madrid:20260330T120000',
     'SUMMARY:Weekly sync', 'END:VEVENT'
   ].join('\r\n'));
-  const moved = eventsInWindow(changed, 'weekly-1.ics', new Date('2026-03-23'), new Date('2026-04-06'));
+  return { data, changed };
+}
+
+function marchEvents(data) {
+  return eventsInWindow(data, 'weekly-1.ics', new Date('2026-03-23'), new Date('2026-04-06'));
+}
+
+test('#44 list the weekly Madrid meeting across the DST boundary', () => {
+  const { data, changed } = weeklyMeeting();
+  const events = marchEvents(data);
+  assert.ok(events.every(e => e.isRecurring));
+  assert.deepEqual(events.map(e => e.start.toISOString()),
+    ['2026-03-23T09:00:00.000Z', '2026-03-30T08:00:00.000Z']);
+  const moved = marchEvents(changed);
   assert.deepEqual(moved.map(e => e.start.toISOString()), ['2026-03-30T09:00:00.000Z']);
+});
+
+test('#44 hide cancelled occurrences and cancelled series including overrides', () => {
+  const { changed } = weeklyMeeting();
+  const cancelled = changed.replace('RECURRENCE-ID', 'STATUS:CANCELLED\r\nRECURRENCE-ID');
+  assert.deepEqual(marchEvents(cancelled), []);
+  const series = changed.replace('SUMMARY:', 'STATUS:CANCELLED\r\nSUMMARY:');
+  assert.equal(parseEvent(series).status, 'CANCELLED');
+  assert.deepEqual(marchEvents(series), []);
+});
+
+test('#44/#46 reject ambiguous schedule edits but allow master text changes', () => {
+  const { changed } = weeklyMeeting();
+  for (const series of [changed, changed.replace(/^EXDATE.*\r\n/m, ''),
+    changed.slice(0, changed.lastIndexOf('BEGIN:VEVENT')) + 'END:VCALENDAR']) {
+    assert.throws(() => applyICalChanges(series, { start: '2022-03-07T11:00:00+01:00' }), /exceptions/i);
+    assert.throws(() => applyICalChanges(series, { end: '2022-03-07T12:00:00+01:00' }), /exceptions/i);
+  }
+  const edited = applyICalChanges(changed, { summary: 'Review' });
+  assert.equal(parseEvent(edited).summary, 'Review');
+  assert.deepEqual(marchEvents(edited).map(e => e.summary), ['Weekly sync']);
 });
 
 test('#48 preserve split UTF-8 and 8-bit Latin-1 bodies', async () => {
