@@ -1,31 +1,69 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-  <img src="assets/banner-light.svg" alt="icloud-mcp banner: Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari for your AI assistant">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MrGo2/icloud-mcp/main/assets/banner-dark.svg">
+  <img src="https://raw.githubusercontent.com/MrGo2/icloud-mcp/main/assets/banner-light.svg" alt="icloud-mcp banner: Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari for your AI assistant">
 </picture>
 
 <div align="center">
 
 [![npm](https://img.shields.io/npm/v/mcp-icloud?style=flat-square&color=cb3837&logo=npm)](https://www.npmjs.com/package/mcp-icloud)
+[![Monthly downloads](https://img.shields.io/npm/dm/mcp-icloud?style=flat-square&color=167553)](https://www.npmjs.com/package/mcp-icloud)
 [![CI](https://github.com/MrGo2/icloud-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/MrGo2/icloud-mcp/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/MrGo2/icloud-mcp?style=flat-square&color=8250df)](https://github.com/MrGo2/icloud-mcp/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen?style=flat-square&logo=node.js&logoColor=white)](package.json)
-[![MCP](https://img.shields.io/badge/MCP-SDK%20v2-a371f7?style=flat-square)](https://modelcontextprotocol.io)
-[![icloud-mcp MCP server](https://glama.ai/mcp/servers/MrGo2/icloud-mcp/badges/score.svg)](https://glama.ai/mcp/servers/MrGo2/icloud-mcp)
-[![Listed on PlugMCP](https://plugmcp.ai/api/badge/mrgo2-icloud-mcp.svg)](https://plugmcp.ai/mcp/mrgo2-icloud-mcp)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://github.com/MrGo2/icloud-mcp/blob/main/LICENSE)
 
 </div>
 
-<img src="assets/demo.gif" alt="Claude creating a note, a reminder and a calendar event through icloud-mcp" width="100%">
+# iCloud MCP for Apple apps
 
-icloud-mcp covers seven Apple services with two interchangeable backends, and as far as we know it is the only MCP server that does. In local mode it uses native frameworks and app automation. It needs no server credentials and it reaches the services the iCloud protocols do not expose (Reminders, Notes, Messages, Safari). In cloud mode it speaks IMAP/SMTP, CalDAV and CardDAV instead, so it runs on any machine, not just a Mac. The `set-mode` tool switches between the two at runtime, without a restart.
+Ask your AI assistant to check your calendar, find an email or turn a note into reminders. Connect **seven Apple apps on a Mac** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from Windows, Linux or macOS.
+
+[Quick start](#quick-start) · [Choose a mode](#features) · [All 42 tools](#tools) · [Permissions](#permissions-and-troubleshooting) · [Changelog](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md)
+
+## Quick start
+
+On a Mac with Node.js 20 or newer, run **one** of these commands in Terminal. Both start in [read-only mode](#read-only-mode) with 25 tools.
+
+**Codex**
+
+```bash
+codex mcp add icloud --env READ_ONLY=true -- npx -y mcp-icloud
+```
+
+**Claude Code**
+
+```bash
+claude mcp add --transport stdio icloud --env READ_ONLY=true -- npx -y mcp-icloud
+```
 
 [![Install with NPX in VS Code](https://img.shields.io/badge/VS_Code-NPM-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=icloud&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mcp-icloud%22%5D%7D)
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=icloud&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1jcC1pY2xvdWQiXX0=)
 
+The VS Code and Cursor buttons use the default 42 tools, including actions that can send or delete data. For other setups, see [Claude Desktop](#claude-desktop), [cloud setup](#cloud-setup) or the [full installation guide](#installation).
+
+**Check the connection.** Open a new session and ask “Use the icloud `about` tool. Which mode is active?” On a Mac, expect LOCAL. Then try “List my meetings for tomorrow.” Approve Calendar access when macOS prompts you.
+
 ## Features
 
-By default, the server exposes 42 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output. Local mode needs no passwords at all; macOS privacy permissions take their place: Automation for the apps, plus one-time Calendars and Contacts prompts for `list-events` and the LOCAL Contacts tools, and Full Disk Access for reading messages.
+| Service | LOCAL · macOS | CLOUD · any OS |
+| --- | --- | --- |
+| Mail | Mail.app | iCloud Mail |
+| Calendar | Calendar.app | iCloud Calendar |
+| Contacts | macOS Contacts | iCloud Contacts |
+| Reminders | Yes | — |
+| Notes | Yes | — |
+| Messages | Yes, with [setup for reading](#full-disk-access-reading-messages) | — |
+| Safari | Yes | — |
+
+LOCAL uses macOS permissions. CLOUD needs an [app-specific password](#app-specific-password-cloud-mode). Once configured, `set-mode` switches between them on a Mac without restarting.
+
+### Try these prompts
+
+- **Either mode, read-only** — “Find the email with my flight details and check my calendar for conflicts.”
+- **Mac, read-only** — “Show my open Safari tabs and group them by project.”
+- **Mac, writes enabled** — “Find my packing list in Notes. Show me the unchecked items and ask before adding them to Reminders.”
+
+<img src="https://raw.githubusercontent.com/MrGo2/icloud-mcp/main/assets/demo.gif" alt="Claude creating a note, a reminder and a calendar event through icloud-mcp" width="100%">
+
+By default, the server exposes 42 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output.
 
 ## Access and security model
 
@@ -45,7 +83,184 @@ Set `READ_ONLY=true` in the server environment or its `.env` file and restart th
 
 ## Privacy Policy
 
-The server collects nothing and keeps nothing: no telemetry, no analytics, no state on disk. Your data moves only between your machine, the AI client you connect and Apple's services. The full policy, covering collection, storage, third-party sharing, retention and contact, is in [PRIVACY.md](PRIVACY.md).
+The server collects nothing and keeps nothing: no telemetry, no analytics, no state on disk. Your data moves only between your machine, the AI client you connect and Apple's services. The full policy, covering collection, storage, third-party sharing, retention and contact, is in [PRIVACY.md](https://github.com/MrGo2/icloud-mcp/blob/main/PRIVACY.md).
+
+## Installation
+
+Requires Node.js 20 or newer.
+
+### Codex
+
+For the full set of tools on macOS, use the following command on a fresh setup. If you already followed the quick start, remove `READ_ONLY` from the icloud server environment and restart the client to enable writes.
+
+```bash
+codex mcp add icloud -- npx -y mcp-icloud
+codex mcp get icloud
+```
+
+### Claude Code
+
+```bash
+claude mcp add --transport stdio icloud -- npx -y mcp-icloud
+```
+
+### Claude Desktop
+
+Add to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "icloud": {
+      "command": "npx",
+      "args": ["-y", "mcp-icloud"]
+    }
+  }
+}
+```
+
+### Cloud setup
+
+On Windows or Linux, start here. In Claude Desktop, use the configuration below. For other clients, set the same three environment variables in the server configuration. Enter your app-specific password locally and keep it out of chats and issue reports.
+
+```json
+{
+  "mcpServers": {
+    "icloud": {
+      "command": "npx",
+      "args": ["-y", "mcp-icloud"],
+      "env": {
+        "USE_LOCAL_MODE": "false",
+        "ICLOUD_EMAIL": "you@icloud.com",
+        "ICLOUD_APP_PASSWORD": "xxxx-xxxx-xxxx-xxxx"
+      }
+    }
+  }
+}
+```
+
+### VS Code and Cursor
+
+Use the badge at the top of this README, or add the same `command`/`args` pair to your MCP settings.
+
+### Desktop extension (.mcpb)
+
+Download the `.mcpb` from [Releases](https://github.com/MrGo2/icloud-mcp/releases) and open it to sideload. The bundle prompts for the mode and, for cloud mode, stores the app-specific password in the macOS Keychain rather than a file.
+
+### Let your AI install it
+
+Paste this into an assistant with local shell or configuration access:
+
+```
+Install the iCloud MCP server. It is the npm package "mcp-icloud" (Node 20+),
+stdio transport, server name "icloud", command "npx" with args ["-y", "mcp-icloud"].
+On Claude Code run: claude mcp add --transport stdio icloud -- npx -y mcp-icloud
+For other clients, add that command/args pair to the client's MCP config file.
+Local mode (default) needs macOS; cloud mode needs env vars USE_LOCAL_MODE=false,
+ICLOUD_EMAIL and ICLOUD_APP_PASSWORD (app-specific password from account.apple.com).
+Docs: https://github.com/MrGo2/icloud-mcp
+```
+
+## Permissions and troubleshooting
+
+### macOS Automation prompts (local mode)
+
+The first time a tool touches an app, macOS asks whether the calling program may control it. This happens once per app, not once per tool. Approve the prompt, or grant it later under **System Settings → Privacy & Security → Automation**.
+
+If you dismissed a prompt, calls to that app fail with an authorisation error (`osascript` error `-1743`, "not authorized to send Apple events"). macOS will not ask again on its own. Re-enable the checkbox under Automation, or reset the decisions:
+
+```bash
+tccutil reset AppleEvents
+```
+
+That clears Automation permissions for every app, so expect the prompts to return on next use.
+
+### Contacts access (local mode)
+
+The eight LOCAL Contacts tools use the macOS Contacts framework. Grant the app
+that launches the server (for example Claude Desktop or your terminal) access
+under **System Settings → Privacy & Security → Contacts**.
+
+For `create-contact`, use an `accountId` from `list-contact-accounts` to choose
+the contact account. Omit it to use the account macOS has set as the default.
+If the chosen account is unknown or unwritable, the tool returns an error.
+CLOUD uses CardDAV and ignores `accountId`.
+
+Contact notes require Apple's separate `com.apple.developer.contacts.notes`
+entitlement for the script runner. Without it, `read-contact` returns the
+other details with an empty note. Creating a contact with a nonempty note or editing notes fails
+before the contact is saved.
+
+LOCAL list, search and create return the identifier for an individual contact
+record. Pass the full ID as `contactUrl` to read, update or delete. In a disposable
+local address book on macOS 26.6.2, Contacts.app and the framework returned
+the same `UUID:ABPerson` ID for the test contact. Read, update and delete require an
+exact individual ID. If an old ID no longer resolves, retrieve the current
+ID with `search-contacts`.
+
+### Full Disk Access (reading messages)
+
+`list-chats` and `read-messages` read the Messages database through the `imsg` CLI, which is gated by Full Disk Access, not Automation. Grant it to the program that launches the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. Without it, those tools report that Full Disk Access is required.
+
+If `imsg` is installed somewhere unusual, point at it explicitly:
+
+```bash
+export ICLOUD_MCP_IMSG_PATH=/opt/homebrew/bin/imsg
+```
+
+The server otherwise looks in `ICLOUD_MCP_IMSG_PATH`, `IMSG_PATH`, both Homebrew prefixes, and finally `PATH`.
+
+### Known limitation: large mailboxes
+
+Mail.app reads message IDs and filter fields in bulk, then fetches details by ID. The 90-second limit includes time waiting for earlier Mail requests. A smaller `count` limits the results, but Mail may still need to read every ID. Narrow the request with `account` and `folder`, or use cloud mode for server-side IMAP filtering.
+
+### Calendar access (local mode)
+
+`list-events` in local mode no longer scripts Calendar.app when it can avoid it. It reads the date window straight from EventKit, the macOS calendar store, in one query that returns in about a tenth of a second even with dozens of subscribed calendars. EventKit needs its own permission, separate from Automation: the first `list-events` call asks the program that launches the server (Claude Desktop, your terminal, or your editor) for access to your calendars. Approve it once, or grant it later under **System Settings → Privacy & Security → Calendars**.
+
+If that access is denied, restricted or left unanswered, `list-events` falls back to the old Calendar.app query and logs `EventKit unavailable` on stderr. That path still filters the window inside Calendar.app with a `whose` query, but on accounts with many calendars, especially subscribed ones carrying years of events (holidays, sports fixtures, travel feeds), it can exceed any reasonable timeout. In that case grant Calendars access, or use cloud mode, where CalDAV filters server-side (see [#11](https://github.com/MrGo2/icloud-mcp/issues/11)).
+
+In cloud mode, each matching occurrence is listed with the same resource URL. Updating or deleting that URL affects the **whole series**. Use Calendar to change just one occurrence.
+
+Through EventKit, a recurring event appears once per occurrence in the window, and every occurrence carries the series id. Passing that id to `update-event` or `delete-event` in local mode changes or deletes the whole series.
+
+### App-specific password (cloud mode)
+
+Cloud mode needs an app-specific password. Your normal Apple ID password will not work, and Apple only issues app-specific passwords on accounts with two-factor authentication turned on.
+
+1. Sign in at [appleid.apple.com](https://appleid.apple.com).
+2. Go to **Sign-In and Security → App-Specific Passwords**.
+3. Generate one and name it, for example, "iCloud MCP".
+4. Put it in `ICLOUD_APP_PASSWORD`, together with `ICLOUD_EMAIL`.
+
+Revoke it from the same page if it is ever exposed.
+
+### Checking what the server thinks
+
+Call `about` for the active mode and service list, and `check-auth-status` to confirm credentials are usable in the current mode.
+
+## Requirements
+
+- Node.js 20 or newer
+- Local mode: macOS with the relevant apps installed, plus `imsg` and Full Disk Access if you want to read messages
+- Cloud mode: any OS, an iCloud account with two-factor authentication, and an app-specific password. Covers Email, Calendar and Contacts only
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ICLOUD_TIMEZONE` | System time zone | Display zone, e.g. `America/Chicago`. Invalid values fall back to the system zone. |
+| `ICLOUD_LOCALE` | System locale | Date and relative-day formatting, e.g. `en-US` or `es-ES`. |
+| `USE_LOCAL_MODE` | `true` | `false` selects cloud mode |
+| `READ_ONLY` | `false` | Set to `true` and restart to expose only read-only tools and `set-mode` |
+| `ICLOUD_FROM_ADDRESS` | Login address | Authorized sender address for cloud SMTP |
+| `ICLOUD_FROM_NAME` | (unset) | Display name for cloud SMTP |
+| `ICLOUD_SAVE_TO_SENT` | `true` | Set to `false` to skip the IMAP copy after SMTP acceptance |
+| `ICLOUD_EMAIL` | (unset) | iCloud address, cloud mode only |
+| `ICLOUD_APP_PASSWORD` | (unset) | App-specific password, cloud mode only |
+| `ICLOUD_MCP_IMSG_PATH` | (unset) | Explicit path to the `imsg` binary |
+
+Read from the environment, or from a `.env` file beside the module. See `.env.example`.
 
 ## Tools
 
@@ -163,172 +378,6 @@ Reading requires the [`imsg`](https://github.com/steipete/imsg) CLI and Full Dis
 
 Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `about` and `check-auth-status`, are marked read-only. Ten tools carry `destructiveHint`: the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the three in-place updates (`update-contact`, `update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `update-contact`, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event`, `update-contact` and `set-mode` are marked idempotent.
 
-## Installation
-
-Requires Node.js 20 or newer.
-
-### Let your AI install it
-
-Paste this into Claude, Claude Code, Cursor, ChatGPT or any agent with shell or config access:
-
-```
-Install the iCloud MCP server. It is the npm package "mcp-icloud" (Node 20+),
-stdio transport, server name "icloud", command "npx" with args ["-y", "mcp-icloud"].
-On Claude Code run: claude mcp add --transport stdio icloud -- npx -y mcp-icloud
-For other clients, add that command/args pair to the client's MCP config file.
-Local mode (default) needs macOS; cloud mode needs env vars USE_LOCAL_MODE=false,
-ICLOUD_EMAIL and ICLOUD_APP_PASSWORD (app-specific password from account.apple.com).
-Docs: https://github.com/MrGo2/icloud-mcp
-```
-
-### Claude Desktop
-
-Add to `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "icloud": {
-      "command": "npx",
-      "args": ["-y", "mcp-icloud"]
-    }
-  }
-}
-```
-
-For cloud mode, add credentials:
-
-```json
-{
-  "mcpServers": {
-    "icloud": {
-      "command": "npx",
-      "args": ["-y", "mcp-icloud"],
-      "env": {
-        "USE_LOCAL_MODE": "false",
-        "ICLOUD_EMAIL": "you@icloud.com",
-        "ICLOUD_APP_PASSWORD": "xxxx-xxxx-xxxx-xxxx"
-      }
-    }
-  }
-}
-```
-
-### Claude Code
-
-```bash
-claude mcp add --transport stdio icloud -- npx -y mcp-icloud
-```
-
-### VS Code
-
-Use the badge at the top of this README, or add the same `command`/`args` pair to your MCP settings.
-
-### Desktop extension (.mcpb)
-
-Download the `.mcpb` from [Releases](https://github.com/MrGo2/icloud-mcp/releases) and open it to sideload. The bundle prompts for the mode and, for cloud mode, stores the app-specific password in the macOS Keychain rather than a file.
-
-## Permissions and troubleshooting
-
-### macOS Automation prompts (local mode)
-
-The first time a tool touches an app, macOS asks whether the calling program may control it. This happens once per app, not once per tool. Approve the prompt, or grant it later under **System Settings → Privacy & Security → Automation**.
-
-If you dismissed a prompt, calls to that app fail with an authorisation error (`osascript` error `-1743`, "not authorized to send Apple events"). macOS will not ask again on its own. Re-enable the checkbox under Automation, or reset the decisions:
-
-```bash
-tccutil reset AppleEvents
-```
-
-That clears Automation permissions for every app, so expect the prompts to return on next use.
-
-### Contacts access (local mode)
-
-The eight LOCAL Contacts tools use the macOS Contacts framework. Grant the app
-that launches the server (for example Claude Desktop or your terminal) access
-under **System Settings → Privacy & Security → Contacts**.
-
-For `create-contact`, use an `accountId` from `list-contact-accounts` to choose
-the contact account. Omit it to use the account macOS has set as the default.
-If the chosen account is unknown or unwritable, the tool returns an error.
-CLOUD uses CardDAV and ignores `accountId`.
-
-Contact notes require Apple's separate `com.apple.developer.contacts.notes`
-entitlement for the script runner. Without it, `read-contact` returns the
-other details with an empty note. Creating a contact with a nonempty note or editing notes fails
-before the contact is saved.
-
-LOCAL list, search and create return the identifier for an individual contact
-record. Pass the full ID as `contactUrl` to read, update or delete. In a disposable
-local address book on macOS 26.6.2, Contacts.app and the framework returned
-the same `UUID:ABPerson` ID for the test contact. Read, update and delete require an
-exact individual ID. If an old ID no longer resolves, retrieve the current
-ID with `search-contacts`.
-
-### Full Disk Access (reading messages)
-
-`list-chats` and `read-messages` read the Messages database through the `imsg` CLI, which is gated by Full Disk Access, not Automation. Grant it to the program that launches the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. Without it, those tools report that Full Disk Access is required.
-
-If `imsg` is installed somewhere unusual, point at it explicitly:
-
-```bash
-export ICLOUD_MCP_IMSG_PATH=/opt/homebrew/bin/imsg
-```
-
-The server otherwise looks in `ICLOUD_MCP_IMSG_PATH`, `IMSG_PATH`, both Homebrew prefixes, and finally `PATH`.
-
-### Known limitation: large mailboxes
-
-Mail.app reads message IDs and filter fields in bulk, then fetches details by ID. The 90-second limit includes time waiting for earlier Mail requests. A smaller `count` limits the results, but Mail may still need to read every ID. Narrow the request with `account` and `folder`, or use cloud mode for server-side IMAP filtering.
-
-### Calendar access (local mode)
-
-`list-events` in local mode no longer scripts Calendar.app when it can avoid it. It reads the date window straight from EventKit, the macOS calendar store, in one query that returns in about a tenth of a second even with dozens of subscribed calendars. EventKit needs its own permission, separate from Automation: the first `list-events` call asks the program that launches the server (Claude Desktop, your terminal, or your editor) for access to your calendars. Approve it once, or grant it later under **System Settings → Privacy & Security → Calendars**.
-
-If that access is denied, restricted or left unanswered, `list-events` falls back to the old Calendar.app query and logs `EventKit unavailable` on stderr. That path still filters the window inside Calendar.app with a `whose` query, but on accounts with many calendars, especially subscribed ones carrying years of events (holidays, sports fixtures, travel feeds), it can exceed any reasonable timeout. In that case grant Calendars access, or use cloud mode, where CalDAV filters server-side (see [#11](https://github.com/MrGo2/icloud-mcp/issues/11)).
-
-In cloud mode, each matching occurrence is listed with the same resource URL. Updating or deleting that URL affects the **whole series**. Use Calendar to change just one occurrence.
-
-Through EventKit, a recurring event appears once per occurrence in the window, and every occurrence carries the series id. Passing that id to `update-event` or `delete-event` in local mode changes or deletes the whole series.
-
-### App-specific password (cloud mode)
-
-Cloud mode needs an app-specific password. Your normal Apple ID password will not work, and Apple only issues app-specific passwords on accounts with two-factor authentication turned on.
-
-1. Sign in at [appleid.apple.com](https://appleid.apple.com).
-2. Go to **Sign-In and Security → App-Specific Passwords**.
-3. Generate one and name it, for example, "iCloud MCP".
-4. Put it in `ICLOUD_APP_PASSWORD`, together with `ICLOUD_EMAIL`.
-
-Revoke it from the same page if it is ever exposed.
-
-### Checking what the server thinks
-
-Call `about` for the active mode and service list, and `check-auth-status` to confirm credentials are usable in the current mode.
-
-## Requirements
-
-- Node.js 20 or newer
-- Local mode: macOS with the relevant apps installed, plus `imsg` and Full Disk Access if you want to read messages
-- Cloud mode: any OS, an iCloud account with two-factor authentication, and an app-specific password. Covers Email, Calendar and Contacts only
-
-## Configuration
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `ICLOUD_TIMEZONE` | System time zone | Display zone, e.g. `America/Chicago`. Invalid values fall back to the system zone. |
-| `ICLOUD_LOCALE` | System locale | Date and relative-day formatting, e.g. `en-US` or `es-ES`. |
-| `USE_LOCAL_MODE` | `true` | `false` selects cloud mode |
-| `READ_ONLY` | `false` | Set to `true` and restart to expose only read-only tools and `set-mode` |
-| `ICLOUD_FROM_ADDRESS` | Login address | Authorized sender address for cloud SMTP |
-| `ICLOUD_FROM_NAME` | (unset) | Display name for cloud SMTP |
-| `ICLOUD_SAVE_TO_SENT` | `true` | Set to `false` to skip the IMAP copy after SMTP acceptance |
-| `ICLOUD_EMAIL` | (unset) | iCloud address, cloud mode only |
-| `ICLOUD_APP_PASSWORD` | (unset) | App-specific password, cloud mode only |
-| `ICLOUD_MCP_IMSG_PATH` | (unset) | Explicit path to the `imsg` binary |
-
-Read from the environment, or from a `.env` file beside the module. See `.env.example`.
-
 ## Development
 
 `pnpm` is the supported package manager; `pnpm-lock.yaml` is the committed lockfile.
@@ -341,6 +390,13 @@ pnpm run inspect   # drive the server with the MCP Inspector
 
 The test suites stub `osascript` and the `imsg` CLI, so they touch no real mail, calendar or message data. They need macOS, because local mode refuses to start elsewhere; CI runs them on a macOS runner.
 
+## Community
+
+See [recent changes](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md) and [contributors](https://github.com/MrGo2/icloud-mcp/graphs/contributors). To help improve the project, [report a bug or suggest a feature](https://github.com/MrGo2/icloud-mcp/issues/new/choose) or read the [contribution guide](https://github.com/MrGo2/icloud-mcp/blob/main/CONTRIBUTING.md). Please [report security concerns privately](https://github.com/MrGo2/icloud-mcp/security/advisories/new).
+
+[![icloud-mcp MCP server](https://glama.ai/mcp/servers/MrGo2/icloud-mcp/badges/score.svg)](https://glama.ai/mcp/servers/MrGo2/icloud-mcp)
+[![Listed on PlugMCP](https://plugmcp.ai/api/badge/mrgo2-icloud-mcp.svg)](https://plugmcp.ai/mcp/mrgo2-icloud-mcp)
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/MrGo2/icloud-mcp/blob/main/LICENSE).
