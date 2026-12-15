@@ -24,6 +24,7 @@ module.exports = {
   // Mode flags
   USE_TEST_MODE: process.env.USE_TEST_MODE === 'true',
   USE_LOCAL_MODE: process.env.USE_LOCAL_MODE !== 'false', // Default to true (local mode)
+  READ_ONLY: process.env.READ_ONLY === 'true', // Register only the tools that change nothing
 
   // Check if running on macOS (required for local mode)
   IS_MACOS: process.platform === 'darwin',
