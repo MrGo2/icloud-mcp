@@ -165,6 +165,32 @@ test('#49 Chicago local defaults and explicit Madrid overrides', () => {
   assert.equal(madrid.DATE_FORMAT, 'es-ES');
 });
 
+test('#54 offsetless event times are read in ICLOUD_TIMEZONE', () => {
+  const result = JSON.parse(execFileSync(process.execPath, ['-e', `
+    const { parseEventDate } = require('./calendar/recurrence');
+    const { applyICalChanges } = require('./calendar/caldav-client');
+    const { formatDate } = require('./utils/date-utils');
+    const winter = parseEventDate('2026-12-20T10:00:00');
+    const summer = parseEventDate('2026-07-20T10:00:00');
+    const explicit = parseEventDate('2026-12-20T10:00:00Z');
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:tz-1',
+      'DTSTAMP:20261201T000000Z', 'DTSTART:20261220T100000Z', 'DTEND:20261220T110000Z',
+      'SUMMARY:Test', 'END:VEVENT', 'END:VCALENDAR'].join('\\r\\n');
+    const updated = applyICalChanges(ics, { start: '2026-12-20T10:00:00' });
+    console.log(JSON.stringify({
+      winter: winter.toISOString(), summer: summer.toISOString(),
+      explicit: explicit.toISOString(), shown: formatDate(winter),
+      startLine: updated.split('\\r\\n').find(line => line.startsWith('DTSTART:'))
+    }));
+  `], { cwd: require('node:path').join(__dirname, '..'),
+    env: { ...process.env, TZ: 'UTC', ICLOUD_TIMEZONE: 'America/Chicago', ICLOUD_LOCALE: 'en-US', USE_LOCAL_MODE: 'false' } }));
+  assert.equal(result.winter, '2026-12-20T16:00:00.000Z');
+  assert.equal(result.summer, '2026-07-20T15:00:00.000Z');
+  assert.equal(result.explicit, '2026-12-20T10:00:00.000Z');
+  assert.match(result.shown, /12\/20\/2026, 10:00\sAM/);
+  assert.equal(result.startLine, 'DTSTART:20261220T160000Z');
+});
+
 // Opt in only on a Mac with a populated Reminders database and Automation access.
 test('#28 read real pending reminders in due-date order', {
   skip: process.env.ICLOUD_TEST_REMINDERS !== 'true',

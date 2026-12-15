@@ -76,8 +76,8 @@ async function handleListEvents(args) {
   let page;
   if (WINDOW_ARGS.some(name => args[name] !== undefined)) {
     page = {
-      start: args.start ? new Date(args.start) : new Date(),
-      end: args.end ? new Date(args.end) : undefined,
+      start: args.start ? parseEventDate(args.start) : new Date(),
+      end: args.end ? parseEventDate(args.end) : undefined,
       offset: args.offset || 0,
       calendarNames: args.calendarNames
     };
@@ -213,8 +213,12 @@ async function handleUpdateEvent(args) {
   if (changes.recurrence !== undefined) changes.recurrence = normalizeRecurrence(changes.recurrence);
 
   for (const field of ['start', 'end']) {
-    if (changes[field] !== undefined && Number.isNaN(new Date(changes[field]).getTime())) {
-      return formatError(new Error(`Invalid ${field} date. Use ISO 8601, e.g. 2026-01-15T10:00:00`));
+    if (changes[field] !== undefined) {
+      try {
+        parseEventDate(changes[field]);
+      } catch {
+        return formatError(new Error(`Invalid ${field} date. Use ISO 8601, e.g. 2026-01-15T10:00:00`));
+      }
     }
   }
 

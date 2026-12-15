@@ -8,6 +8,8 @@
  * defence in depth, as everywhere else in this server.
  */
 
+const config = require('../config');
+
 const FREQS = ['SECONDLY', 'MINUTELY', 'HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
@@ -121,6 +123,57 @@ function checkUntilType(rule, allDay) {
   if (required && required.allDay !== allDay) throw new Error(required.message);
 }
 
+const zoneFormatters = new Map();
+
+function zonedParts(date, timeZone) {
+  let formatter = zoneFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone, calendar: 'gregory', numberingSystem: 'latn',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    });
+    zoneFormatters.set(timeZone, formatter);
+  }
+  const parts = {};
+  for (const part of formatter.formatToParts(date)) {
+    if (part.type !== 'literal') parts[part.type] = Number(part.value);
+  }
+  return parts;
+}
+
+function utcMillis(year, month, day, hour = 0, minute = 0, second = 0, ms = 0) {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, ms);
+  return date.getTime();
+}
+
+function zoneOffset(date, timeZone) {
+  const parts = zonedParts(date, timeZone);
+  return utcMillis(parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second,
+    date.getUTCMilliseconds()) - date.getTime();
+}
+
+function parseZonedDateTime({ year, month, day, hour, minute, second, ms }, timeZone) {
+  const wallUtc = utcMillis(year, month, day, hour, minute, second, ms);
+  // Probe a day on either side so the offsets on both sides of a DST change
+  // are available, including for ambiguous and nonexistent wall times.
+  const offsets = [-86400000, 86400000].map(delta =>
+    zoneOffset(new Date(wallUtc + delta), timeZone));
+  const candidates = offsets.map(offset => new Date(wallUtc - offset));
+  const matches = date => {
+    const p = zonedParts(date, timeZone);
+    return p.year === year && p.month === month && p.day === day &&
+      p.hour === hour && p.minute === minute && p.second === second &&
+      date.getUTCMilliseconds() === ms;
+  };
+  const valid = candidates.filter(matches).sort((a, b) => a - b);
+  // Ambiguous times pick the earlier instant; a nonexistent wall time shifts
+  // forward using the offset before the gap.
+  return valid[0] || candidates[0];
+}
+
 /**
  * Parse an event date. A bare date (YYYY-MM-DD) means local midnight, not
  * UTC midnight as `new Date()` would read it, which lands on the previous day
@@ -132,7 +185,24 @@ function parseEventDate(value) {
   if (/^\d{4}-\d{2}-\d{2}(?![T ]|$)/.test(text)) throw new Error(`Invalid date: ${value}`);
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (m && !isRealDate(Number(m[1]), Number(m[2]), Number(m[3]))) throw new Error(`Invalid date: ${value}`);
-  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(text);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (Number.isNaN(d.getTime())) throw new Error(`Invalid date: ${value}`);
+    return d;
+  }
+  // An offsetless date-time is a wall time in the configured display zone,
+  // not in the host process's zone. Explicit offsets and Z keep their meaning.
+  const wall = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/.exec(text);
+  if (wall) {
+    const [year, month, day, hour, minute] = wall.slice(1, 6).map(Number);
+    const second = wall[6] === undefined ? 0 : Number(wall[6]);
+    const ms = wall[7] === undefined ? 0 : Number((wall[7] + '000').slice(0, 3));
+    if (!isRealDate(year, month, day) || hour > 23 || minute > 59 || second > 59) {
+      throw new Error(`Invalid date: ${value}`);
+    }
+    return parseZonedDateTime({ year, month, day, hour, minute, second, ms }, config.DEFAULTS.TIMEZONE);
+  }
+  const d = new Date(text);
   if (Number.isNaN(d.getTime())) throw new Error(`Invalid date: ${value}`);
   return d;
 }
