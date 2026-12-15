@@ -108,10 +108,10 @@ async function handleListEvents(args) {
     result.start = page.start.toISOString();
     result.source = page.source;
     result.hasMore = raw.length > count;
-    if (result.hasMore && offset + count > MAX_OFFSET) {
-      return formatError(new Error('Too many events to continue paging. Read a shorter date window.'));
+    if (result.hasMore) {
+      if (offset + count <= MAX_OFFSET) result.nextOffset = offset + count;
+      else result.truncated = true;
     }
-    if (result.hasMore) result.nextOffset = offset + count;
   }
 
   if (events.length === 0) {
@@ -138,7 +138,9 @@ async function handleListEvents(args) {
   });
 
   let text = `${page ? `Events from ${page.source}` : 'Upcoming events'} (${events.length}):\n\n${lines.join('\n\n')}`;
-  if (result.hasMore) {
+  if (result.truncated) {
+    text += '\n\nMore events remain, but the offset limit has been reached. Read a shorter date window.';
+  } else if (result.hasMore) {
     text += `\n\nMore events remain in this window. For the next page, repeat the call with start "${result.start}" and offset ${result.nextOffset}.`;
   }
 
@@ -279,11 +281,12 @@ const calendarTools = [
       ...listOutput('Calendar events'),
       start: z.string().optional().describe('Start of the window that was read (ISO 8601), when start, end, offset or calendarNames was passed. Pass it back as start to read the next page'),
       hasMore: z.boolean().optional().describe('Whether events remain in the window after this page, when start, end, offset or calendarNames was passed'),
-      nextOffset: z.number().int().min(1).max(MAX_OFFSET).optional().describe('The offset of the next page, present when hasMore is true'),
+      truncated: z.boolean().optional().describe('More events remain beyond the paging limit. Read a shorter date window.'),
+      nextOffset: z.number().int().min(1).max(MAX_OFFSET).optional().describe('The offset of the next page, present when hasMore is true and the page is not truncated'),
       source: z.string().optional().describe('The backend that listed the window: EventKit, Calendar.app or CalDAV. They list recurring events differently, so if it differs between two pages of one window, start again at offset 0')
     },
     title: 'List Events',
-    description: 'Lists calendar events, soonest first. With only count and daysAhead it returns the first upcoming events of a look-ahead window (30 days by default, up to 365) and does not say whether more remain. Passing start, end, offset or calendarNames reads a window of your choice instead, past dates included, one page of count events at a time: the result then reports start, hasMore, nextOffset and source, and the next page is the same call with that start and with offset set to nextOffset. Each event carries its title, start and end times, all-day status, recurrence rule when available, and the ref handle that update-event and delete-event take as their eventUrl argument.',
+    description: 'Lists calendar events, soonest first. With only count and daysAhead it returns the first upcoming events of a look-ahead window (30 days by default, up to 365) and does not say whether more remain. Passing start, end, offset or calendarNames reads a window of your choice instead, past dates included, one page of count events at a time: repeat the call with the returned start and nextOffset as offset when available. If truncated, read shorter windows. Each event carries its title, start and end times, all-day status, recurrence rule when available, and the ref handle that update-event and delete-event take as their eventUrl argument.',
     inputSchema: listInput.shape,
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleListEvents, 'list-events')

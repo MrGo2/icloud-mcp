@@ -149,19 +149,36 @@ function recurrenceIterator(event, from) {
 
 // CalDAV selects resources, not individual occurrences. Expand before the
 // global sort and count, using the same half-open window as the server.
-function eventsInWindow(data, url, from, until, limit = 50) {
+function visitWindow(data, url, from, until, limit, visit) {
   const components = new ICAL.Component(ICAL.parse(data)).getAllSubcomponents('vevent');
-  const results = [];
+  const templates = new WeakMap();
   let civilFrom, civilUntil;
   const windowEnd = time => time.isDate ? (civilUntil ??= civilTime(until)) : until;
-  function include(event, start, end) {
+  function include(event, start, end, original) {
     if (!start || eventStatus(event.component) === 'CANCELLED') return;
     const date = eventDate(start);
     const windowStart = start.isDate ? (civilFrom ??= civilTime(from)) : from;
     if (date >= windowEnd(start) || (date < windowStart && (!end || eventDate(end) <= windowStart))) return;
-    const result = eventResult(event, url, start, end);
-    if (event.isRecurring() || event.isRecurrenceException()) result.isRecurring = true;
-    results.push(result);
+    // Share VEVENT metadata across slots. Only the returned page needs
+    // full result objects. A reschedule changes DTSTART, not the slot ID.
+    let template = templates.get(event);
+    if (!template) {
+      template = eventResult(event, url, start, end);
+      if (original) {
+        template.isRecurring = true;
+        const zone = original.zone;
+        if (!original.isDate && zone && zone !== ICAL.Timezone.localTimezone) {
+          template.recurrenceTimeZone = zone.tzid;
+        }
+      }
+      templates.set(event, template);
+    }
+    // Pack the original civil fields as a sortable number. Converting to an
+    // instant would collapse distinct wall-clock slots at a DST transition.
+    const slotId = original && Date.UTC(original.year, original.month - 1, original.day,
+      original.hour, original.minute, original.second);
+    visit({ template, start: +date, end: end ? +eventDate(end) : null, slotId });
+    return true;
   }
 
   // Detached instances may have moved into the window from outside it.
@@ -172,7 +189,7 @@ function eventsInWindow(data, url, from, until, limit = 50) {
   for (const component of exceptions) {
     if (cancelledSeries.has(component.getFirstPropertyValue('uid'))) continue;
     const item = new ICAL.Event(component);
-    if (item.startDate) include(item, item.startDate, item.endDate);
+    if (item.startDate) include(item, item.startDate, item.endDate, item.recurrenceId);
   }
   for (const component of components) {
     if (component.hasProperty('recurrence-id')) continue;
@@ -198,15 +215,42 @@ function eventsInWindow(data, url, from, until, limit = 50) {
       if (item !== event && !item.modifiesFuture()) continue;
       if (item !== event && item.recurrenceId.compare(occurrence) === 0) continue;
       if (startDate && eventDate(startDate) >= windowEnd(startDate)) break;
-      const before = results.length;
-      include(item, startDate, endDate);
-      if (results.length > before) {
+      if (include(item, startDate, endDate, occurrence)) {
         remaining--;
         rejected--;
       }
     }
   }
+}
+
+function materialize(slot) {
+  const result = { ...slot.template, start: new Date(slot.start), end: slot.end === null ? null : new Date(slot.end) };
+  if (slot.slotId !== undefined) {
+    const civil = new Date(slot.slotId).toISOString();
+    result.recurrenceId = result.isAllDay ? civil.slice(0, 10) : civil.slice(0, 19);
+    if (result.recurrenceTimeZone === 'UTC') result.recurrenceId += 'Z';
+  }
+  return result;
+}
+
+function eventsInWindow(data, url, from, until, limit = 50) {
+  const results = [];
+  visitWindow(data, url, from, until, limit, slot => results.push(materialize(slot)));
   return results;
+}
+
+function compareSlots(a, b, paged) {
+  const left = a.template;
+  const right = b.template;
+  const diff = left.isAllDay === right.isAllDay ? a.start - b.start
+    : left.isAllDay ? a.start - civilTime(new Date(b.start)) : civilTime(new Date(a.start)) - b.start;
+  if (diff || !paged) return diff;
+  for (const key of ['url', 'uid', 'calendarName']) {
+    const x = left[key] ?? '';
+    const y = right[key] ?? '';
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return (a.slotId ?? -Infinity) - (b.slotId ?? -Infinity) || 0;
 }
 
 /**
@@ -237,7 +281,17 @@ async function listEvents(count = 25, daysAhead = 30, page) {
 
   // A series may fill every page up to this one, including the lookahead.
   const offset = page?.offset ?? 0;
-  const allEvents = [];
+  // Keep only the earliest global prefix plus a bounded sorting buffer.
+  // Stable sorts preserve server order for non-paged ties. Once discarded,
+  // a slot cannot re-enter the prefix as more resources are added.
+  const limit = offset + count;
+  const buffer = Math.min(8192, Math.max(256, Math.ceil(limit / 4)));
+  const slots = [];
+  const compare = (a, b) => compareSlots(a, b, page);
+  function trim() {
+    slots.sort(compare);
+    if (slots.length > limit) slots.length = limit;
+  }
 
   for (const calendar of calendars) {
     try {
@@ -251,10 +305,12 @@ async function listEvents(count = 25, daysAhead = 30, page) {
 
       for (const obj of calendarObjects) {
         try {
-          for (const event of eventsInWindow(obj.data, obj.url, now, endDate, offset + count)) {
-            event.calendarName = calendarLabel(calendar);
-            allEvents.push(event);
-          }
+          const name = calendarLabel(calendar);
+          visitWindow(obj.data, obj.url, now, endDate, limit, slot => {
+            slot.template.calendarName = name;
+            slots.push(slot);
+            if (slots.length >= limit + buffer) trim();
+          });
         } catch (error) {
           if (error instanceof RecurrenceLimitError) throw error;
           console.error('Error expanding calendar object:', error.message);
@@ -267,22 +323,9 @@ async function listEvents(count = 25, daysAhead = 30, page) {
     }
   }
 
-  // Compare all-day entries by civil date and break page ties by resource URL.
-  allEvents.sort((a, b) => {
-    const diff = a.isAllDay === b.isAllDay ? a.start - b.start
-      : a.isAllDay ? a.start - civilTime(b.start) : civilTime(a.start) - b.start;
-    if (diff || !page) return diff;
-    // A moved instance may share the same URL and start as another slot.
-    for (const key of ['url', 'uid', 'calendarName', 'summary', 'location', 'description', 'recurrence']) {
-      const left = a[key] ?? '';
-      const right = b[key] ?? '';
-      if (left !== right) return left < right ? -1 : 1;
-    }
-    return Number(a.isAllDay) - Number(b.isAllDay) || a.end - b.end;
-  });
-
+  trim();
   if (page) page.source = 'CalDAV';
-  return allEvents.slice(offset, offset + count);
+  return slots.slice(offset).map(materialize);
 }
 
 /**

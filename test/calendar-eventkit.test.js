@@ -703,6 +703,26 @@ const KEYS = 'allDay,calendar,endDate,id,location,recurrence,startDate,summary';
     assert(first[0].summary === 'Moved sync' && next[0].summary === 'Weekly sync');
   });
 
+  await check('same title and start: page by original RECURRENCE-ID, not attendee or VEVENT order', async () => {
+    setDav();
+    const { changed } = weeklyMeeting();
+    const moved = changed.match(/BEGIN:VEVENT[^]*?END:VEVENT/g)[1];
+    const other = moved.replace('20260330T100000', '20260323T100000');
+    const withGuest = moved.replace('END:VEVENT', 'ATTENDEE:mailto:user@example.com\r\nEND:VEVENT');
+    const obj = { url: 'weekly-1.ics', data: changed.replace(moved, other + '\r\n' + withGuest) };
+    dav.calendars[0].objects = [obj];
+    const args = { start: new Date('2026-03-30T09:00Z'), end: new Date('2026-03-30T10:00Z'), calendarNames: ['Work'] };
+    const read = (offset, count) => quiet(() => cloud.listEvents(count, 30, { ...args, offset }));
+    const all = await read(0, 2);
+    const first = await read(0, 1);
+    obj.data = changed.replace(moved, withGuest + '\r\n' + other);
+    const rows = first.concat(await read(1, 1));
+    const guests = events => events.map(e => e.attendees.length).join();
+    assert(guests(rows) === guests(all), guests(rows) + ' vs ' + guests(all));
+    assert(guests(rows) === '0,1' && rows.every(e => e.recurrenceTimeZone === 'Europe/Madrid'));
+    assert(rows.map(e => e.recurrenceId).join() === '2026-03-23T10:00:00,2026-03-30T10:00:00');
+  });
+
   await check('an unknown calendar is an error', async () => {
     setDav();
     await rejects(() => cloud.listEvents(25, 30, page(0, 4, { calendarNames: ['Work', 'Wrok'] })),
@@ -847,6 +867,40 @@ const KEYS = 'allDay,calendar,endDate,id,location,recurrence,startDate,summary';
     } finally { await quiet(async () => mode.setMode('local')); }
   });
 
+  await check('#50 dense 1460-day window keeps its last permitted page', async () => {
+    setDav();
+    const data = weeklyMeeting().data.replace('FREQ=WEEKLY', 'FREQ=MINUTELY;INTERVAL=10');
+    dav.calendars[0].objects = [{ url: 'weekly-1.ics', data }];
+    const start = '2026-03-23T00:00:00Z';
+    const args = { start, end: iso(Date.parse(start) + 1460 * DAY), count: 50, calendarNames: ['Work'] };
+    await quiet(async () => mode.setMode('cloud'));
+    try {
+      const first = await call({ ...args, offset: 199950 });
+      assert(conforms(first) && first.structuredContent.nextOffset === 200000);
+      const last = await call({ ...args, offset: first.structuredContent.nextOffset });
+      assert(!last.isError && conforms(last), last.content[0].text.slice(0, 100));
+      const page = last.structuredContent;
+      assert(page.items.length === 50 && page.hasMore && page.truncated && page.nextOffset === undefined);
+      assert(/shorter date window/.test(last.content[0].text) && !last.content[0].text.includes('offset undefined'));
+      assert(new Date(page.items[0].start) - new Date(first.structuredContent.items.at(-1).start) === 600000);
+    } finally { await quiet(async () => mode.setMode('local')); }
+  });
+
+  await check('two dense resources share the global page, including ties across pages', async () => {
+    setDav();
+    const data = weeklyMeeting().data.replace('FREQ=WEEKLY', 'FREQ=MINUTELY;INTERVAL=10');
+    const objects = ['work/z.ics', 'home/a.ics'].map(url => ({ url, data }));
+    dav.calendars[0].objects = objects;
+    const start = new Date('2026-03-23T00:00:00Z');
+    const args = { start, end: new Date(+start + 1460 * DAY), calendarNames: ['Work'] };
+    const read = offset => quiet(() => cloud.listEvents(3, 30, { ...args, offset }));
+    const first = await read(999);
+    objects.reverse();
+    const rows = first.concat(await read(1002));
+    assert(rows.map(e => e.url).join() === 'work/z.ics,home/a.ics,work/z.ics,home/a.ics,work/z.ics,home/a.ics');
+    assert(rows[1].start - rows[0].start === 600000 && rows[1].start - rows[2].start === 0);
+  });
+
   await check('schema and handler reject invalid paging before reading calendars', async () => {
     const schema = z.object(tool.inputSchema);
     assert(schema.safeParse({ start: iso(at(0)), offset: 200000 }).success);
@@ -870,7 +924,7 @@ const KEYS = 'allDay,calendar,endDate,id,location,recurrence,startDate,summary';
       const last = await call({ ...args, count: 2 });
       assert(conforms(last) && !last.structuredContent.hasMore);
       const overflow = await call({ ...args, count: 1 });
-      assert(overflow.isError && /shorter date window/.test(overflow.content[0].text));
+      assert(conforms(overflow) && overflow.structuredContent.items.length === 1 && overflow.structuredContent.truncated && /shorter date window/.test(overflow.content[0].text));
     } finally {
       cloud.listEvents = original;
       await quiet(async () => mode.setMode('local'));
