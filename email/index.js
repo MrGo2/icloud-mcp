@@ -248,7 +248,7 @@ const emailTools = [
     description: 'Lists the newest emails in a folder (default: inbox). In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account.',
     inputSchema: {
       folder: z.string().optional().describe('Email folder (inbox, sent, drafts, trash, archive, junk)'),
-      account: z.string().optional().describe('Mail account name (from list-folders). Local mode only; omit to merge all accounts.'),
+      account: z.string().optional().describe('Mail account name (from list-folders). Omit to merge all local accounts. CLOUD rejects this filter.'),
       count: z.number().int().min(1).max(50).optional().describe('Number of emails to retrieve (default: 25, max: 50)')
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
@@ -261,7 +261,7 @@ const emailTools = [
     inputSchema: {
       uid: z.string().describe('Email handle: the UID from list-emails in cloud mode, or the message ID in local mode'),
       folder: z.string().optional().describe('Email folder (default: inbox)'),
-      account: z.string().optional().describe('Mail account name. Local mode only. Restricts lookup to this account.')
+      account: z.string().optional().describe('Mail account name. Restricts local lookup to this account. CLOUD rejects this filter.')
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleReadEmail, 'read-email')
@@ -269,7 +269,7 @@ const emailTools = [
   {
     name: 'send-email',
     title: 'Send Email',
-    description: 'Sends an email immediately from the user\'s account to one or more comma-separated recipients, with optional CC, BCC and HTML body. Cloud mode delivers over SMTP and returns the new message ID; local mode sends through Mail.app, which only sends plain text and returns no ID. There is no draft step, so the message goes out as soon as the tool runs.',
+    description: 'Sends an email immediately from the user\'s account to one or more comma-separated recipients, with optional CC, BCC and HTML body. Cloud mode returns a Message-ID only when SMTP accepts all recipients. Partial delivery reports only recipient counts and any Sent copy warning. Do not resend after partial acceptance. Local mode sends plain text through Mail.app and returns no ID. There is no draft step, so the message goes out as soon as the tool runs.',
     inputSchema: {
       to: z.string().describe('Recipient email address(es), comma-separated'),
       cc: z.string().optional().describe('CC recipient(s), comma-separated'),
@@ -294,7 +294,7 @@ const emailTools = [
       from: z.string().optional().describe('Filter by sender'),
       subject: z.string().optional().describe('Filter by subject'),
       folder: z.string().optional().describe('Email folder to search (default: inbox)'),
-      account: z.string().optional().describe('Mail account name (from list-folders). Local mode only.'),
+      account: z.string().optional().describe('Local Mail account name from list-folders. CLOUD rejects this filter.'),
       unreadOnly: z.boolean().optional().describe('Only show unread emails'),
       count: z.number().int().min(1).max(50).optional().describe('Max results (default: 25, max: 50)')
     },
@@ -308,7 +308,7 @@ const emailTools = [
     inputSchema: {
       uid: z.string().describe('Email handle: the UID from list-emails in cloud mode, or the message ID in local mode'),
       folder: z.string().optional().describe('Email folder (default: inbox)'),
-      account: z.string().optional().describe('Mail account name. Local mode only.'),
+      account: z.string().optional().describe('Local Mail account name. CLOUD rejects this filter.'),
       isRead: z.boolean().optional().describe('Mark as read (true) or unread (false). Default: true')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true},

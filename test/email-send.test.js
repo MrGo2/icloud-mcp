@@ -9,6 +9,9 @@
 
 const path = require('path');
 const Module = require('module');
+const { Console } = require('node:console');
+const { Writable } = require('node:stream');
+const { inspect } = require('node:util');
 
 let pass = 0, fail = 0;
 async function check(name, fn) {
@@ -28,8 +31,8 @@ const SMTP_CLIENT = path.join(__dirname, '..', 'email', 'smtp-client.js');
  * IMAP append that either succeeds or throws. Returns the module plus what the
  * stubs recorded.
  */
-function load({ from = {}, saveToSent = true, appendError = null, rejectBcc = false } = {}) {
-  const rec = { sends: 0, sent: null, appended: null };
+function load({ from = {}, saveToSent = true, appendError = null, rejectBcc = false, transportError = false } = {}) {
+  const rec = { sends: 0, appends: 0, sent: null, appended: null };
   const config = require('../config');
   const env = {
     ICLOUD_FROM_ADDRESS: from.address,
@@ -47,6 +50,7 @@ function load({ from = {}, saveToSent = true, appendError = null, rejectBcc = fa
     '../auth': { getCredentials: () => ({ email: 'apple-id@icloud.com', password: 'pw' }) },
     './imap-client': {
       appendToFolder: async (message, folder) => {
+        rec.appends++;
         if (appendError) throw new Error(appendError);
         rec.appended = { message, folder };
         return true;
@@ -57,6 +61,7 @@ function load({ from = {}, saveToSent = true, appendError = null, rejectBcc = fa
         sendMail: async (msg) => {
           rec.sends++;
           rec.sent = msg;
+          if (transportError) throw new Error('Rejected hidden@x.com');
           if (rejectBcc) {
             return { accepted: ['a@x.com'], rejected: ['hidden@x.com'],
               response: 'Rejected hidden@x.com', rejectedErrors: [new Error('Rejected hidden@x.com')] };
@@ -188,36 +193,59 @@ const header = (raw, name) => {
     } finally { restore(); }
   });
 
-  async function checkPartialDelivery(appendError) {
+  async function checkDelivery({ appendError, saveToSent = true, transportError = false } = {}) {
     const mode = require('../mode');
     const previous = mode.getMode();
-    const { mod, rec, restore } = load({ rejectBcc: true, appendError });
+    const { mod, rec, restore } = load({ rejectBcc: true, appendError, saveToSent, transportError });
     const send = mod.sendEmail;
-    let delivery;
-    mod.sendEmail = async args => (delivery = await send(args));
+    let delivery, smtpError;
+    mod.sendEmail = async args => {
+      try { return (delivery = await send(args)); }
+      catch (error) { smtpError = error; throw error; }
+    };
+    const originalConsole = global.console;
+    let logs = '';
+    global.console = new Console(new Writable({
+      write(chunk, encoding, done) { logs += chunk; done(); }
+    }));
     try {
       mode.setMode('cloud');
       const tool = require('../email').emailTools.find(t => t.name === 'send-email');
       const result = await tool.handler({ to: 'a@x.com', bcc: 'hidden@x.com', subject: 's', body: 'b' });
       eq(rec.sends, 1);
-      assert(!result.isError);
+      eq(rec.appends, saveToSent && !transportError ? 1 : 0);
+      assert(rec.sent.envelope.to.includes('hidden@x.com'), 'missing blind recipient in test envelope');
       assert(!JSON.stringify(result).includes('hidden@x.com'), 'handler exposed Bcc');
-      assert(!JSON.stringify(delivery).includes('hidden@x.com'), 'SMTP result exposed Bcc');
-      eq(delivery, { success: true, acceptedCount: 1, rejectedCount: 1, savedToSent: !appendError });
+      assert(!inspect({ delivery, smtpError }, { depth: null }).includes('hidden@x.com'), 'SMTP exposed Bcc');
+      assert(!logs.includes('hidden@x.com'), 'logs exposed Bcc');
       const text = result.content[0].text;
+      assert(!/message[- ]id/i.test(text), 'unexpected Message-ID');
+      if (transportError) {
+        assert(result.isError && smtpError && !delivery);
+        assert(/delivery unconfirmed.*before retrying/i.test(text));
+        assert(/delivery unconfirmed/i.test(logs), 'expected sanitized handler log');
+        return;
+      }
+      assert(!result.isError);
+      eq(delivery, { success: true, acceptedCount: 1, rejectedCount: 1, savedToSent: saveToSent ? !appendError : null });
       assert(!text.includes('@') && /1 accepted.*1 rejected/i.test(text), text);
       assert(/do not resend/i.test(text), text);
       eq(/sent copy unconfirmed/i.test(text), !!appendError);
     } finally {
+      global.console = originalConsole;
       delete require.cache[require.resolve('../email')];
       mode.setMode(previous);
       restore();
     }
   }
   await check('partial SMTP delivery exposes only counts and warns against resending',
-    () => checkPartialDelivery(null));
+    () => checkDelivery());
   await check('partial delivery with failed APPEND keeps both warnings private',
-    () => checkPartialDelivery('Rejected hidden@x.com'));
+    () => checkDelivery({ appendError: 'Rejected hidden@x.com' }));
+  await check('partial delivery with Sent disabled submits once and skips APPEND',
+    () => checkDelivery({ saveToSent: false }));
+  await check('transport failure submits once and redacts Bcc from errors, responses and logs',
+    () => checkDelivery({ transportError: true }));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

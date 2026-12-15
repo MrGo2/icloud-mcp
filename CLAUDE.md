@@ -44,7 +44,7 @@ All seven services now honour the mode. Email and Calendar route through
 | Event/calendar handle | Calendar.app UID / calendar name | CalDAV URL |
 | Email unread flag | `read` boolean | `\Seen` in `flags` |
 | Event end time | available | available |
-| `send-email` message ID | not returned by Mail.app | returned by SMTP |
+| `send-email` message ID | not returned by Mail.app | only on full SMTP acceptance |
 | `create-event` target | `calendarName` | `calendarUrl` |
 
 Handlers normalize these to a common shape (`ref`, `unread`, `start`/`end`),
@@ -150,9 +150,9 @@ icloud-mcp/
 - `mark-as-read` - Mark read/unread
 - `list-folders` - List mail folders
 
-LOCAL list, search, read and mark accept `account` from `list-folders`. List and search merge accounts by default. Search combines filters with AND. Sender, subject and unread checks span the mailbox, but `query` checks bodies only among the newest 20 messages per mailbox with a shared 10-second budget for starting reads. Inspect coverage for skipped accounts. Queued Mail operations have 90 seconds including queue time. CLOUD uses IMAP TEXT for free text.
+LOCAL list, search, read and mark accept `account` from `list-folders`. LOCAL list and search merge accounts by default. CLOUD rejects `account` (even an empty string) before IMAP access. Omit it and use the current IMAP folder’s UID for read and mark. Search combines filters with AND. Sender, subject and unread checks span the mailbox, but `query` checks bodies only among the newest 20 messages per mailbox with a shared 10-second budget for starting reads. Inspect coverage for skipped accounts. Queued Mail operations have 90 seconds including queue time. CLOUD uses IMAP TEXT for free text.
 
-LOCAL sends plain text via Mail.app. CLOUD submits once using the login address or an authorized `ICLOUD_FROM_ADDRESS` and optional `ICLOUD_FROM_NAME`. Check rejected recipients. Unless `ICLOUD_SAVE_TO_SENT=false`, IMAP APPEND saves a copy retaining Bcc. A filing warning after SMTP acceptance must never trigger resubmission.
+LOCAL sends plain text via Mail.app. CLOUD submits once using the login address or an authorized `ICLOUD_FROM_ADDRESS` and optional `ICLOUD_FROM_NAME`. Only full SMTP acceptance returns a Message-ID. Partial acceptance reports counts without recipient addresses. Never resend after partial acceptance. Check delivery before retrying an unconfirmed submission. Unless `ICLOUD_SAVE_TO_SENT=false`, IMAP APPEND saves a copy retaining Bcc. A filing warning after SMTP acceptance must never trigger resubmission.
 
 ### Calendar (5)
 - `list-events` - List upcoming events. LOCAL reads EventKit when the host has
