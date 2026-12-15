@@ -592,7 +592,7 @@ test('experimental CLOUD update preserves the entire #45 card except requested e
   const { updateCard } = require('../contacts/update-card');
   const { createHash } = require('node:crypto');
   const contactUrl = cloud.parseVCard(card).urls[0].value;
-  const client = new DAVClient({ serverUrl: contactUrl, defaultAccountType: 'carddav', fetch: (...args) => globalThis.fetch(...args) });
+  const client = new DAVClient({ serverUrl: contactUrl, credentials: {}, defaultAccountType: 'carddav', fetch: (...args) => globalThis.fetch(...args) });
   t.mock.method(client, 'fetchAddressBooks', async () => [{ url: new URL('.', contactUrl).href }]);
   t.mock.method(cloud, 'updateContact', (url, edits) => updateCard(client, url, edits));
   let current = card;
