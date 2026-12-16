@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [2.3.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.3.1)
 
 - CLOUD Contacts now checks that a contact belongs to an address book for the current account before reading, updating or deleting it. If an old URL stops working, run `search-contacts` again.
 - The quick start includes read-only setup for Codex and Claude Code. The npm package includes the security policy.
