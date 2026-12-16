@@ -4,6 +4,7 @@
  */
 
 const { z } = require('zod');
+const { cloudFields, cloudOptions } = require('./details');
 const cloudClient = require('./caldav-client');
 const localClient = require('./local-client');
 const { isLocalMode } = require('../mode');
@@ -46,7 +47,7 @@ function normalizeCalendar(calendar, local) {
 }
 
 // Passing any of these reads a window the caller chose, page by page.
-const WINDOW_ARGS = ['start', 'end', 'offset', 'calendarNames'];
+const WINDOW_ARGS = ['start', 'end', 'offset', 'calendarNames', 'query'];
 // EventKit shortens a longer window to its first four years.
 const MAX_WINDOW_DAYS = 1460;
 // Offset pagination expands each series from the window start. Bound that
@@ -54,6 +55,7 @@ const MAX_WINDOW_DAYS = 1460;
 const MAX_OFFSET = 200000;
 const windowDate = () => z.iso.datetime({ local: true, offset: true });
 const listInput = z.object({
+  query: z.string().trim().min(1).max(512).optional().describe('CLOUD only. Case-insensitive text in title, location or notes, before paging.'),
   count: z.number().int().min(1).max(50).optional().describe('Number of events to retrieve (default: 25, max: 50)'),
   daysAhead: z.number().int().min(1).max(365).optional().describe('Number of days to look ahead (default: 30). Ignored when end is given'),
   start: windowDate().optional().describe('Start of the window, inclusive, as an ISO 8601 date-time: 2026-01-15T00:00:00 is read in the server\'s time zone, 2026-01-15T08:00:00Z and 2026-01-15T00:00:00-08:00 are absolute. May be in the past (default: now)'),
@@ -69,6 +71,7 @@ async function handleListEvents(args) {
   const parsed = listInput.safeParse(args);
   if (!parsed.success) return formatError(parsed.error);
   args = parsed.data;
+  if (args.query && isLocalMode()) throw new Error('query requires CLOUD mode');
   const count = Math.min(args.count || 25, config.DEFAULTS.MAX_RESULTS);
   const daysAhead = args.daysAhead || 30;
 
@@ -79,7 +82,8 @@ async function handleListEvents(args) {
       start: args.start ? new Date(args.start) : new Date(),
       end: args.end ? new Date(args.end) : undefined,
       offset: args.offset || 0,
-      calendarNames: args.calendarNames
+      calendarNames: args.calendarNames,
+      query: args.query
     };
     if (page.offset > 0 && !args.start) {
       // "Now" moves between two calls, and the pages would no longer line up.
@@ -168,6 +172,7 @@ async function handleCreateEvent(args) {
   const client = local ? localClient : cloudClient;
 
   const result = await client.createEvent({
+    ...cloudOptions(args, local),
     summary: args.summary,
     start: args.start,
     end: args.end,
@@ -202,13 +207,13 @@ async function handleUpdateEvent(args) {
     return formatError(new Error('Event URL is required (from list-events output)'));
   }
 
-  const changes = {};
+  const changes = cloudOptions(args, isLocalMode());
   for (const field of ['summary', 'start', 'end', 'description', 'location', 'allDay', 'recurrence']) {
     if (args[field] !== undefined) changes[field] = args[field];
   }
 
-  if (Object.keys(changes).length === 0) {
-    return formatError(new Error('Nothing to update. Provide at least one of: summary, start, end, description, location, allDay, recurrence.'));
+  if (Object.values(changes).every(value => value === undefined)) {
+    return formatError(new Error('Nothing to update. Provide at least one of: summary, start, end, description, location, allDay, recurrence, alertMinutes, showAs, status.'));
   }
 
   if (args.occurrence !== undefined) {
@@ -285,19 +290,35 @@ const RRULE_EXAMPLES = 'e.g. FREQ=YEARLY, FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;C
 const occurrenceInput = z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z?)?$/).optional()
   .describe('CLOUD only. Copy the original recurrenceId from list-events exactly to target one occurrence, even if it moved.');
 
+async function handleReadEvent({ eventUrl }) {
+  if (isLocalMode()) throw new Error('read-event requires CLOUD mode');
+  if (!eventUrl) throw new Error('Event URL is required');
+  const event = await cloudClient.readEvent(eventUrl);
+  return formatSuccess(JSON.stringify(event, null, 2), { event });
+}
+
 const calendarTools = [
+  {
+    name: 'read-event',
+    title: 'Read Event',
+    description: 'CLOUD only. Read one event with organizer, attendee responses, alarms, URL, recurrence, exclusions and changed occurrences.',
+    inputSchema: { eventUrl: z.string().min(1).describe('The event ref from list-events') },
+    outputSchema: { event: z.looseObject({}).describe('Event and changed occurrences') },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    handler: withErrorHandler(handleReadEvent, 'read-event')
+  },
   {
     name: 'list-events',
     outputSchema: {
       ...listOutput('Calendar events'),
-      start: z.string().optional().describe('Start of the window that was read (ISO 8601), when start, end, offset or calendarNames was passed. Pass it back as start to read the next page'),
-      hasMore: z.boolean().optional().describe('Whether events remain in the window after this page, when start, end, offset or calendarNames was passed'),
+      start: z.string().optional().describe('Start of the window that was read (ISO 8601), when start, end, offset, calendarNames or query was passed. Pass it back as start to read the next page'),
+      hasMore: z.boolean().optional().describe('Whether events remain in the window after this page, when start, end, offset, calendarNames or query was passed'),
       truncated: z.boolean().optional().describe('More events remain beyond the paging limit. Read a shorter date window.'),
       nextOffset: z.number().int().min(1).max(MAX_OFFSET).optional().describe('The offset of the next page, present when hasMore is true and the page is not truncated'),
       source: z.string().optional().describe('The backend that listed the window: EventKit, Calendar.app or CalDAV. They list recurring events differently, so if it differs between two pages of one window, start again at offset 0')
     },
     title: 'List Events',
-    description: 'Lists calendar events, soonest first. With only count and daysAhead it returns the first upcoming events of a look-ahead window (30 days by default, up to 365) and does not say whether more remain. Passing start, end, offset or calendarNames reads a window of your choice instead, past dates included, one page of count events at a time: repeat the call with the returned start and nextOffset as offset when available. If truncated, read shorter windows. Each event carries its title, start and end times, all-day status, recurrence rule when available, and the ref handle that update-event and delete-event take as their eventUrl argument.',
+    description: 'Lists calendar events, soonest first. With only count and daysAhead it returns the first upcoming events of a look-ahead window (30 days by default, up to 365) and does not say whether more remain. Passing start, end, offset, calendarNames or query reads a window of your choice instead, past dates included, one page of count events at a time: repeat the call with the returned start and nextOffset as offset when available. If truncated, read shorter windows. Each event carries its title, start and end times, all-day status, recurrence rule when available, and the ref handle that update-event and delete-event take as their eventUrl argument.',
     inputSchema: listInput.shape,
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleListEvents, 'list-events')
@@ -307,6 +328,7 @@ const calendarTools = [
     title: 'Create Event',
     description: 'Creates a new calendar event. Optionally all-day and/or recurring (RRULE).',
     inputSchema: {
+      ...cloudFields,
       summary: z.string().describe('Event title/summary'),
       start: z.string().describe('Start date/time in ISO 8601 format (e.g., 2026-01-15T10:00:00)'),
       end: z.string().describe('End date/time in ISO 8601 format'),
@@ -327,6 +349,7 @@ const calendarTools = [
     inputSchema: {
       occurrence: occurrenceInput,
       eventUrl: z.string().describe('Event handle from list-events: the URL in cloud mode, the UID in local mode'),
+      ...cloudFields,
       summary: z.string().optional().describe('New event title (optional)'),
       start: z.string().optional().describe('New start date/time in ISO 8601 format (optional)'),
       end: z.string().optional().describe('New end date/time in ISO 8601 format (optional)'),
@@ -364,6 +387,7 @@ const calendarTools = [
 module.exports = {
   calendarTools,
   handleListEvents,
+  handleReadEvent,
   handleCreateEvent,
   handleUpdateEvent,
   handleDeleteEvent,

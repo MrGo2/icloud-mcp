@@ -708,7 +708,66 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     assert(icsSent.length === before);
   });
 
+  await check('#62 CLOUD reads attendees, responses, organizer, links, alarms and exceptions', async () => {
+    const data = SERIES.replace('SUMMARY:Weekly sync', [
+      'SUMMARY:Weekly sync', 'ORGANIZER;CN=Organizer:mailto:owner@example.com',
+      'ATTENDEE;PARTSTAT=ACCEPTED;CN=Attendee:mailto:guest@example.com', 'URL:https://caldav.example/cal/'
+    ].join('\r\n'));
+    icsSent.push(data);
+    try {
+      const result = await tool('read-event').handler({ eventUrl });
+      const { event } = z.object(tool('read-event').outputSchema).parse(result.structuredContent);
+      assert(event.organizer.name === 'Organizer' && event.attendees[0].response === 'ACCEPTED');
+      assert(event.url === 'https://caldav.example/cal/' && event.ref === eventUrl);
+      assert(event.alarms[0].trigger === '-PT10M');
+      assert(event.skippedDates[0] === '2026-01-12T10:00:00');
+      assert(event.changedOccurrences[0].recurrenceId === '2026-01-19T10:00:00');
+    } finally { icsSent.pop(); }
+  });
+
+  await check('#62 CLOUD query filters by title, location or notes before pagination', async () => {
+    const args = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z', count: 1 };
+    const series = SIMPLE.replace(/RRULE:FREQ=WEEKLY[\s\S]*?BEGIN:VALARM/, 'RRULE:FREQ=WEEKLY;COUNT=4\r\nLOCATION:Office\r\nDESCRIPTION:Dentist\r\nBEGIN:VALARM');
+    icsSent.push(series);
+    try {
+      for (const query of ['WEEKLY', 'office', 'dentist']) {
+        const page = await tool('list-events').handler({ ...args, query });
+        assert(page.structuredContent.hasMore && page.structuredContent.total === 1);
+      }
+      const none = await tool('list-events').handler({ ...args, query: 'Holiday' });
+      assert(none.structuredContent.total === 0);
+    } finally { icsSent.pop(); }
+  });
+
+  await check('#62 CLOUD alert, busy/free and status round-trip, omission and clearing', async () => {
+    const options = { ...monthly, alertMinutes: [0, 15], showAs: 'free', status: 'tentative' };
+    const created = await tool('create-event').handler(options);
+    assert(!created.isError);
+    const original = lastIcs();
+    assert(original.includes('TRANSP:TRANSPARENT') && original.includes('STATUS:TENTATIVE'));
+    assert(veventOf(original).getAllSubcomponents('valarm').length === 2);
+    assert(applyICalChanges(original, { location: 'Office' }).includes('TRIGGER:-PT15M'));
+    const updated = await tool('update-event').handler({ eventUrl, alertMinutes: 10, showAs: 'busy', status: 'confirmed' });
+    assert(!updated.isError);
+    const next = writes.at(-1).data;
+    assert(next.includes('TRANSP:OPAQUE') && next.includes('STATUS:CONFIRMED'));
+    assert(veventOf(next).getAllSubcomponents('valarm').length === 1 && next.includes('TRIGGER:-PT10M'));
+    const cleared = applyICalChanges(next, { alertMinutes: [], status: 'cancelled' });
+    assert(!cleared.includes('VALARM') && cleared.includes('STATUS:CANCELLED'));
+    assert(!schemaFor('create-event').safeParse({ ...options, alertMinutes: -1 }).success);
+    assert(!schemaFor('update-event').safeParse({ eventUrl, status: 'unknown' }).success);
+  });
+
   mode.setMode('local');
+
+  await check('#62 reject CLOUD-only options before LOCAL reads and writes', async () => {
+    const before = scripts.length;
+    assert((await tool('read-event').handler({ eventUrl })).isError);
+    assert((await tool('list-events').handler({ query: 'dentist' })).isError);
+    assert((await tool('create-event').handler({ ...monthly, alertMinutes: 0 })).isError);
+    assert((await tool('update-event').handler({ eventUrl, summary: 'Weekly', showAs: 'free' })).isError);
+    assert(scripts.length === before);
+  });
 
   await check('#61 LOCAL cannot silently apply a single-occurrence request to a series', async () => {
     const before = scripts.length;

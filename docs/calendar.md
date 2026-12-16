@@ -18,3 +18,24 @@ with exceptions and single edits to range exceptions are refused. If the
 server reports a conflict, read the event again before retrying.
 
 In LOCAL mode these two options are rejected. The UID targets the whole series.
+
+## Find a meeting and read its details
+
+Pass `query` to `list-events` to search titles, locations and notes without
+regard to case. Filtering happens before pagination. Keep the query and window
+unchanged when requesting the next page. The CalDAV client reads the date
+window and filters it locally.
+
+Pass the listed `ref` as `eventUrl` to `read-event`. Its `event` includes the
+organizer, attendees and responses, alarms, meeting URL, recurrence rule,
+excluded and added dates, and changed occurrences. The meeting URL is
+distinct from the CalDAV `ref`. Reading works in read-only mode.
+
+## Set availability, status and alerts
+
+On CLOUD create or update use `showAs` (`busy` or `free`) and `status`
+(`confirmed`, `tentative` or `cancelled`). Cancelled events disappear from
+listings. Set `alertMinutes` to minutes before the event, or a list of up
+to 20 values between zero and 525600. Zero means the start of the meeting.
+A supplied list replaces display alerts, an empty list clears them, and
+omitting the option preserves current alerts. Other alarm types remain.
