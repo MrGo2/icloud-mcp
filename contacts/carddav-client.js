@@ -7,7 +7,7 @@ const { parseVCard, encodeVCardValue } = require('./vcard');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 
-const { updateCard } = require('./update-card');
+const { readCardForWrite, updateCard } = require('./update-card');
 const { resolveContactUrl } = require('./contact-url');
 
 let cachedClient = null;
@@ -203,11 +203,13 @@ N:${encodeVCardValue(lastName || '')};${encodeVCardValue(firstName || '')};;;`;
 async function deleteContact(contactUrl) {
   const client = await getClient();
 
-  const { href } = await resolveContactUrl(client, contactUrl);
+  const { href, etag, response } = await readCardForWrite(client, contactUrl);
+  await response.body?.cancel();
   const result = await client.deleteVCard({
-    vCard: { url: href, etag: '' },
+    vCard: { url: href, etag },
     fetchOptions: { redirect: 'error' }
   });
+  if (result.status === 412) throw new Error('Contact changed on the server. Read it again before deleting.');
   if (!result.ok) throw new Error('CardDAV DELETE failed: ' + result.status);
 
   return { success: true };
