@@ -609,6 +609,19 @@ check('repeating the window excludes later arrivals and still returns the next p
   const next = page({ count: 3, page: pageOf({ end: Date.parse(first.end), offset: 3 }) }, data);
   assert(next.ids.join() === '45,41,40' && next.total === first.total);
 });
+check('Mail -1728 on an empty folder is distinguished from inaccessible messages', () => {
+  const { mail } = fakeMail(folders().accounts);
+  const box = mail.accounts.byName('Work').mailboxes()[0];
+  const scan = () => JSON.parse(vm.runInNewContext(lc.buildSearchScript(pageOf()), { Application: () => mail }));
+  box.messages.id = () => { throw Object.assign(new Error("Can't get object."), { errorNumber: -1728 }); };
+  assert(scan().scope.some(s => s.error));
+  box.messages = { id: box.messages.id, length: 0, 0: { exists: () => false } };
+  box.unreadCount = () => 0;
+  const empty = scan().scope.find(s => s.mailbox === box.name() && s.account === 'Work');
+  assert(!empty.error && empty.messages === 0 && empty.scanned === 0);
+  box.unreadCount = () => 1;
+  assert(scan().scope.some(s => s.error));
+});
 check('unreadable mailbox names do not hide other folders of the same account', () => {
   const { mail } = fakeMail(folders().accounts);
   mail.accounts.byName('Work').mailboxes()[0].name = () => { throw notFound(); };

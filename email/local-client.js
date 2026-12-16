@@ -282,7 +282,18 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       s.bodiesRead = 0;
       // Mail can spend minutes evaluating a readStatus predicate. Read the
       // parallel columns once instead, and reject incomplete snapshots.
-      const ids = msgs.id();
+      let ids;
+      try {
+        ids = msgs.id();
+      } catch (error) {
+        // Mail can reject a bulk ID read on an existing, empty mailbox.
+        // Keep reporting partial coverage unless all independent checks agree.
+        if (error.errorNumber !== -1728 || !mb.exists() || msgs.length !== 0 ||
+            msgs[0].exists() || mb.unreadCount() !== 0) throw error;
+        s.messages = 0;
+        s.bodyWindow = 0;
+        return [];
+      }
       const flags = ARGS.unreadOnly ? msgs.readStatus() : null;
       const subjects = (ARGS.query || ARGS.subject) ? msgs.subject() : null;
       const senders = ARGS.from ? msgs.sender() : null;
