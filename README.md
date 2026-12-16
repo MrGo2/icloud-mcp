@@ -22,7 +22,7 @@ Connect your AI assistant to **seven Apple apps on macOS** without an Apple pass
 
 ## Quick start
 
-On a Mac with Node.js 20 or newer, run **one** command below. Both start in [read-only mode](#read-only-mode). On Windows or Linux, start with [CLOUD setup](#cloud-setup).
+On a Mac with Node.js 24 or newer, run **one** command below. Both start in [read-only mode](#read-only-mode). On Windows or Linux, start with [CLOUD setup](#cloud-setup).
 
 **Codex**
 
@@ -111,7 +111,7 @@ For the desktop extension, download the `.mcpb` file from [Releases](https://git
 
 ### CLOUD setup
 
-Use Node.js 20 or newer and an iCloud account with two-factor authentication. Generate an [app-specific password](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#app-specific-password-cloud-mode) and enter it only in your local configuration.
+Use Node.js 24 or newer and an iCloud account with two-factor authentication. Generate an [app-specific password](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#app-specific-password-cloud-mode) and enter it only in your local configuration.
 
 <details>
 <summary>Show read-only CLOUD configuration for Claude Desktop</summary>

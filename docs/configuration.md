@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 24 or newer
 - Local mode: macOS with the relevant apps installed, plus `imsg` and Full Disk Access if you want to read messages
 - Cloud mode: any OS, an iCloud account with two-factor authentication, and an app-specific password. Covers Email, Calendar and Contacts only
 
@@ -75,7 +75,7 @@ Download the `.mcpb` from [Releases](https://github.com/MrGo2/icloud-mcp/release
 Give the following instructions to an assistant with local shell or configuration access.
 
 ```
-Install the iCloud MCP server. It is the npm package "mcp-icloud" (Node 20+),
+Install the iCloud MCP server. It is the npm package "mcp-icloud" (Node 24+),
 stdio transport, server name "icloud", command "npx" with args ["-y", "mcp-icloud"].
 On Claude Code run: claude mcp add --transport stdio icloud -- npx -y mcp-icloud
 For other clients, add that command/args pair to the client's MCP config file.

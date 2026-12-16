@@ -11,23 +11,17 @@ jobs:
     # macOS runner: mode.js hard-blocks LOCAL mode on other platforms, and the
     # suites exercise mode switching. Free for public repos.
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [20, 22]
 
     steps:
       - uses: actions/checkout@v4
 
-      # Pinned to pnpm 10: pnpm 11 requires Node >= 22.13, which would break
-      # the Node 20 leg of the matrix. Lockfile v9.0 is shared by both majors.
       - uses: pnpm/action-setup@v4
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: pnpm
 
       - name: Install
@@ -38,8 +32,8 @@ jobs:
 
   inspector:
     # Independent check that the server speaks MCP: the official inspector
-    # drives a real stdio session and lists the tools.
-    runs-on: macos-latest
+    # lists tools over stdio in CLOUD mode without Apple credentials.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -47,9 +41,9 @@ jobs:
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install
