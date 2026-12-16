@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 (unreleased)
+## [3.0.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.0.0) — Node.js 24 required
 
 - **Breaking change** — The npm package and desktop extension require Node.js 24 or newer. Upgrade Node.js before updating from the 2.x series.
 - CI runs the full suite on macOS and MCP Inspector on Linux, both on Node.js 24.

@@ -42,15 +42,15 @@ Ask this in a new session.
 
 On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Calendar access when macOS prompts you.
 
-## What's new in 2.4
+## Upgrading to 3.0
 
-Mail now supports **attachments, threaded replies and drafts**. You can also move messages, send them to Trash, set flags and create folders.
+**Version 3.0 requires Node.js 24 or newer** for both the npm package and the desktop extension. Check the runtime your MCP client uses with `node --version`. The 51 tools and their arguments are unchanged from 2.5.0.
 
-- Page beyond 50 results in Mail and Contacts.
-- Resume long messages and mark up to 100 messages read or unread at once.
-- In CLOUD, search across folders by date, recipient, flag or attachment.
+If you still use Node.js 20 or 22, pin the npm package to `mcp-icloud@2.5.0` in your client configuration or use the [2.5.0 desktop extension](https://github.com/MrGo2/icloud-mcp/releases/download/v2.5.0/icloud-mcp.mcpb) until you upgrade. After switching to Node.js 24 or newer, remove the pin and restart your client.
 
-Thanks to [@dlaporte](https://github.com/dlaporte) for reporting these workflows. [See the changelog](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md)
+Coming from 2.4 or earlier? Version 2.5 added LOCAL Mail searches across folders, single-occurrence edits in CLOUD Calendar, and birthday filters and contact photos in both modes.
+
+Thanks to [@dlaporte](https://github.com/dlaporte) for reporting these workflows and [@sirfergy](https://github.com/sirfergy) for contributing the Mail changes. [See the changelog](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md)
 
 ## Features
 
