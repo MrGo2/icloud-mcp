@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [2.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.4.0) — Mail attachments, replies and pagination
 
 Thanks to @dlaporte for reporting these workflows.
 
