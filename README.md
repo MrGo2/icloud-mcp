@@ -9,6 +9,7 @@
 [![Monthly downloads](https://img.shields.io/npm/dm/mcp-icloud?style=flat-square&color=167553)](https://www.npmjs.com/package/mcp-icloud)
 [![CI](https://github.com/MrGo2/icloud-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/MrGo2/icloud-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](https://github.com/MrGo2/icloud-mcp/blob/main/LICENSE)
+[![Listed on PlugMCP](https://plugmcp.ai/api/badge/mrgo2-icloud-mcp.svg)](https://plugmcp.ai/mcp/mrgo2-icloud-mcp)
 
 </div>
 
