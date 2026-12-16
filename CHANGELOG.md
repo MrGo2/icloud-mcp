@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [2.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.5.0) — Mail windows, recurring events and contact details
 
 - Mail in LOCAL mode resolves inbox, sent and trash per account and can search across folders within a receipt window. Adapted from @sirfergy’s #69 and #68.
 - CLOUD Calendar supports single-occurrence edits and cancellations. Deleting a series now requires explicit confirmation (#61).
