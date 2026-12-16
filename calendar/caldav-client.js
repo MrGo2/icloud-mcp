@@ -7,7 +7,7 @@ const ICAL = require('ical.js');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 
-const { normalizeRecurrence, checkUntilType, parseEventDate, allDayRange } = require('./recurrence');
+const { normalizeRecurrence, checkUntilType, parseEventDate, civilTime, allDayRange } = require('./recurrence');
 
 let cachedClient = null;
 
@@ -68,17 +68,6 @@ async function getCalendars() {
 // VALUE=DATE has no instant. Use UTC fields as a stable civil-date carrier.
 function eventDate(time) {
   return time?.isDate ? new Date(Date.UTC(time.year, time.month - 1, time.day)) : time?.toJSDate();
-}
-
-const displayClock = new Intl.DateTimeFormat('en-GB', {
-  timeZone: config.DEFAULTS.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
-  hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit'
-});
-
-// Compare all-day boundaries against the display zone's calendar and clock.
-function civilTime(date) {
-  const p = Object.fromEntries(displayClock.formatToParts(date).map(part => [part.type, part.value]));
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, date.getMilliseconds());
 }
 
 function eventStatus(component) {
