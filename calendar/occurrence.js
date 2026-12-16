@@ -75,9 +75,23 @@ function changeOccurrence(parts, occurrence, changes, iteratorFor, merge) {
   if (!existing) {
     copy.getFirstProperty('dtstart').setValue(slot);
     if (copy.hasProperty('dtend')) {
-      const end = slot.clone();
+      // DTEND implies an exact elapsed duration. Adding it to local fields
+      // loses an hour across DST and mislabels ends in a different zone.
+      const endZone = event.endDate.zone;
+      const floating = ICAL.Timezone.localTimezone;
+      const endProperty = copy.getFirstProperty('dtend');
+      if ((slot.zone === floating) !== (endZone === floating) ||
+          (slot.zone === floating && (start.getParameter('tzid') || endProperty.getParameter('tzid')))) {
+        throw new Error('Cannot resolve occurrence time zones. Use Calendar to edit this event.');
+      }
+      const civil = slot.isDate || slot.zone === floating;
+      const end = civil ? slot.clone() : slot.convertToZone(ICAL.Timezone.utcTimezone);
       end.addDuration(event.duration);
-      copy.getFirstProperty('dtend').setValue(end);
+      const localEnd = civil ? end : end.convertToZone(endZone);
+      if (!civil && localEnd.toUnixTime() !== end.toUnixTime()) {
+        throw new Error('Ambiguous occurrence end time. Use Calendar to edit this event.');
+      }
+      endProperty.setValue(localEnd);
     }
   }
   const edited = new ICAL.Component(ICAL.parse(merge(isolated.toString(), changes))).getFirstSubcomponent('vevent');

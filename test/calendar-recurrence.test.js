@@ -562,6 +562,28 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     } finally { icsSent.pop(); }
   });
 
+  await check('#61 a detached meeting preserves elapsed duration and the original end zone across DST', async () => {
+    const weekly = SIMPLE.replace(/RRULE:FREQ=WEEKLY[\s\S]*?BEGIN:VALARM/, 'RRULE:FREQ=WEEKLY;COUNT=4\r\nBEGIN:VALARM')
+      .replace('END:VTIMEZONE', 'BEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nDTSTART:19961027T030000\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE')
+      .replace('20260105T100000', '20260322T013000');
+    for (const [original, expected, utcStart] of [
+      ['DTEND;TZID=Europe/Madrid:20260322T033000', 'DTEND;TZID=Europe/Madrid:20260329T043000'],
+      ['DTEND:20260322T023000Z', 'DTEND:20260329T023000Z'],
+      ['DTEND;TZID=Europe/Madrid:20260322T033000', 'DTEND;TZID=Europe/Madrid:20260329T043000', true]
+    ]) {
+      const series = weekly.replace('DTEND;TZID=Europe/Madrid:20260105T110000', original);
+      icsSent.push(utcStart ? series.replace('DTSTART;TZID=Europe/Madrid:20260322T013000', 'DTSTART:20260322T003000Z') : series);
+      try {
+        const occurrence = utcStart ? '2026-03-29T00:30:00Z' : '2026-03-29T01:30:00';
+        await cloud.updateEvent(eventUrl, { occurrence, summary: 'Weekly sync' });
+        const edited = writes.at(-1).data;
+        assert(edited.includes(expected), 'expected ' + expected);
+        const copy = new ICAL.Component(ICAL.parse(edited)).getAllSubcomponents('vevent')[1];
+        assert(new ICAL.Event(copy).duration.toSeconds() === 7200);
+      } finally { icsSent.pop(); }
+    }
+  });
+
   await check('#61 all-day occurrences use DATE and cannot change the recurrence rule', async () => {
     icsSent.push(ALL_DAY.replace('END:VEVENT', 'RRULE:FREQ=YEARLY;COUNT=3\r\nEND:VEVENT'));
     const occurrence = '2027-12-25';
