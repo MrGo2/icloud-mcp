@@ -39,6 +39,36 @@ function useLocalMail(account) {
   return local;
 }
 
+const windowInput = {
+  allFolders: z.boolean().optional().describe('Read all folders. Omit folder and keep each result’s folder with its ref.'),
+  since: z.iso.date().optional().describe('Inclusive date (YYYY-MM-DD), midnight on the Mac in LOCAL mode.'),
+  before: z.iso.date().optional().describe('Exclusive date (YYYY-MM-DD), midnight on the Mac in LOCAL mode.'),
+  start: z.iso.datetime({ local: true, offset: true }).optional().describe('LOCAL inclusive receipt time, ISO 8601. Omit since. A time without an offset uses the Mac’s time zone.'),
+  end: z.iso.datetime({ local: true, offset: true }).optional().describe('LOCAL exclusive receipt time, ISO 8601. Repeat the returned end to exclude later arrivals.')
+};
+
+function mailWindow(args, local, list) {
+  if (args.allFolders && args.folder !== undefined) throw new Error('Choose either folder or allFolders.');
+  if (args.since && args.before && args.since >= args.before) throw new Error('since must be earlier than before.');
+  const active = args.allFolders || args.since || args.before || args.start || args.end;
+  if (!active) return null;
+  if (!local) {
+    if (list || args.start || args.end) throw new Error('These list or time filters require LOCAL mode. Use search-emails with since and before in CLOUD.');
+    return null;
+  }
+  if (args.since && args.start) throw new Error('Choose either since or start.');
+  const lower = args.start || (args.since && args.since + 'T00:00:00');
+  const start = lower ? Date.parse(lower) : null;
+  // A fixed exclusive ceiling lets callers repeat a window without newly arrived mail.
+  let end = Math.floor(Date.now() / 1000) * 1000;
+  if (args.end) end = Math.min(end, Date.parse(args.end));
+  if (args.before) end = Math.min(end, Date.parse(args.before + 'T00:00:00'));
+  if (!Number.isFinite(end) || (start !== null && (!Number.isFinite(start) || start >= end))) {
+    throw new Error('The start of the mail window must be earlier than its end.');
+  }
+  return { allFolders: !!args.allFolders, start, end };
+}
+
 /**
  * Handler: List emails
  */
@@ -47,11 +77,13 @@ async function handleListEmails(args) {
   const count = Math.min(args.count || 25, config.DEFAULTS.MAX_RESULTS);
 
   const local = useLocalMail(args.account);
-  if (args.offset !== undefined) {
+  const window = mailWindow(args, local, true);
+  if (args.offset !== undefined || window) {
+    const offset = args.offset ?? 0;
     const page = local
-      ? await localClient.mailPage({ folder, count, account: args.account, offset: args.offset })
-      : await cloudClient.listEmailsPage(folder, count, args.offset);
-    return renderMessages(page.items, local, folder, null, page, args.offset, page.scope);
+      ? await localClient.mailPage({ folder, count, account: args.account, offset, ...window })
+      : await cloudClient.listEmailsPage(folder, count, offset);
+    return renderMessages(page.items, local, args.allFolders ? 'all folders' : folder, null, page, offset, page.scope);
   }
   const raw = local
     ? await localClient.listEmails(folder, count, args.account)
@@ -62,14 +94,17 @@ async function handleListEmails(args) {
 function renderMessages(raw, local, folder, search, page, offset = 0, scope) {
   const emails = raw.map(e => normalizeEmail(e, local));
   const result = pageResult(emails, offset, page);
+  if (local && page?.end) result.end = page.end;
   if (scope) result.scope = scope;
-  const coverage = scope ? '\n\n' + describeScope(scope, !!search?.query) : '';
+  const subjectOnly = result.end && search?.query;
+  const coverage = scope ? '\n\n' + describeScope(scope, !!search?.query && !subjectOnly) : '';
   const lines = emails.map((email, i) => {
     const unread = email.unread ? '[UNREAD] ' : '';
     const detail = [
       (offset + i + 1) + '. ' + unread + email.subject,
       'From: ' + email.from,
       email.account && 'Account: ' + email.account,
+      email.onMyMac && 'On My Mac (omit account)',
       email.folder && 'Folder: ' + email.folder,
       'Date: ' + formatRelative(new Date(email.date)),
       (local ? 'ID: ' : 'UID: ') + email.ref
@@ -79,7 +114,10 @@ function renderMessages(raw, local, folder, search, page, offset = 0, scope) {
   const title = search ? 'Search results' : 'Emails';
   const empty = search ? 'No emails found matching your search criteria in ' : 'No emails found in ';
   const text = lines.length ? title + ' in ' + folder + ' (' + emails.length + '):\n\n' + lines.join('\n\n') : empty + folder + '.';
-  return formatSuccess(text + coverage + pageText(result), result);
+  const boundary = result.end ? '\nRepeat with end: ' + result.end : '';
+  const queryScope = subjectOnly ? '\nThis LOCAL window checks subjects only for query.' : '';
+  const partial = result.end && scope?.some(s => s.error) ? '\nPartial results. Restart paging if the skipped mailboxes change.' : '';
+  return formatSuccess(text + coverage + queryScope + partial + pageText(result) + boundary, result);
 }
 
 /**
@@ -196,18 +234,17 @@ async function handleSearchEmails(args) {
   if (args.unreadOnly) criteria.unseen = true;
 
   const local = useLocalMail(args.account);
-  const filters = ['since', 'before', 'to', 'hasAttachment', 'flaggedOnly', 'allFolders'];
+  const window = mailWindow(args, local, false);
+  const filters = local ? ['to', 'hasAttachment', 'flaggedOnly'] : ['since', 'before', 'to', 'hasAttachment', 'flaggedOnly', 'allFolders'];
   const advanced = filters.filter(key => args[key] !== undefined &&
     (args[key] !== false || key === 'hasAttachment'));
   if (local && advanced.length) throw new Error('These filters require CLOUD mode: ' + advanced.join(', '));
-  if (args.allFolders && args.folder !== undefined) throw new Error('Choose either folder or allFolders.');
-  if (args.since && args.before && args.since >= args.before) throw new Error('since must be earlier than before.');
   for (const key of advanced) criteria[key] = args[key];
   const options = { query: args.query, from: args.from, subject: args.subject,
     folder, count, account: args.account, unreadOnly: !!args.unreadOnly };
-  if (args.offset !== undefined || advanced.length) {
+  if (args.offset !== undefined || advanced.length || window) {
     const offset = args.offset ?? 0;
-    const page = local ? await localClient.mailPage({ ...options, offset })
+    const page = local ? await localClient.mailPage({ ...options, offset, ...window })
       : await cloudClient.searchEmailsPage(criteria, folder, count, offset);
     return renderMessages(page.items, local, args.allFolders ? 'all folders' : folder, args, page, offset, page.scope);
   }
@@ -223,8 +260,8 @@ async function handleSearchEmails(args) {
 function describeScope(scope, bodySearch) {
   if (scope.length === 0) return 'Searched: no account has this mailbox.';
   return 'Searched: ' + scope.map(s => {
-    if (s.error) return `${s.account}/${s.mailbox}: not searched (${s.error})`;
-    const parts = [`${s.account}/${s.mailbox}: ${s.scanned}${s.messages !== undefined ? ` of ${s.messages}` : ''} messages checked`];
+    if (s.error) return `${s.account ?? 'On My Mac'}/${s.mailbox}: not searched (${s.error})`;
+    const parts = [`${s.account ?? 'On My Mac'}/${s.mailbox}: ${s.scanned}${s.messages !== undefined ? ` of ${s.messages}` : ''} messages checked`];
     if (bodySearch) {
       parts.push(s.bodiesRead + ' bodies read within the newest ' + s.bodyWindow + ' messages');
     }
@@ -281,10 +318,11 @@ const emailTools = [
   ...require('./compose').tools,
   {
     name: 'list-emails',
-    outputSchema: { ...pageOutput('Emails'), scope: z.array(z.looseObject({})).optional() },
+    outputSchema: { ...pageOutput('Emails'), end: z.string().optional(), scope: z.array(z.looseObject({})).optional() },
     title: 'List Emails',
-    description: 'Lists the newest emails in a folder (default: inbox). In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account.',
+    description: 'Lists the newest emails in a folder (default: inbox). allFolders, since, before, start and end require LOCAL mode for listing. In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account.',
     inputSchema: {
+      ...windowInput,
       folder: z.string().optional().describe('Email folder. LOCAL inbox, sent and trash fall back to the corresponding Mail folder for each account. Keep the returned folder with the ref.'),
       account: z.string().optional().describe('Mail account name (from list-folders). Omit to merge all local accounts. CLOUD rejects this filter.'),
       offset: offsetInput,
@@ -326,18 +364,17 @@ const emailTools = [
     name: 'search-emails',
     outputSchema: {
       ...pageOutput('Matching emails'),
+      end: z.string().optional(),
       scope: z.array(z.looseObject({})).optional().describe('Local mode: per mailbox, how many messages were checked and how many bodies were searched')
     },
     title: 'Search Emails',
-    description: `Searches a mail folder (inbox by default) or all CLOUD folders by free text, sender, subject and unread state; the filters combine as AND. Results carry the same summary fields as list-emails, including the ref handle that read-email and mark-as-read take. In local mode, from, subject and unreadOnly cover the whole mailbox; query checks subjects and, within a time budget, bodies among the newest ${localClient.BODY_SCAN}. The result says what was searched. Pass account to search one Mail account.`,
+    description: `Searches a mail folder (inbox by default) or all folders by free text, sender, subject and unread state; the filters combine as AND. Results carry the same summary fields as list-emails, including the ref handle that read-email and mark-as-read take. In local mode, from, subject and unreadOnly cover the whole mailbox; query checks subjects only with LOCAL allFolders or date filters. Otherwise query also checks, within a time budget, bodies among the newest ${localClient.BODY_SCAN}. The result says what was searched. Pass account to search one Mail account.`,
     inputSchema: {
       offset: offsetInput,
-      since: z.iso.date().optional().describe('CLOUD inclusive IMAP date (YYYY-MM-DD)'),
-      before: z.iso.date().optional().describe('CLOUD exclusive IMAP date (YYYY-MM-DD)'),
+      ...windowInput,
       to: z.string().min(1).optional().describe('CLOUD recipient filter'),
       hasAttachment: z.boolean().optional().describe('CLOUD filter for presence or absence of attachments'),
       flaggedOnly: z.boolean().optional().describe('CLOUD flagged messages only'),
-      allFolders: z.boolean().optional().describe('CLOUD search across mailboxes. Omit folder and retain each result’s folder with its ref.'),
       query: z.string().optional().describe('Text to search in email content'),
       from: z.string().optional().describe('Filter by sender'),
       subject: z.string().optional().describe('Filter by subject'),

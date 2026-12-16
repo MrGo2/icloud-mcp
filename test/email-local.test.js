@@ -90,7 +90,7 @@ function fakeMail(accounts) {
   const accountObjs = accounts.map((a, n) => {
     const acct = { name: () => ev(a.name), id: () => ev('id-' + n), exists: () => ev(true) };
     const mbs = a.mailboxes.map(m => {
-      const mbObj = { name: () => ev(m.name), exists: () => ev(true), account: () => acct, messages: collection(m.messages) };
+      const mbObj = { name: () => ev(m.name), exists: () => ev(true), account: () => a.own ? null : acct, messages: collection(m.messages) };
       for (const raw of m.messages) all.push({ raw, mb: mbObj });
       // A role mailbox hands out its own specifiers: same folder and account, other objects.
       if (m.role) roleBoxes[m.role].push({ ...mbObj, account: () => ev(a.own ? null : { id: () => ev('id-' + n) }) });
@@ -104,7 +104,9 @@ function fakeMail(accounts) {
     return acct;
   });
 
+  const own = accountObjs.find((x, i) => accounts[i].own);
   const mail = {
+    mailboxes: own ? own.mailboxes : Object.assign(() => [], { byName: () => missing }),
     accounts: Object.assign(() => accountObjs.filter((x, i) => !accounts[i].own), {
       byName: (n) => accountObjs.find((x, i) => accounts[i].name === n) || missing
     }),
@@ -507,6 +509,119 @@ check('search: role mailboxes that cannot be read are those accounts\' errors', 
   mail.inbox.mailboxes = () => { throw new Error('Mail got an error: AppleEvent handler failed.'); };
   const out = JSON.parse(vm.runInNewContext(lc.buildSearchScript({ subject: 'message' }), { Application: () => mail, JSON, Set, Math, String, Date, Error }));
   assert(out.items.length === 2 && out.scope.filter(s => s.error).map(s => s.account).join() === 'Work,School', JSON.stringify(out.scope));
+});
+
+// Two accounts and one mailbox of Mail's own. Message `id` was received `hoursAgo`
+// before FOLDERS_END; 45, 41 and 40 share a second, as do 51 and 50.
+const FOLDERS_END = Date.UTC(2026, 9, 27);
+const hoursAgo = (h) => FOLDERS_END - h * 3600e3;
+function folders() {
+  const msg = (id, h, extra) => ({ id, subject: `Message ${id}`, sender: `Person ${id} <p${id}@example.com>`,
+    date: new Date(hoursAgo(h)).toISOString(), read: true, content: 'an invoice in the body', ...extra });
+  return {
+    accounts: [
+      { name: 'iCloud', mailboxes: [
+        { name: 'INBOX', messages: [msg(11, 1), msg(10, 5)] },
+        { name: 'Sent Messages', messages: [msg(20, 3)] }] },
+      { name: 'Work', mailboxes: [
+        { name: 'Inbox', messages: [msg(31, 2, { read: false }), msg(30, 6, { subject: 'Invoice 30' })] },
+        { name: 'Archived', messages: [msg(41, 4, { subject: 'Invoice 41', read: false }), msg(40, 4)] },
+        { name: 'Empty', messages: [] }] }
+    ],
+    own: [{ name: 'Import', messages: [msg(45, 4), msg(51, 7, { subject: 'Invoice 51' }), msg(50, 7)] }]
+  };
+}
+const NEWEST_FIRST = [11, 31, 20, 45, 41, 40, 10, 30, 51, 50];
+const pageOf = (extra) => ({ allFolders: true, start: null, end: FOLDERS_END, offset: 0, ...extra });
+function page(options, world = folders()) {
+  const { page: window, ...filters } = options;
+  const script = lc.buildSearchScript({ count: 50, ...filters, ...window });
+  const { result, stats } = runScript(script, [...world.accounts, { own: true, mailboxes: world.own }]);
+  const { hasMore } = require('../utils/paging').pageResult(result.items, window?.offset, window && result);
+  return { ...result, hasMore, ids: result.items.map(e => e.id), stats };
+}
+function failure(fn) { try { fn(); return ''; } catch (e) { return e.message; } }
+
+check('all folders: every mailbox of every account and Mail\'s own, newest first, the same second by id', () => {
+  const all = page({ page: pageOf() });
+  assert(all.ids.join() === NEWEST_FIRST.join(), all.ids.join());
+  assert(all.hasMore === false && all.end === new Date(FOLDERS_END).toISOString());
+  const first = all.items[0];
+  assert(first.account === 'iCloud' && first.folder === 'INBOX' && first.subject === 'Message 11', JSON.stringify(first));
+  const mine = all.items[3];
+  assert(mine.id === 45 && mine.onMyMac === true && mine.folder === 'Import', JSON.stringify(mine));
+  assert(all.scope.map(s => `${s.account}/${s.mailbox}:${s.messages}`).join() ===
+    'iCloud/INBOX:2,iCloud/Sent Messages:1,Work/Inbox:2,Work/Archived:2,Work/Empty:0,null/Import:3', JSON.stringify(all.scope));
+});
+check('a page costs IDs twice and receipt dates per mailbox and reads by id only the rows it returns', () => {
+  const { stats, ids } = page({ count: 3, page: pageOf() });
+  assert(ids.join() === '11,31,20');
+  assert(stats.bulk === 18 && stats.byId === 3 && stats.whose === 0 && stats.bodies === 0, JSON.stringify(stats));
+});
+check('pages reach the end with no duplicate and no gap, and only the last says no more remain', () => {
+  const seen = [];
+  const more = [];
+  for (let offset = 0; offset < 12; offset += 3) {
+    const one = page({ count: 3, page: pageOf({ offset }) });
+    seen.push(...one.ids);
+    more.push(one.hasMore);
+  }
+  assert(seen.join() === NEWEST_FIRST.join(), seen.join());
+  assert(more.join() === 'true,true,true,false', more.join());
+  assert(page({ count: 5, page: pageOf({ offset: 5 }) }).hasMore === false, 'a page that ends with the last email');
+});
+check('start is inclusive and end exclusive', () => {
+  const { ids } = page({ page: pageOf({ start: hoursAgo(6), end: hoursAgo(2) }) });
+  assert(ids.join() === '20,45,41,40,10,30', ids.join());
+});
+check('account narrows a page to that account; the label of Mail\'s own mailboxes is not an account', () => {
+  assert(page({ account: 'Work', page: pageOf() }).ids.join() === '31,41,40,30');
+  assert(failure(() => page({ account: 'On My Mac', page: pageOf() })).includes('No Mail account named "On My Mac"'));
+  // A real account of that name is an account like any other.
+  const named = folders();
+  named.accounts[0].name = 'On My Mac';
+  assert(page({ account: 'On My Mac', page: pageOf() }, named).ids.join() === '11,20,10');
+  assert(failure(() => runScript(lc.buildReadScript(45, 'inbox', 'On My Mac'), [...named.accounts, { own: true, mailboxes: named.own }])).includes('Email not found: 45'));
+});
+check('a page of one folder finds it among Mail\'s own too; a call without a page does not', () => {
+  const one = page({ folder: 'Import', page: pageOf({ allFolders: false }) });
+  assert(one.ids.join() === '45,51,50' && one.items[0].onMyMac === true && one.items[0].folder === 'Import');
+  const plain = page({ folder: 'Import' });
+  assert(plain.items.length === 0 && plain.scope.length === 0 && plain.hasMore === undefined, JSON.stringify(plain.scope));
+  assert(page({ folder: 'inbox', page: pageOf({ allFolders: false }) }).ids.join() === '11,10');
+});
+check('filters apply to a page: subject, and unread from the column, not a whose', () => {
+  assert(page({ subject: 'invoice', page: pageOf() }).ids.join() === '41,30,51');
+  const unread = page({ unreadOnly: true, page: pageOf() });
+  assert(unread.ids.join() === '31,41' && unread.items.every(e => e.read === false), unread.ids.join());
+  assert(unread.stats.whose === 0 && unread.stats.bulk === 24, JSON.stringify(unread.stats));
+  assert(page({ subject: 'invoice', unreadOnly: true, page: pageOf({ start: hoursAgo(5) }) }).ids.join() === '41');
+});
+check('in a page a query matches subjects only', () => {
+  const found = page({ query: 'invoice', page: pageOf() });
+  assert(found.ids.join() === '41,30,51', found.ids.join());
+  assert(found.stats.bodies === 0 && found.scope.every(s => s.bodiesRead === 0 && s.bodyWindow === 0), JSON.stringify(found.scope));
+});
+check('repeating the window excludes later arrivals and still returns the next page', () => {
+  const data = folders();
+  const first = page({ count: 3, page: pageOf() }, data);
+  data.accounts[0].mailboxes[0].messages.unshift(at(32, '2026-10-28'));
+  const next = page({ count: 3, page: pageOf({ end: Date.parse(first.end), offset: 3 }) }, data);
+  assert(next.ids.join() === '45,41,40' && next.total === first.total);
+});
+check('unreadable mailbox names do not hide other folders of the same account', () => {
+  const { mail } = fakeMail(folders().accounts);
+  mail.accounts.byName('Work').mailboxes()[0].name = () => { throw notFound(); };
+  const out = JSON.parse(vm.runInNewContext(lc.buildSearchScript(pageOf()), { Application: () => mail }));
+  assert(out.scope.filter(s => s.error).length === 1);
+  assert(out.items.some(m => m.folder === 'Archived' && m.account === 'Work'));
+});
+check('On My Mac supports read and mark by actual folder and ID, even without accounts', () => {
+  const accounts = [{ own: true, mailboxes: folders().own }];
+  const { result } = runScript(lc.buildReadScript(45, 'Import'), accounts);
+  assert(result.id === 45 && result.account === null);
+  runScript(lc.buildMarkAsReadScript(45, false, 'Import'), accounts);
+  assert(!accounts[0].mailboxes[0].messages[0].read);
 });
 
 console.log('\nmark-as-read and delete use the same lookup (fake Mail only)');

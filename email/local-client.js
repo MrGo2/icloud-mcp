@@ -86,6 +86,10 @@ const JXA_PRELUDE = `
     if (!a.exists()) throw new Error('No Mail account named ' + JSON.stringify(name));
     return [a];
   }
+  function accountOf(mb) {
+    const owner = mb.account();
+    return owner ? owner.name() : null;
+  }
   function mailboxIn(acct, name) {
     const mb = acct.mailboxes.byName(name);
     if (mb.exists()) return mb;
@@ -176,6 +180,7 @@ function buildListScript(folder = 'inbox', count = 25, account = null) {
 const FIND_MESSAGE = `
     let m = null;
     const accts = accountsFor(ARGS.account);
+    if (!ARGS.account && mail.mailboxes) accts.push(mail);
     let firstError = null;
     // Skip an account Mail cannot read; report its error only if the id is
     // found nowhere else.
@@ -201,7 +206,7 @@ const FIND_MESSAGE = `
       }
     }
     // Mail can resolve an id even through a different account's mailbox.
-    if (m && ARGS.account && m.mailbox().account().name() !== ARGS.account) m = null;
+    if (m && ARGS.account && accountOf(m.mailbox()) !== ARGS.account) m = null;
     if (!m && firstError) throw firstError;
     if (!m) throw new Error('Email not found: ' + ARGS.id);
 `;
@@ -226,7 +231,7 @@ function lookupArgs(emailId, folder, account) {
 function buildReadScript(emailId, folder = 'inbox', account = null) {
   return jxa(lookupArgs(emailId, folder, account), `${FIND_MESSAGE}
     const where = m.mailbox();
-    const email = summary(m, where.account().name());
+    const email = summary(m, accountOf(where));
     email.mailbox = where.name();
     email.to = m.toRecipients.address();
     email.cc = m.ccRecipients.address();
@@ -251,12 +256,13 @@ function buildMarkAsReadScript(emailId, isRead = true, folder = 'inbox', account
  * whose read flag, subject or sender no longer matches its bulk row can
  * indicate a mailbox change. Read that mailbox again once.
  */
-function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 'inbox', count = 25, account = null, offset } = {}) {
+function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 'inbox', count = 25, account = null, offset, allFolders = false, start = null, end = null } = {}) {
   const args = {
     ...folderArgs(folder),
     account: account || null,
     count: clampCount(count),
     offset: offset === undefined ? null : asInt(offset, 0),
+    allFolders, start, end,
     query: query ? String(query).toLowerCase() : '',
     from: from ? String(from).toLowerCase() : '',
     subject: subject ? String(subject).toLowerCase() : '',
@@ -266,6 +272,7 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
   };
   return jxa(args, `
     const items = [];
+    let total = 0;
     const paged = ARGS.offset !== null;
     const scope = [];
     const lc = (v) => String(v || '').toLowerCase();
@@ -284,6 +291,12 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       // requested page needs full summaries from Mail.app.
       const dates = paged ? msgs.dateReceived() : null;
       if (paged && (!dates || dates.length !== ids.length)) return null;
+      function inWindow(i) {
+        if (ARGS.start === null && ARGS.end === null) return true;
+        const time = dates[i] && dates[i].getTime();
+        return Number.isFinite(time) && (ARGS.start === null || time >= ARGS.start) &&
+          (ARGS.end === null || time < ARGS.end);
+      }
       function candidate(i) {
         return { id: ids[i], date: iso(dates[i]), account: acctName, msgs: msgs,
           subject: subjects && subjects[i], sender: senders && senders[i] };
@@ -300,22 +313,25 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       }
       if (!ARGS.query && !ARGS.from && !ARGS.subject) {
         // No text filter: the newest (unread) messages, like list-emails.
-        const pool = flags ? ids.filter((id, i) => !flags[i]) : ids;
-        s.scanned = pool.length;
+        s.messages = ids.length;
         s.bodyWindow = 0;
         if (paged) {
           const pending = [];
-          for (let i = 0; i < ids.length; i++) if (!flags || !flags[i]) pending.push(candidate(i));
+          for (let i = 0; i < ids.length; i++) if ((!flags || !flags[i]) && inWindow(i)) pending.push(candidate(i));
+          s.scanned = ids.length;
           return pending;
         }
+        const pool = flags ? ids.filter((id, i) => !flags[i]) : ids;
+        s.scanned = pool.length;
         const rows = pool.slice(0, want).map(id => summary(msgs.byId(id), acctName));
         return flags && rows.some(e => e.read !== false) ? null : rows;
       }
       const hits = [];
-      let bodyEnd = Math.min(ARGS.bodyScan, ids.length);
+      // A changing body budget cannot define repeatable cross-folder pages.
+      let bodyEnd = ARGS.end === null ? Math.min(ARGS.bodyScan, ids.length) : 0;
       let i = 0;
       for (; i < ids.length && (paged || hits.length < want); i++) {
-        if (flags && flags[i]) continue;
+        if ((flags && flags[i]) || !inWindow(i)) continue;
         const subj = subjects ? lc(subjects[i]) : '';
         if (ARGS.from && lc(senders[i]).indexOf(ARGS.from) === -1) continue;
         if (ARGS.subject && subj.indexOf(ARGS.subject) === -1) continue;
@@ -341,37 +357,58 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       }
       return out;
     }
-    // An account Mail cannot read is reported in scope with its error and
-    // skipped; the search fails only when no account could be searched.
     let firstError = null;
     const noSuchName = [];
-    function searchIn(acct, byRole) {
-      let acctName = '';
+    function failed(account, mailbox, e) {
+      if (!firstError) firstError = e;
+      scope.push({ account: account, mailbox: mailbox, scanned: 0, error: String(e.message || e) });
+    }
+    function rank(a, b) {
+      return a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id;
+    }
+    function searchBox(mb, account) {
+      let name = '?';
       try {
-        acctName = acct.name();
-        const mb = byRole ? roleMailboxIn(acct) : mailboxIn(acct, ARGS.mailbox);
-        if (!mb) {
-          if (!byRole && ARGS.role) noSuchName.push(acct);
-          return;
+        name = mb.name();
+        const s = { account: account, mailbox: name, scanned: 0 };
+        let found = scan(mb, account, ARGS.count, s);
+        if (found === null) found = scan(mb, account, ARGS.count, s);
+        if (found === null) throw new Error('Mailbox ' + account + '/' + name + ' kept changing during the search; try again');
+        total += found.length;
+        for (const hit of found) { hit.folder = name; items.push(hit); }
+        // Keep only candidates that can still reach this page across mailboxes.
+        if (paged && items.length > ARGS.offset + ARGS.count) {
+          items.sort(rank);
+          items.length = ARGS.offset + ARGS.count;
         }
-        const s = { account: acctName, mailbox: mb.name(), scanned: 0 };
-        let found = scan(mb, acctName, ARGS.count, s);
-        if (found === null) found = scan(mb, acctName, ARGS.count, s);
-        if (found === null) throw new Error('Mailbox ' + acctName + '/' + ARGS.mailbox + ' kept changing during the search; try again');
-        for (const hit of found) { hit.folder = s.mailbox; items.push(hit); }
         scope.push(s);
       } catch (e) {
-        if (!firstError) firstError = e;
-        scope.push({ account: acctName || '?', mailbox: ARGS.mailbox, scanned: 0, error: String(e.message || e) });
+        failed(account, name, e);
+      }
+    }
+    function searchIn(acct, byRole) {
+      let account = '?';
+      try {
+        account = acct === mail ? null : acct.name();
+        if (ARGS.allFolders) {
+          for (const mb of acct.mailboxes()) searchBox(mb, account);
+          return;
+        }
+        const mb = byRole ? roleMailboxIn(acct) : mailboxIn(acct, ARGS.mailbox);
+        if (mb) searchBox(mb, account);
+        else if (!byRole && ARGS.role && acct !== mail) noSuchName.push(acct);
+      } catch (e) {
+        failed(account, ARGS.allFolders ? '*' : ARGS.mailbox, e);
       }
     }
     // Preserve the body scan budget for mailboxes found by name.
     for (const acct of accountsFor(ARGS.account)) searchIn(acct, false);
     for (const acct of noSuchName) searchIn(acct, true);
+    if (!ARGS.account && (ARGS.allFolders || ARGS.end !== null)) searchIn(mail, false);
     if (firstError && scope.every(s => s.error)) throw firstError;
     if (paged) {
       const start = ARGS.offset;
-      const selected = newestFirst(items, start + ARGS.count).slice(start);
+      const selected = items.sort(rank).slice(start, start + ARGS.count);
       const summaries = selected.map(hit => {
         const row = summary(hit.msgs.byId(hit.id), hit.account);
         if (row.id !== hit.id || row.date !== hit.date || (ARGS.unreadOnly && row.read !== false) ||
@@ -380,9 +417,12 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
           throw new Error('Mailbox changed during paging. Restart at offset 0.');
         }
         row.folder = hit.folder;
+        if (hit.account === null) row.onMyMac = true;
         return row;
       });
-      return { items: summaries, scope: scope, total: items.length };
+      const page = { items: summaries, scope: scope, total: total };
+      if (ARGS.end !== null) page.end = new Date(ARGS.end).toISOString();
+      return page;
     }
     return { items: newestFirst(items, ARGS.count), scope: scope };
   `);

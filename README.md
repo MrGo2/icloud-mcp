@@ -54,6 +54,8 @@ Thanks to [@dlaporte](https://github.com/dlaporte) for reporting these workflows
 
 ## Features
 
+In LOCAL mode, list or search Mail across folders with `allFolders` and narrow receipt dates with `since` and `before`. For inbox, sent and trash, Mail can resolve a different folder name per account. See the [Mail guide](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#email) for paging and query coverage.
+
 | Service | LOCAL · macOS | CLOUD · any OS | Tools |
 | --- | --- | --- | ---: |
 | [Mail](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#email) | Mail.app | iCloud Mail | 13 |
