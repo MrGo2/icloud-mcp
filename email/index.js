@@ -285,7 +285,7 @@ const emailTools = [
     title: 'List Emails',
     description: 'Lists the newest emails in a folder (default: inbox). In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account.',
     inputSchema: {
-      folder: z.string().optional().describe('Email folder (inbox, sent, drafts, trash, archive, junk)'),
+      folder: z.string().optional().describe('Email folder. LOCAL inbox, sent and trash fall back to the corresponding Mail folder for each account. Keep the returned folder with the ref.'),
       account: z.string().optional().describe('Mail account name (from list-folders). Omit to merge all local accounts. CLOUD rejects this filter.'),
       offset: offsetInput,
       count: z.number().int().min(1).max(50).optional().describe('Number of emails to retrieve (default: 25, max: 50)')
@@ -341,7 +341,7 @@ const emailTools = [
       query: z.string().optional().describe('Text to search in email content'),
       from: z.string().optional().describe('Filter by sender'),
       subject: z.string().optional().describe('Filter by subject'),
-      folder: z.string().optional().describe('Email folder to search (default: inbox)'),
+      folder: z.string().optional().describe('Email folder to search (default: inbox). LOCAL inbox, sent and trash use the same fallback as list-emails.'),
       account: z.string().optional().describe('Local Mail account name from list-folders. CLOUD rejects this filter.'),
       unreadOnly: z.boolean().optional().describe('Only show unread emails'),
       count: z.number().int().min(1).max(50).optional().describe('Max results (default: 25, max: 50)')

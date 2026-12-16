@@ -152,7 +152,7 @@ icloud-mcp/
 - `list-emails` - List emails from folder
 - `read-email` - Read email content
 - `send-email` - Send email
-- `search-emails` - Search by criteria
+- `search-emails` - Search by criteria. LOCAL list and search resolve inbox, sent and trash by role if the usual and literal names fail. Keep the returned folder and account with the message ID.
 - `mark-as-read` - Mark read/unread
 - `list-folders` - List mail folders
 

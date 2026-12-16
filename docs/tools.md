@@ -26,6 +26,8 @@ For `list-emails`, `search-emails`, `list-contacts` and `search-contacts`, start
 
 ## Email
 
+For LOCAL lists and searches, `inbox`, `sent` and `trash` fall back to each account’s corresponding Mail folder when neither the standard name nor the literal name exists. Other folder names have no role fallback. Use the actual `folder` returned with each message for follow-up actions.
+
 Copy the message’s `ref` into `uid` and keep its folder and LOCAL account together. The same UID can identify different messages in different IMAP folders. Copy folder names exactly, including any `imap:` prefix. After a move, look up the message again in its destination.
 
 | Tool | How to use it |
