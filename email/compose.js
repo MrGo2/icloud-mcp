@@ -26,6 +26,13 @@ function replyRecipients(mail, replyAll) {
   // A reply to a message in Sent should go to the original recipients.
   if (!to.length && addresses(mail.from).some(a => seen.has(a.address?.toLowerCase()))) {
     to.push(...unique(mail.to));
+    // A note sent only to oneself loses its sole recipient during deduplication.
+    const from = addresses(mail.from);
+    const recipients = addresses(mail.to);
+    if (!to.length && !mail.replyTo && from.length === 1 && recipients.length === 1 &&
+        recipients[0].address?.toLowerCase() === from[0].address.toLowerCase()) {
+      to.push({ address: from[0].address, name: from[0].name });
+    }
   }
   if (!to.length) throw new Error('No reply recipient found. Review the message before replying.');
   const cc = replyAll ? [...unique(mail.to), ...unique(mail.cc)] : [];

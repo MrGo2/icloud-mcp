@@ -181,3 +181,18 @@ test('#58 a missing Message-ID leaves the original message untouched', async t =
   assert.deepEqual(sent, []);
   assert.deepEqual(copies, []);
 });
+
+test('#58 a self-addressed note has exactly one reply recipient', async t => {
+  const { sent } = offline(t);
+  const original = await simpleParser('From: Me <me@example.com>\r\nTo: me@example.com\r\nMessage-ID: <note@example.com>\r\n\r\nNote');
+  t.mock.method(imap, 'readParsedEmail', async () => original);
+  for (const replyAll of [false, true]) {
+    const result = await invoke('reply-email', { ...handle, body: 'Follow up', replyAll });
+    assert.ok(!result.isError);
+    assert.deepEqual(sent.at(-1).envelope.to, ['me@example.com']);
+    assert.equal((await simpleParser(sent.at(-1).raw)).inReplyTo, original.messageId);
+  }
+  original.to = undefined;
+  assert.ok((await invoke('reply-email', { ...handle, body:'Missing recipient' })).isError);
+  assert.equal(sent.length, 2);
+});
