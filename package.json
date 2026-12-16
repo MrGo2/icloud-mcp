@@ -1,8 +1,8 @@
 {
   "name": "mcp-icloud",
   "mcpName": "io.github.MrGo2/icloud-mcp",
-  "version": "2.3.0",
-  "description": "MCP server for Apple services - Email, Calendar, Contacts, Reminders, Notes, Messages and Safari - with dual local (AppleScript) and cloud (IMAP/CalDAV/CardDAV) modes",
+  "version": "2.3.1",
+  "description": "Apple MCP server for Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari on macOS. Access iCloud Mail, Calendar and Contacts across platforms.",
   "main": "index.js",
   "bin": {
     "icloud-mcp": "index.js"
@@ -23,6 +23,8 @@
     "LICENSE",
     "README.md",
     "PRIVACY.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
     "DISCLOSURE"
   ],
   "scripts": {
@@ -57,7 +59,14 @@
     "reminders",
     "notes",
     "imessage",
-    "safari"
+    "safari",
+    "apple-calendar",
+    "apple-contacts",
+    "apple-notes",
+    "apple-reminders",
+    "macos",
+    "codex",
+    "cursor"
   ],
   "author": "Carlos Lorenzo",
   "license": "MIT",

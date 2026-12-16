@@ -2,12 +2,22 @@ name: Bug report
 description: Something doesn't work
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is public. Omit personal data, credentials and private logs.
+        [Report security concerns privately](https://github.com/MrGo2/icloud-mcp/security/advisories/new).
+  - type: input
+    id: package_version
+    attributes:
+      label: mcp-icloud version
+      description: Check the about tool or the version of your installed bundle.
   - type: dropdown
     id: mode
     attributes:
       label: Mode
       options:
-        - LOCAL (AppleScript)
+        - LOCAL (macOS)
         - CLOUD (iCloud protocols)
         - Both / not sure
     validations:
@@ -15,8 +25,8 @@ body:
   - type: input
     id: macos
     attributes:
-      label: macOS version
-      placeholder: e.g. 26.1 (or N/A for cloud mode on Linux/Windows)
+      label: Operating system and version
+      placeholder: e.g. macOS 26.1, Windows 11 or Ubuntu 24.04
     validations:
       required: true
   - type: input

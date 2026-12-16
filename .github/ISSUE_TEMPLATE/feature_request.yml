@@ -2,6 +2,11 @@ name: Feature request
 description: A tool or capability you'd like to see
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is public. Omit personal data, credentials and private logs.
+        [Report security concerns privately](https://github.com/MrGo2/icloud-mcp/security/advisories/new).
   - type: textarea
     id: what
     attributes:
@@ -13,7 +18,7 @@ body:
     attributes:
       label: Which mode matters to you?
       options:
-        - LOCAL (AppleScript)
+        - LOCAL (macOS)
         - CLOUD (iCloud protocols)
         - Both
   - type: textarea

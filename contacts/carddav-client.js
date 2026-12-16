@@ -8,6 +8,7 @@ const config = require('../config');
 const { getCredentials } = require('../auth');
 
 const { updateCard } = require('./update-card');
+const { resolveContactUrl } = require('./contact-url');
 
 let cachedClient = null;
 
@@ -131,9 +132,11 @@ async function searchContacts(query, count = 25) {
 async function getContact(contactUrl) {
   const client = await getClient();
 
+  const { href, addressBook } = await resolveContactUrl(client, contactUrl);
   const vcard = await client.fetchVCards({
-    addressBook: { url: contactUrl.substring(0, contactUrl.lastIndexOf('/') + 1) },
-    objectUrls: [contactUrl]
+    addressBook,
+    objectUrls: [href],
+    fetchOptions: { redirect: 'error' }
   });
 
   if (vcard && vcard[0]) {
@@ -200,12 +203,12 @@ N:${encodeVCardValue(lastName || '')};${encodeVCardValue(firstName || '')};;;`;
 async function deleteContact(contactUrl) {
   const client = await getClient();
 
-  await client.deleteVCard({
-    vCard: {
-      url: contactUrl,
-      etag: ''
-    }
+  const { href } = await resolveContactUrl(client, contactUrl);
+  const result = await client.deleteVCard({
+    vCard: { url: href, etag: '' },
+    fetchOptions: { redirect: 'error' }
   });
+  if (!result.ok) throw new Error('CardDAV DELETE failed: ' + result.status);
 
   return { success: true };
 }
