@@ -3,9 +3,11 @@
  */
 
 const Imap = require('imap');
+const utf7 = require('utf7').imap;
 const { simpleParser } = require('mailparser');
 const config = require('../config');
 const { getCredentials } = require('../auth');
+const { call, listPage, searchPage } = require('./imap-search');
 
 /**
  * Create IMAP connection
@@ -31,129 +33,83 @@ function withImap(operation, timeoutMs) {
   let timer;
   return new Promise((resolve, reject) => {
     const imap = createConnection();
-
-    // SMTP has already succeeded when filing a Sent copy. Bound the entire
-    // connection and APPEND so a stalled IMAP server cannot hide that result.
-    if (timeoutMs) {
-      timer = setTimeout(() => {
-        reject(new Error('IMAP APPEND timed out'));
-        imap.destroy();
-      }, timeoutMs);
-      imap.once('close', () => reject(new Error('IMAP connection closed before APPEND completed')));
+    let closed = false;
+    function fail(error) {
+      if (closed) return;
+      closed = true;
+      reject(error);
+      imap.destroy();
     }
-
+    // SMTP may already have succeeded when filing an optional Sent copy.
+    if (timeoutMs) timer = setTimeout(() => fail(new Error('IMAP APPEND timed out')), timeoutMs);
+    imap.once('close', () => {
+      closed = true;
+      reject(new Error('IMAP connection closed before the operation completed'));
+    });
+    imap.on('error', error => {
+      fail(error.message?.includes('AUTHENTICATIONFAILED') ? new Error('UNAUTHORIZED') : error);
+    });
     imap.once('ready', async () => {
+      if (closed) return;
       try {
-        const result = await operation(imap);
-        imap.end();
-        resolve(result);
-      } catch (err) {
-        imap.end();
-        reject(err);
+        resolve(await operation(imap));
+      } catch (error) {
+        reject(error);
+      } finally {
+        // LOGOUT only. closeBox() could expunge unrelated messages.
+        if (!closed) {
+          closed = true;
+          imap.end();
+        }
       }
     });
-
-    imap.once('error', (err) => {
-      if (err.message?.includes('AUTHENTICATIONFAILED')) {
-        reject(new Error('UNAUTHORIZED'));
-      } else {
-        reject(err);
-      }
-    });
-
-    imap.connect();
+    try { imap.connect(); } catch (error) { fail(error); }
   }).finally(() => clearTimeout(timer));
 }
 
-/**
- * Get folder name from user-friendly name
- */
-function getFolderName(folder) {
-  const lower = (folder || 'inbox').toLowerCase();
-  return config.EMAIL_FOLDERS[lower] || folder;
+function checkFolder(name) {
+  if (typeof name !== 'string' || !name.trim() || /[\u0000-\u001f\u007f]/.test(name) ||
+      name.split('/').some(part => !part.trim() || part === '.' || part === '..')) {
+    throw new Error('Invalid IMAP folder name');
+  }
+  return name;
 }
 
-/**
- * Append a raw MIME message to a folder (used to save a Sent copy)
- */
+// A literal name can collide with a shortcut, e.g. "Sent" vs "Sent Messages".
+// Escape it in listings so callers can round trip the exact mailbox and UID.
+function getFolderName(folder = 'inbox') {
+  checkFolder(folder);
+  if (folder.startsWith('imap:')) return checkFolder(folder.slice(5));
+  const lower = folder.toLowerCase();
+  return Object.hasOwn(config.EMAIL_FOLDERS, lower) ? config.EMAIL_FOLDERS[lower] : folder;
+}
+
+function folderHandle(name) {
+  return name.startsWith('imap:') || getFolderName(name) !== name ? 'imap:' + name : name;
+}
+
+function uidNumber(uid) {
+  if (!['string', 'number'].includes(typeof uid) || !/^[1-9]\d{0,9}$/.test(String(uid)) ||
+      Number(uid) > 4294967295) throw new Error('Expected a positive IMAP UID');
+  return Number(uid);
+}
+
 function appendToFolder(message, folder = 'sent', flags = ['\\Seen']) {
-  const folderName = getFolderName(folder);
-
-  return withImap((imap) => new Promise((resolve, reject) => {
-    imap.append(message, { mailbox: folderName, flags, date: new Date() }, (err) => {
-      if (err) reject(err);
-      else resolve(true);
-    });
-  }), 15000);
+  const mailbox = getFolderName(folder);
+  return withImap(async imap => {
+    await call(imap, 'append', message, { mailbox, flags });
+    return true;
+  }, 15000);
 }
 
-// An IMAP chunk can end in the middle of a UTF-8 character (#53).
-function readHeaders(stream, email) {
-  const chunks = [];
-  stream.on('data', chunk => chunks.push(chunk));
-  stream.once('end', () => {
-    const headers = Imap.parseHeader(Buffer.concat(chunks).toString('utf8'));
-    email.from = headers.from?.[0] || '';
-    email.to = headers.to?.[0] || '';
-    email.subject = headers.subject?.[0] || '(No subject)';
-    email.date = headers.date?.[0] || '';
-  });
+async function listEmailsPage(folder = 'inbox', count = 25, offset = 0) {
+  const name = getFolderName(folder);
+  return withImap(imap => listPage(imap, name, count, offset));
 }
 
-/**
- * List emails from a folder
- */
 async function listEmails(folder = 'inbox', count = 25) {
-  return withImap(async (imap) => {
-    return new Promise((resolve, reject) => {
-      const folderName = getFolderName(folder);
-
-      imap.openBox(folderName, true, (err, box) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-
-        const total = box.messages.total;
-        if (total === 0) {
-          resolve([]);
-          return;
-        }
-
-        // Fetch most recent emails
-        const start = Math.max(1, total - count + 1);
-        const range = `${start}:${total}`;
-
-        const emails = [];
-        const fetch = imap.seq.fetch(range, {
-          bodies: ['HEADER.FIELDS (FROM TO SUBJECT DATE)'],
-          struct: true
-        });
-
-        fetch.on('message', (msg, seqno) => {
-          const email = { seqno, uid: null };
-
-          msg.on('body', stream => readHeaders(stream, email));
-
-          msg.once('attributes', (attrs) => {
-            email.uid = attrs.uid;
-            email.flags = attrs.flags || [];
-          });
-
-          msg.once('end', () => {
-            emails.push(email);
-          });
-        });
-
-        fetch.once('error', reject);
-        fetch.once('end', () => {
-          // Sort by date descending (newest first)
-          emails.sort((a, b) => new Date(b.date) - new Date(a.date));
-          resolve(emails);
-        });
-      });
-    });
-  });
+  const { items } = await listEmailsPage(folder, count);
+  return items.sort((a, b) => new Date(b.date) - new Date(a.date));
 }
 
 // Let mailparser decode each part using its declared MIME charset (#48).
@@ -161,216 +117,164 @@ function parseMessageChunks(chunks) {
   return simpleParser(Buffer.concat(chunks));
 }
 
-/**
- * Read full email content
- */
+async function readParsedEmail(uid, folder = 'inbox') {
+  const id = uidNumber(uid);
+  const mailbox = getFolderName(folder);
+  const chunks = await withImap(async imap => {
+    await call(imap, 'openBox', mailbox, true);
+    return new Promise((resolve, reject) => {
+      const parts = [];
+      const request = imap.fetch(id, { bodies: '', markSeen: false });
+      request.once('error', reject);
+      request.on('message', msg => {
+        msg.once('error', reject);
+        msg.on('body', stream => {
+          stream.once('error', reject);
+          stream.on('data', chunk => parts.push(chunk));
+        });
+      });
+      request.once('end', () => {
+        if (!parts.length) return reject(new Error('Email not found: ' + uid));
+        resolve(parts);
+      });
+    });
+  });
+  return parseMessageChunks(chunks);
+}
+
 async function readEmail(uid, folder = 'inbox') {
-  return withImap(async (imap) => {
-    return new Promise((resolve, reject) => {
-      const folderName = getFolderName(folder);
-
-      imap.openBox(folderName, true, (err) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-
-        const fetch = imap.fetch(uid, { bodies: '' });
-        const chunks = [];
-
-        fetch.on('message', (msg) => {
-          msg.on('body', (stream) => {
-            stream.once('error', reject);
-            stream.on('data', chunk => chunks.push(chunk));
-          });
-        });
-
-        fetch.once('error', reject);
-        fetch.once('end', async () => {
-          try {
-            const parsed = await parseMessageChunks(chunks);
-            resolve({
-              uid,
-              from: parsed.from?.text || '',
-              to: parsed.to?.text || '',
-              cc: parsed.cc?.text || '',
-              subject: parsed.subject || '(No subject)',
-              date: parsed.date,
-              text: parsed.text || '',
-              html: parsed.html || '',
-              attachments: (parsed.attachments || []).map(a => ({
-                filename: a.filename,
-                contentType: a.contentType,
-                size: a.size
-              }))
-            });
-          } catch (parseErr) {
-            reject(parseErr);
-          }
-        });
-      });
-    });
-  });
+  const parsed = await readParsedEmail(uid, folder);
+  return {
+    uid,
+    from: parsed.from?.text || '',
+    to: parsed.to?.text || '',
+    cc: parsed.cc?.text || '',
+    subject: parsed.subject || '(No subject)',
+    date: parsed.date,
+    text: parsed.text || '',
+    html: parsed.html || '',
+    attachments: (parsed.attachments || []).map(a => ({
+      filename: a.filename,
+      contentType: a.contentType,
+      size: a.size
+    }))
+  };
 }
 
-/**
- * Search emails
- */
-async function searchEmails(criteria, folder = 'inbox', count = 25) {
-  return withImap(async (imap) => {
-    return new Promise((resolve, reject) => {
-      const folderName = getFolderName(folder);
-
-      imap.openBox(folderName, true, (err, box) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-
-        // Build IMAP search criteria
-        const searchCriteria = [];
-
-        if (criteria.from) {
-          searchCriteria.push(['FROM', criteria.from]);
-        }
-        if (criteria.subject) {
-          searchCriteria.push(['SUBJECT', criteria.subject]);
-        }
-        if (criteria.since) {
-          searchCriteria.push(['SINCE', criteria.since]);
-        }
-        if (criteria.before) {
-          searchCriteria.push(['BEFORE', criteria.before]);
-        }
-        if (criteria.unseen) {
-          searchCriteria.push('UNSEEN');
-        }
-        if (criteria.text) {
-          searchCriteria.push(['TEXT', criteria.text]);
-        }
-
-        // Default to ALL if no criteria
-        if (searchCriteria.length === 0) {
-          searchCriteria.push('ALL');
-        }
-
-        imap.search(searchCriteria, (err, uids) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-
-          if (!uids || uids.length === 0) {
-            resolve([]);
-            return;
-          }
-
-          // Get most recent results
-          const recentUids = uids.slice(-count);
-
-          const emails = [];
-          const fetch = imap.fetch(recentUids, {
-            bodies: ['HEADER.FIELDS (FROM TO SUBJECT DATE)'],
-            struct: true
-          });
-
-          fetch.on('message', (msg, seqno) => {
-            const email = { seqno };
-
-            msg.on('body', stream => readHeaders(stream, email));
-
-            msg.once('attributes', (attrs) => {
-              email.uid = attrs.uid;
-              email.flags = attrs.flags || [];
-            });
-
-            msg.once('end', () => {
-              emails.push(email);
-            });
-          });
-
-          fetch.once('error', reject);
-          fetch.once('end', () => {
-            emails.sort((a, b) => new Date(b.date) - new Date(a.date));
-            resolve(emails);
-          });
-        });
-      });
-    });
-  });
+async function foldersFor(imap) {
+  const folders = [];
+  function visit(boxes, prefix = '') {
+    for (const [name, box] of Object.entries(boxes)) {
+      const full = prefix + name;
+      // node-imap may synthesize intermediate nodes for nested mailboxes
+      // whose parent was absent from LIST. Those nodes cannot be selected.
+      const synthetic = box.children && box.delimiter === undefined && !box.attribs;
+      const delimiter = box.delimiter || imap.delimiter || '/';
+      if (!synthetic) folders.push({ name: full, delimiter: box.delimiter, flags: box.attribs || [] });
+      if (box.children) visit(box.children, full + delimiter);
+    }
+  }
+  visit(await call(imap, 'getBoxes') || {});
+  return folders;
 }
 
-/**
- * Mark email as read/unread
- */
-async function markAsRead(uid, folder = 'inbox', isRead = true) {
-  return withImap(async (imap) => {
-    return new Promise((resolve, reject) => {
-      const folderName = getFolderName(folder);
-
-      imap.openBox(folderName, false, (err) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-
-        const flags = ['\\Seen'];
-        const method = isRead ? 'addFlags' : 'delFlags';
-
-        imap[method](uid, flags, (err) => {
-          if (err) {
-            reject(err);
-          } else {
-            resolve(true);
-          }
-        });
-      });
-    });
-  });
-}
-
-/**
- * List folders
- */
 async function listFolders() {
-  return withImap(async (imap) => {
-    return new Promise((resolve, reject) => {
-      imap.getBoxes((err, boxes) => {
-        if (err) {
-          reject(err);
-          return;
-        }
+  const folders = await withImap(foldersFor);
+  return folders.map(box => ({ ...box, name: folderHandle(box.name) }));
+}
 
-        const folders = [];
+async function searchEmailsPage(criteria = {}, folder = 'inbox', count = 25, offset = 0) {
+  const name = getFolderName(folder);
+  return withImap(async imap => {
+    const folders = criteria.allFolders
+      ? (await foldersFor(imap))
+        .filter(box => !box.flags.some(flag => /^\\(noselect|nonexistent)$/i.test(flag)))
+        .map(box => checkFolder(box.name))
+      : [name];
+    const page = await searchPage(imap, criteria, folders, count, offset);
+    if (criteria.allFolders) {
+      for (const row of page.items) row.folder = folderHandle(row.folder);
+    }
+    return page;
+  });
+}
 
-        function processBoxes(boxObj, prefix = '') {
-          for (const [name, box] of Object.entries(boxObj)) {
-            const fullPath = prefix ? `${prefix}${box.delimiter}${name}` : name;
-            folders.push({
-              name: fullPath,
-              delimiter: box.delimiter,
-              flags: box.attribs || []
-            });
+async function searchEmails(criteria = {}, folder = 'inbox', count = 25) {
+  const { items } = await searchEmailsPage(criteria, folder, count);
+  return criteria.allFolders ? items : items.sort((a, b) => new Date(b.date) - new Date(a.date));
+}
 
-            if (box.children) {
-              processBoxes(box.children, fullPath);
-            }
-          }
-        }
+// IMAP can return OK for nonexistent UIDs. Preflight every requested UID in
+// the selected folder before submitting a single STORE or MOVE.
+async function mutate(folder, uids, operation) {
+  const mailbox = getFolderName(folder);
+  return withImap(async imap => {
+    const box = await call(imap, 'openBox', mailbox, false);
+    if (box.readOnly) throw new Error('IMAP folder is read-only');
+    const present = new Set(await call(imap, 'search', [['UID', ...uids]]));
+    if (uids.some(id => !present.has(id))) throw new Error('Email not found in ' + mailbox);
+    await operation(imap);
+    return true;
+  });
+}
 
-        processBoxes(boxes);
-        resolve(folders);
-      });
-    });
+async function markMany(uids, folder = 'inbox', isRead = true) {
+  if (!Array.isArray(uids) || !uids.length) throw new Error('Expected one or more IMAP UIDs');
+  const ids = [...new Set(uids.map(uidNumber))];
+  return mutate(folder, ids, imap => call(imap, isRead ? 'addFlags' : 'delFlags', ids, ['\\Seen']));
+}
+
+async function markAsRead(uid, folder = 'inbox', isRead = true) {
+  return markMany([uid], folder, isRead);
+}
+
+async function flagEmail(uid, folder = 'inbox', flagged = true) {
+  const id = uidNumber(uid);
+  return mutate(folder, [id], imap => call(imap, flagged ? 'addFlags' : 'delFlags', id, ['\\Flagged']));
+}
+
+async function moveEmail(uid, folder, destination) {
+  const id = uidNumber(uid);
+  const target = getFolderName(checkFolder(destination));
+  if (target.toLowerCase() === getFolderName(folder).toLowerCase()) {
+    throw new Error('Source and destination folders must be different');
+  }
+  return mutate(folder, [id], imap => {
+    if (imap.serverSupports('MOVE')) return call(imap, 'move', id, target);
+    // iCloud may accept UID MOVE without advertising it (#58). The pinned
+    // imap 0.8.19 move() would otherwise emulate it with COPY and EXPUNGE.
+    // Send only the atomic command and propagate rejection without retrying.
+    const encoded = utf7.encode(target).replace(/["\\]/g, '\\$&');
+    return call(imap, '_enqueue', 'UID MOVE ' + id + ' "' + encoded + '"');
+  });
+}
+
+async function deleteEmail(uid, folder = 'inbox') {
+  return moveEmail(uid, folder, 'trash');
+}
+
+async function createFolder(name) {
+  checkFolder(name);
+  return withImap(async imap => {
+    await call(imap, 'addBox', name);
+    return true;
   });
 }
 
 module.exports = {
   parseMessageChunks,
   listEmails,
+  listEmailsPage,
   readEmail,
+  readParsedEmail,
   searchEmails,
+  searchEmailsPage,
   markAsRead,
+  markMany,
+  moveEmail,
+  deleteEmail,
+  flagEmail,
+  createFolder,
   listFolders,
   getFolderName,
   appendToFolder

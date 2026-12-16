@@ -3,6 +3,7 @@
  * Provides contacts tools via CardDAV (cloud) or the Contacts framework (local)
  */
 
+const { offsetInput, pageOutput, pageResult, pageText } = require('../utils/paging');
 const { z } = require('zod');
 const cloudClient = require('./carddav-client');
 const localClient = require('./local-client');
@@ -76,15 +77,18 @@ async function handleListContacts(args) {
   const local = isLocalMode();
   const client = getClient();
 
-  const rawContacts = await client.listContacts(count);
+  const page = args.offset === undefined ? null : await client.contactPage(undefined, count, args.offset);
+  const rawContacts = page ? page.items : await client.listContacts(count);
   const contacts = normalizeContacts(rawContacts, local);
+  const result = pageResult(contacts, args.offset, page);
+  const suffix = pageText(result);
 
   if (contacts.length === 0) {
-    return formatSuccess('No contacts found.', listResult([]));
+    return formatSuccess('No contacts found.' + suffix, result);
   }
 
   const lines = contactLines(contacts, local);
-  return formatSuccess(`Contacts (${contacts.length}):\n\n${lines.join('\n\n')}`, listResult(contacts));
+  return formatSuccess(`Contacts (${contacts.length}):\n\n${lines.join('\n\n')}` + suffix, result);
 }
 
 /**
@@ -99,15 +103,18 @@ async function handleSearchContacts(args) {
   const local = isLocalMode();
   const client = getClient();
 
-  const rawContacts = await client.searchContacts(args.query, count);
+  const page = args.offset === undefined ? null : await client.contactPage(args.query, count, args.offset);
+  const rawContacts = page ? page.items : await client.searchContacts(args.query, count);
   const contacts = normalizeContacts(rawContacts, local);
+  const result = pageResult(contacts, args.offset, page);
+  const suffix = pageText(result);
 
   if (contacts.length === 0) {
-    return formatSuccess(`No contacts found matching "${args.query}".`, listResult([]));
+    return formatSuccess(`No contacts found matching "${args.query}".` + suffix, result);
   }
 
   const lines = contactLines(contacts, local);
-  return formatSuccess(`Search results for "${args.query}" (${contacts.length}):\n\n${lines.join('\n\n')}`, listResult(contacts));
+  return formatSuccess(`Search results for "${args.query}" (${contacts.length}):\n\n${lines.join('\n\n')}` + suffix, result);
 }
 
 /**
@@ -278,10 +285,11 @@ async function handleListContactGroups(args) {
 const contactsTools = [
   {
     name: 'list-contacts',
-    outputSchema: listOutput('Contacts'),
+    outputSchema: pageOutput('Contacts'),
     title: 'List Contacts',
     description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle for read-contact, delete-contact and update-contact. For a targeted lookup, search-contacts filters by name, email or phone, and by organization in LOCAL mode.',
     inputSchema: {
+      offset: offsetInput,
       count: z.number().int().min(1).max(50).optional().describe('Number of contacts to retrieve (default: 25, max: 50)')
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":false},
@@ -289,11 +297,12 @@ const contactsTools = [
   },
   {
     name: 'search-contacts',
-    outputSchema: listOutput('Matching contacts'),
+    outputSchema: pageOutput('Matching contacts'),
     title: 'Search Contacts',
     description: 'Search contacts by name, email, or phone, and by organization in LOCAL mode',
     inputSchema: {
       query: z.string().describe('Search query (name, email, phone, or LOCAL organization)'),
+      offset: offsetInput,
       count: z.number().int().min(1).max(50).optional().describe('Max results (default: 25, max: 50)')
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":false},

@@ -65,7 +65,8 @@ function getMailboxName(folder) {
     'archive': 'Archive',
     'junk': 'Junk'
   };
-  return mapping[String(folder || 'inbox').toLowerCase()] || folder;
+  const key = String(folder || 'inbox').toLowerCase();
+  return Object.hasOwn(mapping, key) ? mapping[key] : folder;
 }
 
 // Shared JXA helpers. User input reaches the script only as the JSON literal
@@ -80,7 +81,12 @@ const JXA_PRELUDE = `
   }
   function mailboxIn(acct, name) {
     const mb = acct.mailboxes.byName(name);
-    return mb.exists() ? mb : null;
+    if (mb.exists()) return mb;
+    if (ARGS.literalFolder && ARGS.literalFolder !== name) {
+      const literal = acct.mailboxes.byName(ARGS.literalFolder);
+      if (literal.exists()) return literal;
+    }
+    return null;
   }
   function iso(d) { return d ? d.toISOString() : ''; }
   function newestFirst(items, n) {
@@ -114,7 +120,7 @@ ${body}
  * @returns {string}
  */
 function buildListScript(folder = 'inbox', count = 25, account = null) {
-  return jxa({ mailbox: getMailboxName(folder), count: clampCount(count), account: account || null }, `
+  return jxa({ literalFolder: folder, mailbox: getMailboxName(folder), count: clampCount(count), account: account || null }, `
     const groups = [];
     let firstError = null;
     // One account that cannot be read (offline, rebuilding) must not hide the
@@ -180,7 +186,10 @@ const FIND_MESSAGE = `
 // Writes go through a specifier rooted in the message's own mailbox rather
 // than the one the lookup happened to use.
 const ANCHOR_MESSAGE = `
-    m = m.mailbox().messages.byId(ARGS.id);
+    const actualMailbox = m.mailbox();
+    const sourceName = actualMailbox.name();
+    if (sourceName !== ARGS.mailbox && sourceName !== ARGS.literalFolder) throw new Error('Email not found in the requested folder.');
+    m = actualMailbox.messages.byId(ARGS.id);
     if (m.id() !== ARGS.id) throw new Error('Email not found: ' + ARGS.id);
 `;
 
@@ -188,7 +197,7 @@ function lookupArgs(emailId, folder, account) {
   if (!/^\d+$/.test(String(emailId)) || !Number.isSafeInteger(Number(emailId)) || Number(emailId) < 1) {
     throw new Error('Expected a positive numeric email ID');
   }
-  return { id: Number(emailId), mailbox: getMailboxName(folder || 'inbox'), account: account || null };
+  return { id: Number(emailId), literalFolder: folder, mailbox: getMailboxName(folder || 'inbox'), account: account || null };
 }
 
 function buildReadScript(emailId, folder = 'inbox', account = null) {
@@ -199,6 +208,7 @@ function buildReadScript(emailId, folder = 'inbox', account = null) {
     email.to = m.toRecipients.address();
     email.cc = m.ccRecipients.address();
     email.body = m.content() || '';
+    try { email.attachmentCount = m.mailAttachments().length; } catch (_) {}
     return email;
   `);
 }
@@ -211,13 +221,6 @@ function buildMarkAsReadScript(emailId, isRead = true, folder = 'inbox', account
   `);
 }
 
-function buildDeleteScript(emailId, folder = 'inbox', account = null) {
-  return jxa(lookupArgs(emailId, folder, account), `${FIND_MESSAGE}${ANCHOR_MESSAGE}
-    mail.delete(m);
-    return 'deleted';
-  `);
-}
-
 /**
  * One script per search. For each account's mailbox: bulk-read ids plus the
  * properties the filters need, match in JS, then read summaries of up to
@@ -225,11 +228,12 @@ function buildDeleteScript(emailId, folder = 'inbox', account = null) {
  * whose read flag, subject or sender no longer matches its bulk row can
  * indicate a mailbox change. Read that mailbox again once.
  */
-function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 'inbox', count = 25, account = null } = {}) {
+function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 'inbox', count = 25, account = null, offset } = {}) {
   const args = {
-    mailbox: getMailboxName(folder || 'inbox'),
+    literalFolder: folder, mailbox: getMailboxName(folder || 'inbox'),
     account: account || null,
     count: clampCount(count),
+    offset: offset === undefined ? null : asInt(offset, 0),
     query: query ? String(query).toLowerCase() : '',
     from: from ? String(from).toLowerCase() : '',
     subject: subject ? String(subject).toLowerCase() : '',
@@ -239,6 +243,7 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
   };
   return jxa(args, `
     const items = [];
+    const paged = ARGS.offset !== null;
     const scope = [];
     const lc = (v) => String(v || '').toLowerCase();
     const bodyDeadline = Date.now() + ARGS.bodyBudgetMs;
@@ -252,14 +257,22 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       const subjects = (ARGS.query || ARGS.subject) ? msgs.subject() : null;
       const senders = ARGS.from ? msgs.sender() : null;
       if ((subjects && subjects.length !== ids.length) || (senders && senders.length !== ids.length)) return null;
-      if (ARGS.unreadOnly) {
-        if (!Array.isArray(flags) || flags.length !== ids.length) return null;
+      // Paged searches rank lightweight candidates across accounts. Only the
+      // requested page needs full summaries from Mail.app.
+      const dates = paged ? msgs.dateReceived() : null;
+      if (paged && (!dates || dates.length !== ids.length)) return null;
+      function candidate(i) {
+        return { id: ids[i], date: iso(dates[i]), account: acctName, msgs: msgs,
+          subject: subjects && subjects[i], sender: senders && senders[i] };
+      }
+      if (ARGS.unreadOnly || paged) {
+        if (ARGS.unreadOnly && (!Array.isArray(flags) || flags.length !== ids.length)) return null;
         // Arrival plus removal can shift the flags without changing the count.
         // Confirm the same ID order after reading every requested column.
         const currentIds = msgs.id();
         if (currentIds.length !== ids.length) return null;
         for (let i = 0; i < ids.length; i++) {
-          if (currentIds[i] !== ids[i] || typeof flags[i] !== 'boolean') return null;
+          if (currentIds[i] !== ids[i] || (flags && typeof flags[i] !== 'boolean')) return null;
         }
       }
       if (!ARGS.query && !ARGS.from && !ARGS.subject) {
@@ -267,13 +280,18 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
         const pool = flags ? ids.filter((id, i) => !flags[i]) : ids;
         s.scanned = pool.length;
         s.bodyWindow = 0;
+        if (paged) {
+          const pending = [];
+          for (let i = 0; i < ids.length; i++) if (!flags || !flags[i]) pending.push(candidate(i));
+          return pending;
+        }
         const rows = pool.slice(0, want).map(id => summary(msgs.byId(id), acctName));
         return flags && rows.some(e => e.read !== false) ? null : rows;
       }
       const hits = [];
       let bodyEnd = Math.min(ARGS.bodyScan, ids.length);
       let i = 0;
-      for (; i < ids.length && hits.length < want; i++) {
+      for (; i < ids.length && (paged || hits.length < want); i++) {
         if (flags && flags[i]) continue;
         const subj = subjects ? lc(subjects[i]) : '';
         if (ARGS.from && lc(senders[i]).indexOf(ARGS.from) === -1) continue;
@@ -289,6 +307,7 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       s.messages = ids.length;
       s.scanned = i;
       s.bodyWindow = ARGS.query ? Math.min(i, bodyEnd) : 0;
+      if (paged) return hits.map(candidate);
       const out = [];
       for (const i of hits) {
         const e = summary(msgs.byId(ids[i]), acctName);
@@ -308,11 +327,11 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
         acctName = acct.name();
         const mb = mailboxIn(acct, ARGS.mailbox);
         if (!mb) continue;
-        const s = { account: acctName, mailbox: ARGS.mailbox, scanned: 0 };
+        const s = { account: acctName, mailbox: mb.name(), scanned: 0 };
         let found = scan(mb, acctName, ARGS.count, s);
         if (found === null) found = scan(mb, acctName, ARGS.count, s);
         if (found === null) throw new Error('Mailbox ' + acctName + '/' + ARGS.mailbox + ' kept changing during the search; try again');
-        items.push(...found);
+        for (const hit of found) items.push(hit);
         scope.push(s);
       } catch (e) {
         if (!firstError) firstError = e;
@@ -320,6 +339,20 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       }
     }
     if (firstError && scope.every(s => s.error)) throw firstError;
+    if (paged) {
+      const start = ARGS.offset;
+      const selected = newestFirst(items, start + ARGS.count).slice(start);
+      const summaries = selected.map(hit => {
+        const row = summary(hit.msgs.byId(hit.id), hit.account);
+        if (row.id !== hit.id || row.date !== hit.date || (ARGS.unreadOnly && row.read !== false) ||
+            ((ARGS.query || ARGS.subject) && lc(row.subject) !== lc(hit.subject)) ||
+            (ARGS.from && lc(row.from) !== lc(hit.sender))) {
+          throw new Error('Mailbox changed during paging. Restart at offset 0.');
+        }
+        return row;
+      });
+      return { items: summaries, scope: scope, total: items.length };
+    }
     return { items: newestFirst(items, ARGS.count), scope: scope };
   `);
 }
@@ -470,31 +503,25 @@ async function listFolders() {
   return result ? JSON.parse(result) : [];
 }
 
-/**
- * Delete an email
- * @param {string} emailId - Email ID
- * @param {string} [folder] - Mailbox to look in first
- * @param {string} [account] - Mail account name
- * @returns {Promise<Object>} - Result
- */
-async function deleteEmail(emailId, folder = 'inbox', account = null) {
-  await runMailJSON(buildDeleteScript(emailId, folder, account));
-  return { success: true, message: 'Email deleted' };
+async function mailPage(args) {
+  return runMailJSON(buildSearchScript(args));
 }
 
 module.exports = {
+  mailPage,
   listEmails,
   readEmail,
   sendEmail,
   searchEmails,
   markAsRead,
   listFolders,
-  deleteEmail,
+  ...require('./local-actions').localActions({
+    jxa, lookupArgs, runMailJSON, selectMessage: FIND_MESSAGE + ANCHOR_MESSAGE
+  }),
   buildListScript,
   buildReadScript,
   buildSearchScript,
   buildMarkAsReadScript,
-  buildDeleteScript,
   BODY_SCAN,
   BODY_BUDGET_MS
 };

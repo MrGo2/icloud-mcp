@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Thanks to @dlaporte for reporting these workflows.
+
+- [#57](https://github.com/MrGo2/icloud-mcp/issues/57) adds optional paging beyond 50 results for Mail and Contacts in both modes.
+- [#58](https://github.com/MrGo2/icloud-mcp/issues/58) adds threaded replies, drafts, moves, Trash, flags and folder creation.
+- [#59](https://github.com/MrGo2/icloud-mcp/issues/59) adds attachment reads and sends, plus resumable reads of long messages.
+- [#60](https://github.com/MrGo2/icloud-mcp/issues/60) adds CLOUD search by date, recipient, flag and attachments across folders. Both modes can mark up to 100 messages read or unread at once.
+- The server exposes 49 tools by default and 26 with READ_ONLY=true.
+
 ## [2.3.3](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.3.3) — Faster Mail, Notes and Reminders on macOS
 
 - LOCAL Mail reads message IDs and read flags in bulk for `search-emails` with `unreadOnly`. If the mailbox changes during the lookup, it retries once.

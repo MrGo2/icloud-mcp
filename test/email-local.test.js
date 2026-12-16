@@ -160,6 +160,17 @@ check('no account: found without scanning, still reports iCloud', () => {
   assert(result.account === 'iCloud');
   assert(stats.bulk === 0 && stats.whose === 0, JSON.stringify(stats));
 });
+check('paged Mail ranks before slicing and counts all filtered matches', () => {
+  const accounts = world();
+  const work = accounts[1].mailboxes[0].messages;
+  [work[0], work[50]] = [work[50], work[0]];
+  const page = args => runScript(lc.buildSearchScript({ account:'Work', count:2, ...args }), accounts).result;
+  const later = page({offset:50});
+  assert(later.total === BIG && later.items[0].id === 97293 - 50);
+  const unread = page({offset:1, unreadOnly:true});
+  assert(unread.total === 2 && unread.items.length === 1 && unread.items[0].id === 97293 - 3000);
+  assert(page({offset:BIG}).items.length === 0);
+});
 check('message in another mailbox (Archive) is found', () => {
   const { result } = runScript(lc.buildReadScript(499, 'inbox', 'iCloud'), world());
   assert(result.id === 499 && result.mailbox === 'Archive', JSON.stringify(result).slice(0, 120));
@@ -421,10 +432,13 @@ check('mark-as-read sets the flag on the resolved message', () => {
   runScript(lc.buildMarkAsReadScript(30372, false, 'inbox', 'iCloud'), accounts);
   assert(accounts[0].mailboxes[0].messages[0].read === false);
 });
-check('delete targets the resolved message', () => {
+check('delete refuses a missing Trash folder without deleting any message', () => {
   const { mail, stats } = fakeMail(world());
-  vm.runInNewContext(lc.buildDeleteScript(30372), { Application: () => mail, JSON, Set, Math, String, Date, Error });
-  assert(stats.deleted === 30372);
+  let error;
+  try { vm.runInNewContext(lc.buildDeleteScript(30372), { Application: () => mail, JSON, Set, Math, String, Date, Error }); }
+  catch (e) { error = e; }
+  assert(error && /Trash/.test(error.message));
+  assert(stats.deleted == null);
 });
 
 console.log('\n' + '='.repeat(56));

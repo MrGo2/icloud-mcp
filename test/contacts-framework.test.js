@@ -226,6 +226,16 @@ test('LOCAL list counts, empty results and failure', async () => {
   });
   assert.equal(items(await call('list-contacts', { count: 1 })).length, 1);
   assert.equal(items(await call('list-contacts', { count: 50 })).length, 50);
+  const last = (await call('list-contacts', { count: 25, offset: 50 })).structuredContent;
+  assert.equal(last.totalAvailable, 60);
+  assert.equal(last.total, 10);
+  assert.equal(last.hasMore, false);
+  assert.equal(last.nextOffset, undefined);
+  const filtered = (await call('search-contacts', { query:'early', count:2, offset:50 })).structuredContent;
+  assert.equal(filtered.totalAvailable, 59);
+  assert.equal(filtered.nextOffset, 52);
+  assert.equal(filtered.items[0].url, 'early:50');
+  assert.equal(items(await call('list-contacts', { offset:60 })).length, 0);
   for (const count of [0, 51, 1.5, '2']) {
     assert.throws(() => call('list-contacts', { count }), z.ZodError);
     assert.throws(() => call('search-contacts', { count, query: 'early' }), z.ZodError);

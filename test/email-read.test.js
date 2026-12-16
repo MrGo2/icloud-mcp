@@ -91,10 +91,12 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
     await local.markAsRead('30372', false);
     assert(fake.store[0].read === false);
   });
-  await check('delete targets the resolved message', async () => {
+  await check('delete refuses a missing Trash folder without deleting any message', async () => {
     fake = fakeMail();
-    await local.deleteEmail('499');
-    assert(fake.state.deleted === 499);
+    let error;
+    try { await local.deleteEmail('499', 'Archive'); } catch (e) { error = e; }
+    assert(error && /Trash/.test(error.message));
+    assert(fake.state.deleted === null);
   });
   await check('a non-numeric id never reaches the script', async () => {
     fake = fakeMail();

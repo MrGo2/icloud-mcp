@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 42 tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 42 tools* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 49 tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 49 tools* | App-specific password |
 
 \* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to the 24 tools with `readOnlyHint: true` plus `set-mode`. Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to the 25 tools with `readOnlyHint: true` plus `set-mode`. Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -25,7 +25,7 @@ Use `set-mode` to switch between modes **without restarting**:
 
 | Service | Protocol | Tools |
 |---------|----------|-------|
-| **Email** | Mail.app (AppleScript) | 6 |
+| **Email** | Mail.app (JXA and AppleScript) | 13 |
 | **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 5 |
 | **Contacts** | Contacts framework (CNContactStore) | 8 |
 | **Reminders** | Reminders.app with optional EventKit reads | 7 |
@@ -137,14 +137,18 @@ icloud-mcp/
     └── error-handler.js
 ```
 
-## Tools (42 total by default)
+## Tools (49 total by default)
 
 ### Auth (3)
 - `about` - Server information
 - `check-auth-status` - Verify credentials
 - `set-mode` - Switch between LOCAL and CLOUD modes at runtime
 
-### Email (6)
+### Email (13)
+- `get-attachment` lists files or returns a 1-based selection
+- `reply-email` sends a threaded reply, `save-draft` saves without sending
+- `move-email`, `delete-email` (Trash only), `flag-email` and `create-folder` manage mail
+- Keep the folder and account with each message ref. Use offset 0 for Mail and Contacts paging. Advanced filters require CLOUD. See email/imap-search.js, email/triage.js, email/local-actions.js, email/attachments.js and email/compose.js.
 - `list-emails` - List emails from folder
 - `read-email` - Read email content
 - `send-email` - Send email

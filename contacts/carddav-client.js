@@ -105,12 +105,16 @@ async function listContacts(count = 25) {
  * Search contacts
  */
 async function searchContacts(query, count = 25) {
+  return (await contactPage(query, count, 0)).items;
+}
+
+async function contactPage(query, count, offset) {
   // Search the FULL contact list; capping before filtering missed anyone
   // past the first `count * 2` in alphabetical order (issue behind PR #4/#7)
   const allContacts = await fetchAllContacts();
-  const lowerQuery = query.toLowerCase();
+  const lowerQuery = query?.toLowerCase();
 
-  const matches = allContacts.filter(contact => {
+  const matches = query === undefined ? allContacts : allContacts.filter(contact => {
     const searchText = [
       contact.displayName,
       contact.firstName,
@@ -123,7 +127,7 @@ async function searchContacts(query, count = 25) {
     return searchText.includes(lowerQuery);
   });
 
-  return matches.slice(0, count);
+  return { items: matches.slice(offset, offset + count), total: matches.length };
 }
 
 /**
@@ -216,6 +220,7 @@ async function deleteContact(contactUrl) {
 }
 
 module.exports = {
+  contactPage,
   getClient,
   clearClient,
   getAddressBooks,

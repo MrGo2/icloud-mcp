@@ -93,7 +93,8 @@ const FRAMEWORK_CONTACTS = `
     return str(item.label) ? str($.CNLabeledValue.localizedStringForLabel(item.label)) || fallback : fallback;
   }
 
-  function summaries(count, query) {
+  function summaries(count, query, offset) {
+    let total = 0;
     const rows = [];
     const lower = query === undefined ? '' : query.toLowerCase();
     const digits = query === undefined ? '' : query.replace(/[^0-9]/g, '');
@@ -105,6 +106,8 @@ const FRAMEWORK_CONTACTS = `
           [row.name, row.organization, ...emails].some(value => value.toLowerCase().includes(lower)) ||
           phones.some(value => value.includes(query) ||
             (digits.length >= 6 && value.replace(/[^0-9]/g, '').includes(digits)))) {
+        total++;
+        if (offset !== undefined && (total <= offset || rows.length >= count)) return false;
         // Localize labels only for the contacts that will be returned.
         rows.push({
           ...row,
@@ -112,9 +115,9 @@ const FRAMEWORK_CONTACTS = `
           phones: phones.map((value, i) => ({ value, type: label(contact.phoneNumbers.objectAtIndex(i), 'phone') }))
         });
       }
-      return rows.length >= count;
+      return offset === undefined && rows.length >= count;
     });
-    return rows;
+    return offset === undefined ? rows : { items: rows, total };
   }
 
   function details(id) {
@@ -298,6 +301,10 @@ async function searchContacts(query, count = 25) {
   return runContacts('summaries(data.count, data.query)', { count, query });
 }
 
+async function contactPage(query, count, offset) {
+  return runContacts('summaries(data.count, data.query, data.offset)', { count, query, offset });
+}
+
 async function readContact(contactId) {
   return runContacts('details(data.id)', { id: contactId });
 }
@@ -404,6 +411,7 @@ async function listGroups(accountId = null) {
 }
 
 module.exports = {
+  contactPage,
   listContacts,
   searchContacts,
   readContact,

@@ -10,6 +10,9 @@ const localClient = require('./local-client');
 const { isLocalMode } = require('../mode');
 const { formatSuccess, formatError, withErrorHandler } = require('../utils/error-handler');
 const { listOutput, listResult } = require('../utils/schemas');
+const { offsetInput, pageOutput, pageResult, pageText } = require('../utils/paging');
+const attachments = require('./attachments');
+const triage = require('./triage');
 const { formatDate, formatRelative } = require('../utils/date-utils');
 const config = require('../config');
 
@@ -44,22 +47,39 @@ async function handleListEmails(args) {
   const count = Math.min(args.count || 25, config.DEFAULTS.MAX_RESULTS);
 
   const local = useLocalMail(args.account);
-  const emails = (local
-    ? await localClient.listEmails(folder, count, args.account)
-    : await cloudClient.listEmails(folder, count)
-  ).map(e => normalizeEmail(e, local));
-
-  if (emails.length === 0) {
-    return formatSuccess(`No emails found in ${folder}.`, listResult([]));
+  if (args.offset !== undefined) {
+    const page = local
+      ? await localClient.mailPage({ folder, count, account: args.account, offset: args.offset })
+      : await cloudClient.listEmailsPage(folder, count, args.offset);
+    return renderMessages(page.items, local, folder, null, page, args.offset, page.scope);
   }
+  const raw = local
+    ? await localClient.listEmails(folder, count, args.account)
+    : await cloudClient.listEmails(folder, count);
+  return renderMessages(raw, local, folder);
+}
 
+function renderMessages(raw, local, folder, search, page, offset = 0, scope) {
+  const emails = raw.map(e => normalizeEmail(e, local));
+  const result = pageResult(emails, offset, page);
+  if (scope) result.scope = scope;
+  const coverage = scope ? '\n\n' + describeScope(scope, !!search?.query) : '';
   const lines = emails.map((email, i) => {
     const unread = email.unread ? '[UNREAD] ' : '';
-    const date = formatRelative(new Date(email.date));
-    return `${i + 1}. ${unread}${email.subject}\n   From: ${email.from}${email.account ? `\n   Account: ${email.account}` : ''}\n   Date: ${date}\n   ${local ? 'ID' : 'UID'}: ${email.ref}`;
+    const detail = [
+      (offset + i + 1) + '. ' + unread + email.subject,
+      'From: ' + email.from,
+      email.account && 'Account: ' + email.account,
+      email.folder && 'Folder: ' + email.folder,
+      'Date: ' + formatRelative(new Date(email.date)),
+      (local ? 'ID: ' : 'UID: ') + email.ref
+    ];
+    return detail.filter(Boolean).join('\n   ');
   });
-
-  return formatSuccess(`Emails in ${folder} (${emails.length}):\n\n${lines.join('\n\n')}`, listResult(emails));
+  const title = search ? 'Search results' : 'Emails';
+  const empty = search ? 'No emails found matching your search criteria in ' : 'No emails found in ';
+  const text = lines.length ? title + ' in ' + folder + ' (' + emails.length + '):\n\n' + lines.join('\n\n') : empty + folder + '.';
+  return formatSuccess(text + coverage + pageText(result), result);
 }
 
 /**
@@ -78,15 +98,28 @@ async function handleReadEmail(args) {
     : await cloudClient.readEmail(args.uid, folder);
 
   // Mail.app returns the body as `body`; mailparser returns `text`.
-  let body = email.text || email.body || '';
-  if (body.length > config.DEFAULTS.EMAIL_BODY_MAX_LENGTH) {
-    body = body.substring(0, config.DEFAULTS.EMAIL_BODY_MAX_LENGTH) + '\n... (truncated)';
+  const source = email.text || email.body || '';
+  const offset = args.offset ?? 0;
+  if (offset > source.length || /[\uDC00-\uDFFF]/.test(source.charAt(offset))) {
+    throw new Error('Invalid body offset. Use the next offset returned by read-email.');
   }
-
-  const attachments = email.attachments || [];
-  const attachmentInfo = attachments.length > 0
-    ? `\n\nAttachments (${attachments.length}):\n${attachments.map(a => `- ${a.filename}${a.size ? ` (${Math.round(a.size / 1024)}KB)` : ''}`).join('\n')}`
-    : '';
+  let end = Math.min(source.length, offset + config.DEFAULTS.EMAIL_BODY_MAX_LENGTH);
+  if (end < source.length && /[\uDC00-\uDFFF]/.test(source.charAt(end))) end--;
+  let body = source.slice(offset, end);
+  if (end < source.length) body += '\n... (truncated) Next offset: ' + end;
+  let files = email.attachments || [];
+  let attachmentInfo = '';
+  if (local && email.attachmentCount > 0) {
+    try {
+      files = await attachments.localAttachmentInfo(args.uid, folder, args.account);
+    } catch {
+      attachmentInfo = '\n\nAttachment details unavailable. Retry with get-attachment.';
+    }
+  }
+  if (files.length) {
+    attachmentInfo = '\n\nAttachments (' + files.length + '):\n' + files.map((a, i) =>
+      (i + 1) + '. ' + (a.filename || 'Unnamed attachment') + (a.size ? ' (' + Math.round(a.size / 1024) + 'KB)' : '')).join('\n');
+  }
 
   return formatSuccess(
     `Subject: ${email.subject}
@@ -115,14 +148,19 @@ async function handleSendEmail(args) {
     return formatError(new Error('Body is required'));
   }
 
-  const result = await (isLocalMode() ? localClient : smtpClient).sendEmail({
+  const local = isLocalMode();
+  const message = {
     to: args.to,
     cc: args.cc,
     bcc: args.bcc,
     subject: args.subject,
     body: args.body,
     isHtml: args.isHtml || false
-  });
+  };
+  if (args.attachments?.length) message.attachments = attachments.decodeAttachments(args.attachments);
+  const result = local && message.attachments
+    ? await localClient.composeLocal(message, false)
+    : await (local ? localClient : smtpClient).sendEmail(message);
 
   if (!result.success) return formatError(new Error('Failed to send email'));
 
@@ -158,36 +196,24 @@ async function handleSearchEmails(args) {
   if (args.unreadOnly) criteria.unseen = true;
 
   const local = useLocalMail(args.account);
-  let raw;
-  let scope;
-  if (local) {
-    ({ items: raw, scope } = await localClient.searchEmails({
-      query: args.query,
-      from: args.from,
-      subject: args.subject,
-      folder,
-      count,
-      account: args.account,
-      unreadOnly: !!args.unreadOnly
-    }));
-  } else {
-    raw = await cloudClient.searchEmails(criteria, folder, count);
+  const filters = ['since', 'before', 'to', 'hasAttachment', 'flaggedOnly', 'allFolders'];
+  const advanced = filters.filter(key => args[key] !== undefined &&
+    (args[key] !== false || key === 'hasAttachment'));
+  if (local && advanced.length) throw new Error('These filters require CLOUD mode: ' + advanced.join(', '));
+  if (args.allFolders && args.folder !== undefined) throw new Error('Choose either folder or allFolders.');
+  if (args.since && args.before && args.since >= args.before) throw new Error('since must be earlier than before.');
+  for (const key of advanced) criteria[key] = args[key];
+  const options = { query: args.query, from: args.from, subject: args.subject,
+    folder, count, account: args.account, unreadOnly: !!args.unreadOnly };
+  if (args.offset !== undefined || advanced.length) {
+    const offset = args.offset ?? 0;
+    const page = local ? await localClient.mailPage({ ...options, offset })
+      : await cloudClient.searchEmailsPage(criteria, folder, count, offset);
+    return renderMessages(page.items, local, args.allFolders ? 'all folders' : folder, args, page, offset, page.scope);
   }
-  const emails = raw.map(e => normalizeEmail(e, local));
-  const coverage = scope ? `\n\n${describeScope(scope, !!args.query)}` : '';
-  const structured = scope ? { ...listResult(emails), scope } : listResult(emails);
-
-  if (emails.length === 0) {
-    return formatSuccess(`No emails found matching your search criteria in ${folder}.${coverage}`, structured);
-  }
-
-  const lines = emails.map((email, i) => {
-    const unread = email.unread ? '[UNREAD] ' : '';
-    const date = formatRelative(new Date(email.date));
-    return `${i + 1}. ${unread}${email.subject}\n   From: ${email.from}${email.account ? `\n   Account: ${email.account}` : ''}\n   Date: ${date}\n   ${local ? 'ID' : 'UID'}: ${email.ref}`;
-  });
-
-  return formatSuccess(`Search results in ${folder} (${emails.length}):\n\n${lines.join('\n\n')}${coverage}`, structured);
+  const { items, scope } = local ? await localClient.searchEmails(options)
+    : { items: await cloudClient.searchEmails(criteria, folder, count) };
+  return renderMessages(items, local, folder, args, null, 0, scope);
 }
 
 /**
@@ -210,20 +236,29 @@ function describeScope(scope, bodySearch) {
  * Handler: Mark as read
  */
 async function handleMarkAsRead(args) {
-  if (!args.uid) {
-    return formatError(new Error('Email UID is required'));
-  }
-
+  const local = useLocalMail(args.account);
+  if ((args.uid === undefined) === (args.uids === undefined)) throw new Error('Provide exactly one of uid or uids.');
   const folder = args.folder || 'inbox';
   const isRead = args.isRead !== false;
-
-  if (useLocalMail(args.account)) {
-    await localClient.markAsRead(args.uid, isRead, folder, args.account);
+  const input = args.uids ?? args.uid;
+  const ids = [...new Set(z.array(triage.handle).min(1).max(100).parse(Array.isArray(input) ? input : [input]))];
+  if (!local && ids.length > 1) {
+    await cloudClient.markMany(ids, folder, isRead);
+  } else if (local) {
+    let completed = 0;
+    for (const id of ids) {
+      try { await localClient.markAsRead(id, isRead, folder, args.account); }
+      catch (error) {
+        if (ids.length === 1) throw error;
+        throw new Error(completed + ' of ' + ids.length + ' changes confirmed. Check the mailbox before retrying.');
+      }
+      completed++;
+    }
   } else {
-    await cloudClient.markAsRead(args.uid, folder, isRead);
+    await cloudClient.markAsRead(ids[0], folder, isRead);
   }
-
-  return formatSuccess(`Email ${args.uid} marked as ${isRead ? 'read' : 'unread'}.`);
+  const label = ids.length === 1 ? 'Email ' + ids[0] : ids.length + ' emails';
+  return formatSuccess(label + ' marked as ' + (isRead ? 'read' : 'unread') + '.');
 }
 
 /**
@@ -241,14 +276,18 @@ async function handleListFolders() {
 
 // Tool definitions
 const emailTools = [
+  ...triage.tools,
+  ...attachments.tools,
+  ...require('./compose').tools,
   {
     name: 'list-emails',
-    outputSchema: listOutput('Emails'),
+    outputSchema: { ...pageOutput('Emails'), scope: z.array(z.looseObject({})).optional() },
     title: 'List Emails',
     description: 'Lists the newest emails in a folder (default: inbox). In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account.',
     inputSchema: {
       folder: z.string().optional().describe('Email folder (inbox, sent, drafts, trash, archive, junk)'),
       account: z.string().optional().describe('Mail account name (from list-folders). Omit to merge all local accounts. CLOUD rejects this filter.'),
+      offset: offsetInput,
       count: z.number().int().min(1).max(50).optional().describe('Number of emails to retrieve (default: 25, max: 50)')
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
@@ -257,8 +296,9 @@ const emailTools = [
   {
     name: 'read-email',
     title: 'Read Email',
-    description: 'Reads the full content of an email by UID (the ref from list-emails or search-emails).',
+    description: 'Reads one body chunk by UID (the ref from list-emails or search-emails). Follow Next offset for more and use get-attachment for files.',
     inputSchema: {
+      offset: z.number().int().nonnegative().optional().describe('Resume a long body at the UTF-16 offset returned by read-email.'),
       uid: z.string().describe('Email handle: the UID from list-emails in cloud mode, or the message ID in local mode'),
       folder: z.string().optional().describe('Email folder (default: inbox)'),
       account: z.string().optional().describe('Mail account name. Restricts local lookup to this account. CLOUD rejects this filter.')
@@ -276,6 +316,7 @@ const emailTools = [
       bcc: z.string().optional().describe('BCC recipient(s), comma-separated'),
       subject: z.string().describe('Email subject'),
       body: z.string().describe('Email body content'),
+      attachments: attachments.attachmentSchema,
       isHtml: z.boolean().optional().describe('Whether the body is HTML (default: false)')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
@@ -284,12 +325,19 @@ const emailTools = [
   {
     name: 'search-emails',
     outputSchema: {
-      ...listOutput('Matching emails'),
+      ...pageOutput('Matching emails'),
       scope: z.array(z.looseObject({})).optional().describe('Local mode: per mailbox, how many messages were checked and how many bodies were searched')
     },
     title: 'Search Emails',
-    description: `Searches one mail folder (inbox by default) by free text, sender, subject and unread state; the filters combine as AND. Results carry the same summary fields as list-emails, including the ref handle that read-email and mark-as-read take. In local mode, from, subject and unreadOnly cover the whole mailbox; query checks subjects and, within a time budget, bodies among the newest ${localClient.BODY_SCAN}. The result says what was searched. Pass account to search one Mail account.`,
+    description: `Searches a mail folder (inbox by default) or all CLOUD folders by free text, sender, subject and unread state; the filters combine as AND. Results carry the same summary fields as list-emails, including the ref handle that read-email and mark-as-read take. In local mode, from, subject and unreadOnly cover the whole mailbox; query checks subjects and, within a time budget, bodies among the newest ${localClient.BODY_SCAN}. The result says what was searched. Pass account to search one Mail account.`,
     inputSchema: {
+      offset: offsetInput,
+      since: z.iso.date().optional().describe('CLOUD inclusive IMAP date (YYYY-MM-DD)'),
+      before: z.iso.date().optional().describe('CLOUD exclusive IMAP date (YYYY-MM-DD)'),
+      to: z.string().min(1).optional().describe('CLOUD recipient filter'),
+      hasAttachment: z.boolean().optional().describe('CLOUD filter for presence or absence of attachments'),
+      flaggedOnly: z.boolean().optional().describe('CLOUD flagged messages only'),
+      allFolders: z.boolean().optional().describe('CLOUD search across mailboxes. Omit folder and retain each result’s folder with its ref.'),
       query: z.string().optional().describe('Text to search in email content'),
       from: z.string().optional().describe('Filter by sender'),
       subject: z.string().optional().describe('Filter by subject'),
@@ -304,9 +352,10 @@ const emailTools = [
   {
     name: 'mark-as-read',
     title: 'Mark Email Read/Unread',
-    description: 'Marks an email as read or unread',
+    description: 'Mark one or up to 100 messages from the same folder and account as read or unread. Provide uid or uids.',
     inputSchema: {
-      uid: z.string().describe('Email handle: the UID from list-emails in cloud mode, or the message ID in local mode'),
+      uid: z.union([triage.handle, z.array(triage.handle).min(1).max(100)]).optional(),
+      uids: z.array(triage.handle).min(1).max(100).optional(),
       folder: z.string().optional().describe('Email folder (default: inbox)'),
       account: z.string().optional().describe('Local Mail account name. CLOUD rejects this filter.'),
       isRead: z.boolean().optional().describe('Mark as read (true) or unread (false). Default: true')

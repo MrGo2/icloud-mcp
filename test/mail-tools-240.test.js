@@ -1,0 +1,84 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { z } = require('zod');
+const { setMode } = require('../mode');
+const cloud = require('../email/imap-client');
+const local = require('../email/local-client');
+const { emailTools } = require('../email');
+const tool = name => emailTools.find(t => t.name === name);
+const call = (name, args) => tool(name).handler(z.object(tool(name).inputSchema).parse(args));
+
+test('#59 long bodies can be reassembled across a Unicode boundary', async t => {
+  setMode('cloud');
+  const body = 'a'.repeat(49999) + '🌍end';
+  t.mock.method(cloud, 'readEmail', async () => ({ text: body, date: new Date(), uid: 1 }));
+  const first = await call('read-email', { uid: '1' });
+  assert.match(first.content[0].text, /next offset: 49999/i);
+  const second = await call('read-email', { uid: '1', offset: 49999 });
+  assert.ok(second.content[0].text.endsWith('🌍end'));
+  assert.equal((await call('read-email', { uid:'1', offset: 50000 })).isError, true);
+});
+
+test('#57 offset=0 opts into paging without changing total', async t => {
+  setMode('cloud');
+  t.mock.method(cloud, 'listEmailsPage', async (folder, count, offset) => {
+    assert.equal(offset, 50);
+    return { items: [{ uid: 5, date: new Date() }], total: 52 };
+  });
+  const result = await call('list-emails', { count: 1, offset: 50 });
+  const { total, totalAvailable, nextOffset } = result.structuredContent;
+  assert.deepEqual([total,totalAvailable,nextOffset],[1,52,51]);
+});
+
+test('#60 advanced filters reach CLOUD and folder is visible to text clients', async t => {
+  setMode('cloud');
+  t.mock.method(cloud, 'searchEmailsPage', async criteria => {
+    assert.equal(criteria.flaggedOnly, true);
+    assert.equal(criteria.since, '2026-11-01');
+    assert.equal(criteria.allFolders, true);
+    assert.equal(criteria.hasAttachment, true);
+    return { items: [{ uid: 8, date: new Date(), folder: 'Sent Messages' }], total: 1 };
+  });
+  const args = { allFolders: true, since: '2026-11-01', before: '2026-12-01', flaggedOnly: true, hasAttachment: true };
+  const result = await call('search-emails', args);
+  assert.match(result.content[0].text, /Folder: Sent Messages/);
+  assert.equal((await call('search-emails',{...args,folder:'inbox'})).isError,true);
+  assert.equal((await call('search-emails',{...args,before:args.since})).isError,true);
+});
+
+test('#60 validate the entire batch before changing any message', async t => {
+  setMode('cloud');
+  const mark = t.mock.method(cloud,'markMany',async () => true);
+  assert.equal((await call('mark-as-read',{uids:['1','2','1'],isRead:false})).isError,undefined);
+  assert.deepEqual(mark.mock.calls[0].arguments,[['1','2'],'inbox',false]);
+  assert.equal((await call('mark-as-read',{uid:'1',uids:['2']})).isError,true);
+  assert.equal(mark.mock.callCount(),1);
+});
+
+test('#58 never route a LOCAL account to CLOUD writes', async t => {
+  setMode('cloud');
+  for (const [name, method] of [['delete-email','deleteEmail'],['flag-email','flagEmail'],['move-email','moveEmail'],['create-folder','createFolder']]) {
+    const mutate = t.mock.method(cloud,method,async () => true);
+    const result = await call(name,{ account:'Work', uid:'1',flagged:true,destination:'Archive',name:'Archive' });
+    assert.equal(result.isError,true);
+    assert.equal(mutate.mock.callCount(),0);
+  }
+});
+
+test('folder names preserve spaces when acting on a CLOUD UID', async t => {
+  setMode('cloud');
+  const flag = t.mock.method(cloud, 'flagEmail', async () => ({success:true,message:'ok'}));
+  assert.ok(!(await call('flag-email', { uid:'7', folder:'Archive ', flagged:true })).isError);
+  assert.equal(flag.mock.calls[0].arguments[1], 'Archive ');
+});
+
+test('LOCAL batch stops on first failure and reports confirmed count', async t => {
+  setMode('local');
+  const mark = t.mock.method(local, 'markAsRead', async id => {
+    if (id === '2') throw Error('missing');
+  });
+  const result = await call('mark-as-read', {uids:['1','2','3']});
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /1 of 3/);
+  assert.equal(mark.mock.calls.length, 2);
+});

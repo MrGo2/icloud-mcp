@@ -16,11 +16,11 @@
 
 Ask your AI assistant to check your calendar, find an email or turn a note into reminders. Connect **seven Apple apps on a Mac** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from Windows, Linux or macOS.
 
-[Quick start](#quick-start) · [Choose a mode](#features) · [All 42 tools](#tools) · [Permissions](#permissions-and-troubleshooting) · [Changelog](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md)
+[Quick start](#quick-start) · [Choose a mode](#features) · [All 49 tools](#tools) · [Permissions](#permissions-and-troubleshooting) · [Changelog](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md)
 
 ## Quick start
 
-On a Mac with Node.js 20 or newer, run **one** of these commands in Terminal. Both start in [read-only mode](#read-only-mode) with 25 tools.
+On a Mac with Node.js 20 or newer, run **one** of these commands in Terminal. Both start in [read-only mode](#read-only-mode) with 26 tools.
 
 **Codex**
 
@@ -37,7 +37,7 @@ claude mcp add --transport stdio icloud --env READ_ONLY=true -- npx -y mcp-iclou
 [![Install with NPX in VS Code](https://img.shields.io/badge/VS_Code-NPM-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=icloud&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mcp-icloud%22%5D%7D)
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=icloud&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1jcC1pY2xvdWQiXX0=)
 
-The VS Code and Cursor buttons use the default 42 tools, including actions that can send or delete data. For other setups, see [Claude Desktop](#claude-desktop), [cloud setup](#cloud-setup) or the [full installation guide](#installation).
+The VS Code and Cursor buttons use the default 49 tools, including actions that can send or delete data. For other setups, see [Claude Desktop](#claude-desktop), [cloud setup](#cloud-setup) or the [full installation guide](#installation).
 
 **Check the connection.** Open a new session and ask “Use the icloud `about` tool. Which mode is active?” On a Mac, expect LOCAL. Then try “List my meetings for tomorrow.” Approve Calendar access when macOS prompts you.
 
@@ -63,7 +63,7 @@ LOCAL uses macOS permissions. CLOUD needs an [app-specific password](#app-specif
 
 <img src="https://raw.githubusercontent.com/MrGo2/icloud-mcp/main/assets/demo.gif" alt="Claude creating a note, a reminder and a calendar event through icloud-mcp" width="100%">
 
-By default, the server exposes 42 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output.
+By default, the server exposes 49 tools across Email, Calendar, Contacts, Reminders, Notes, Messages and Safari. Each tool carries a typed schema, a human title and behavioural annotations, and every `list-*` tool returns machine-readable `structuredContent` alongside its text output.
 
 ## Access and security model
 
@@ -77,7 +77,7 @@ Every tool argument is validated against a zod schema before the handler runs. A
 
 ### Read-only mode
 
-Set `READ_ONLY=true` in the server environment or its `.env` file and restart the server. Only the exact lowercase value `true` enables this mode. At startup the server registers 25 tools, the 24 marked `readOnlyHint: true` and one exception, `set-mode`. Excluded tools such as `send-email` and `delete-event` are absent from `tools/list` and cannot be called by name.
+Set `READ_ONLY=true` in the server environment or its `.env` file and restart the server. Only the exact lowercase value `true` enables this mode. At startup the server registers 26 tools, the 25 marked `readOnlyHint: true` and one exception, `set-mode`. Excluded tools such as `send-email` and `delete-event` are absent from `tools/list` and cannot be called by name.
 
 `set-mode` switches between LOCAL and CLOUD without changing user data. The same read-only filter stays in effect across mode switches. Restart the server after changing `READ_ONLY`.
 
@@ -284,16 +284,35 @@ Tools marked local only return an error in cloud mode, because the iCloud protoc
   - Switches between local and cloud without restarting
   - Input: `mode` (string, `local` or `cloud`)
 
+### Paging through mail and contacts
+
+For `list-emails`, `search-emails`, `list-contacts` and `search-contacts`, start with `{"count":25,"offset":0}` and supply any search filters. Repeat with the same filters and the returned `nextOffset` until `hasMore` is false. Each page holds up to 50 items. In structured results, `total` counts this page and `totalAvailable` counts matches in the reported scope. Check LOCAL search coverage. Live changes can shift page boundaries. Omit the offset for the original single-page calls.
+
 ### Email
 
-- **list-emails**: `folder` (string, optional), `count` (number, optional, max 50)
-- **read-email**: `uid` (string), `folder` (string, optional)
-- **send-email**: `to`, `subject`, `body` (strings); `cc`, `bcc` (strings, optional); `isHtml` (boolean, optional, cloud mode only)
-- **search-emails**: `query`, `from`, `subject`, `folder` (strings, optional), `unreadOnly` (boolean, optional), `count` (number, optional)
-- **mark-as-read**: `uid` (string), `folder` (string, optional), `isRead` (boolean, optional)
-- **list-folders**: no input
+Copy the message’s `ref` into `uid` and keep its folder and LOCAL account together. The same UID can identify different messages in different IMAP folders. Copy folder names exactly, including any `imap:` prefix. After a move, look up the message again in its destination.
 
-In LOCAL mode, pass an optional `account` name from `list-folders` to `list-emails`, `search-emails`, `read-email` or `mark-as-read`. CLOUD rejects `account` before any IMAP call, even for an empty string. After switching to CLOUD, omit the field and use a UID from the current IMAP folder for reading or marking. In LOCAL mode, omitting the filter lets list and search merge matching mailboxes across accounts, newest first. Search combines filters with AND and returns up to 50 results (default 25). Sender, subject and unread filters can reach the entire mailbox. A free-text `query` checks subjects throughout, but only checks bodies among the newest 20 messages per mailbox. Mail stops starting body reads after a shared 10-second budget. A read already in progress can take longer. Check the reported coverage and skipped accounts before concluding there are no matches. CLOUD delegates free text to IMAP TEXT.
+| Tool | How to use it |
+|---|---|
+| **list-folders** | List available mailboxes and LOCAL accounts. |
+| **list-emails** | Optional `folder` (defaults to inbox), `count` and `offset`. |
+| **search-emails** | Add `query`, `from`, `subject` or `unreadOnly` to the list options. See CLOUD filters below. |
+| **read-email** | Supply `uid` and optional `folder`. For bodies over 50,000 UTF-16 units, pass the printed next `offset` to resume. |
+| **get-attachment** | Supply the same message details to list files. Add `index` starting at 1 for text, an image or an embedded resource (up to 10 MiB per file). |
+| **send-email** | Send immediately with `to`, `subject`, `body` and optional `cc`, `bcc`, `attachments` and CLOUD-only `isHtml`. |
+| **save-draft** | Use the send fields with optional recipients. Saves for review without sending. |
+| **reply-email** | Send immediately with `uid`, `folder` and `body`. Optionally add `replyAll` or `attachments`. LOCAL uses Mail’s reply preferences. CLOUD quotes the original text and requires its Message-ID for threading. |
+| **mark-as-read** | Use one `uid` or up to 100 `uids` from one folder and account. Set `isRead` to false for unread. LOCAL stops on the first failure and reports confirmed changes. |
+| **flag-email** | Set `flagged` to true or false for a message. |
+| **move-email** | Supply `uid`, source `folder` and an existing `destination` in the same account. |
+| **delete-email** | Move to Trash only. CLOUD tries a single UID MOVE even when unadvertised. A rejection stops the operation without a copy or expunge fallback. |
+| **create-folder** | Supply `name` and, for multiple LOCAL accounts, `account`. |
+
+For outgoing attachments, supply an array of objects with `filename`, padded base64 `data` and optional MIME `contentType`. The limit is 20 files and 10 MiB combined after decoding. File paths are unsupported. Mail.app needs the message source downloaded for attachment reads.
+
+**CLOUD filters** include `to`, `flaggedOnly`, `hasAttachment` (true or false), inclusive `since` and exclusive `before` dates (YYYY-MM-DD). To find attachments across folders, try `{"allFolders":true,"since":"2026-12-15","before":"2026-12-16","hasAttachment":true,"offset":0}`. Omit `folder` with `allFolders`. Single-folder pages use mailbox order, newest first. Cross-folder results use IMAP receipt time. Global and attachment searches may scan many batches of metadata for an exact count. Narrow the date range and select one folder when possible.
+
+In LOCAL mode, pass an optional `account` name from `list-folders` to list, search and message-specific tools. CLOUD rejects `account` before any IMAP call, even for an empty string. After switching to CLOUD, omit the field and use a UID from the current IMAP folder for reading or marking. In LOCAL mode, omitting the filter lets list and search merge matching mailboxes across accounts, newest first. Search combines filters with AND and returns up to 50 results (default 25). Sender, subject and unread filters can reach the entire mailbox. A free-text `query` checks subjects throughout, but only checks bodies among the newest 20 messages per mailbox. Mail stops starting body reads after a shared 10-second budget. A read already in progress can take longer. Check the reported coverage and skipped accounts before concluding there are no matches. CLOUD delegates free text to IMAP TEXT.
 
 `send-email` sends immediately. Mail.app sends plain text and returns no message ID. CLOUD submits once over SMTP and returns a Message-ID only when SMTP accepts every recipient. Partial acceptance reports accepted and rejected counts without addresses or a Message-ID. **Do not resend** after partial acceptance. If a transport error leaves delivery unconfirmed, check delivery before retrying. SMTP acceptance does not guarantee delivery. By default the server then saves a copy with Bcc in Sent via IMAP. If filing fails, check Sent and **do not resend**. Disable filing if your provider already saves a copy.
 
@@ -386,7 +405,7 @@ Reading requires the [`imsg`](https://github.com/steipete/imsg) CLI and Full Dis
 
 ### Tool annotations (MCP hints)
 
-Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `about` and `check-auth-status`, are marked read-only. Ten tools carry `destructiveHint`: the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the three in-place updates (`update-contact`, `update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `update-contact`, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event`, `update-contact` and `set-mode` are marked idempotent.
+Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `about` and `check-auth-status`, are marked read-only. Fourteen tools carry `destructiveHint`: the four Mail actions (`reply-email`, `flag-email`, `move-email`, `delete-email`), the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the three in-place updates (`update-contact`, `update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `update-contact`, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `flag-email`, `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event`, `update-contact` and `set-mode` are marked idempotent.
 
 ## Development
 

@@ -39,24 +39,45 @@ function createTransporter() {
   });
 }
 
-/**
- * Send an email
- */
-async function sendEmail({ to, cc, bcc, subject, body, isHtml = false }) {
-  const transporter = createTransporter();
-
-  const mailOptions = {
+function messageOptions({ to, cc, bcc, subject, body, isHtml, attachments, inReplyTo, references }) {
+  return {
     from: resolveFrom(),
+    disableFileAccess: true,
+    disableUrlAccess: true,
     // Fixed here so the Sent copy, built separately when there is a Bcc, gets
     // the identical Date header.
     date: new Date(),
     to,
+    cc,
+    bcc,
     subject,
+    attachments,
+    inReplyTo,
+    references,
     [isHtml ? 'html' : 'text']: body
   };
+}
 
-  if (cc) mailOptions.cc = cc;
-  if (bcc) mailOptions.bcc = bcc;
+async function saveDraft(message) {
+  const draft = new MailComposer(messageOptions(message)).compile();
+  draft.keepBcc = true;
+  const raw = await draft.build();
+  try {
+    await imapClient.appendToFolder(raw, 'drafts', ['\\Draft', '\\Seen']);
+  } catch (error) {
+    if (error.message === 'UNAUTHORIZED') throw error;
+    throw new Error('Draft save unconfirmed. Check Drafts before retrying.');
+  }
+  return { success: true };
+}
+
+/**
+ * Send an email
+ */
+async function sendEmail(message) {
+  const transporter = createTransporter();
+  const mailOptions = messageOptions(message);
+  const { bcc } = mailOptions;
 
   // Compile the MIME message once and transmit exactly those bytes. A raw
   // message carries no envelope, so take it from the compiled node: MailComposer
@@ -107,8 +128,7 @@ async function sendEmail({ to, cc, bcc, subject, body, isHtml = false }) {
       throw new Error('UNAUTHORIZED');
     }
     // Transport errors can quote rejected envelope recipients, including Bcc.
-    if (bcc) throw new Error('SMTP delivery unconfirmed. Check delivery before retrying.');
-    throw error;
+    throw new Error('SMTP delivery unconfirmed. Check delivery before retrying.');
   }
 }
 
@@ -131,5 +151,7 @@ async function verifyConnection() {
 
 module.exports = {
   sendEmail,
+  saveDraft,
+  resolveFrom,
   verifyConnection
 };

@@ -39,8 +39,11 @@ credentials at all.
 
 ## What is kept
 
-Nothing. The server is stateless: no database, no cache, no files written.
-When it stops, nothing of yours remains in it.
+The server keeps no database or persistent message cache. To attach files
+in LOCAL mode, it writes the supplied bytes to private temporary files for
+Mail.app and removes the directory after the operation, including on errors.
+An abrupt shutdown can leave temporary files behind. Mail.app and iCloud
+retain messages, drafts and attachments according to your account settings.
 
 ## Third parties
 
