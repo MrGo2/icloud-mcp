@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [2.3.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.3.2)
 
 - [#53](https://github.com/MrGo2/icloud-mcp/issues/53) Preserve UTF-8 characters in CLOUD mail headers when listing or searching messages.
 - [#54](https://github.com/MrGo2/icloud-mcp/issues/54) Use the configured time zone for CLOUD timed event creation and edits when the input omits an offset. Ask for an offset if the local time is ambiguous or missing.
