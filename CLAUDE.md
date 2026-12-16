@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 49 tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 49 tools* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 51 tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 51 tools* | App-specific password |
 
 \* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to the 25 tools with `readOnlyHint: true` plus `set-mode`. Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to the 27 tools with `readOnlyHint: true` plus `set-mode`. Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -26,8 +26,8 @@ Use `set-mode` to switch between modes **without restarting**:
 | Service | Protocol | Tools |
 |---------|----------|-------|
 | **Email** | Mail.app (JXA and AppleScript) | 13 |
-| **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 5 |
-| **Contacts** | Contacts framework (CNContactStore) | 8 |
+| **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 6 |
+| **Contacts** | Contacts framework (CNContactStore) | 9 |
 | **Reminders** | Reminders.app with optional EventKit reads | 7 |
 | **Notes** | Notes.app (AppleScript) | 5 |
 | **Messages** | Messages.app + `imsg` CLI | 4 |
@@ -137,7 +137,7 @@ icloud-mcp/
     └── error-handler.js
 ```
 
-## Tools (49 total by default)
+## Tools (51 total by default)
 
 ### Auth (3)
 - `about` - Server information
@@ -160,7 +160,9 @@ LOCAL list, search, read and mark accept `account` from `list-folders`. LOCAL li
 
 LOCAL sends plain text via Mail.app. CLOUD submits once using the login address or an authorized `ICLOUD_FROM_ADDRESS` and optional `ICLOUD_FROM_NAME`. Only full SMTP acceptance returns a Message-ID. Partial acceptance reports counts without recipient addresses. Never resend after partial acceptance. Check delivery before retrying an unconfirmed submission. Unless `ICLOUD_SAVE_TO_SENT=false`, IMAP APPEND saves a copy retaining Bcc. A filing warning after SMTP acceptance must never trigger resubmission.
 
-### Calendar (5)
+### Calendar (6)
+- `read-event` - CLOUD only. Use the event ref to retrieve details, attendees, alarms and recurrence exceptions.
+- CLOUD supports `query` on list, plus `alertMinutes`, `showAs` and `status` on create and update. See [calendar details](docs/calendar.md).
 - `list-events` - List upcoming events. LOCAL reads EventKit when the host has
   full Calendars access (one store query, ~0.1 s on 26 calendars), requesting it
   once per process if undecided (polled, 25 s cap). Denied, restricted or no
@@ -180,8 +182,8 @@ LOCAL sends plain text via Mail.app. CLOUD submits once using the login address 
   discarded candidates per series per request. Included occurrences do not count toward that limit.
 - `list-calendars` - List calendars
 - `create-event` - Create event
-- `update-event` - Edit the series by `ref` passed as `eventUrl`
-- `delete-event` - LOCAL series deletion requires full EventKit Calendars access. The Calendar.app
+- `update-event` - Pass `ref` as `eventUrl`. In CLOUD, use the original `recurrenceId` as `occurrence` to edit one instance.
+- `delete-event` - In CLOUD, pass `occurrence` for one instance or `deleteSeries: true` to remove the entire series. LOCAL series deletion requires full EventKit Calendars access. The Calendar.app
   fallback only deletes nonrecurring events. Never repeat an unconfirmed EventKit deletion
   automatically. Check Calendar first.
 
@@ -191,8 +193,9 @@ the event and review changes before another write. There is no automatic retry.
 
 Create and update accept `allDay` (date-only, exclusive end) and `recurrence` (RRULE value). Empty recurrence removes the rule. LOCAL tries EventKit, then Calendar.app, then a reported single-occurrence rule if clearing fails. CLOUD needs both dates when toggling all-day and rejects schedule or rule edits with detached instances, EXDATE, RDATE or EXRULE. A CalDAV URL identifies the entire series for edits and deletion.
 
-### Contacts (8)
-- `list-contacts` - List contacts
+### Contacts (9)
+- `get-photo` - Read a contact photo in either mode.
+- `list-contacts` - Filter birthdays with `birthdayFrom` and `birthdayTo` before paging.
 - `search-contacts` - Search contacts
 - `read-contact` - Get contact details
 - `create-contact` - Create contact. LOCAL accepts `accountId` from

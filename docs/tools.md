@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Tools](tools.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-The server registers 49 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 26. Use the same tool names in both modes.
+The server registers 51 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 28. Use the same tool names in both modes.
 
 [Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only)
 
@@ -56,7 +56,10 @@ In LOCAL mode, pass an optional `account` name from `list-folders` to list, sear
 
 ## Calendar
 
-- **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`
+See [CLOUD calendar operations](calendar.md) for single occurrences, alerts, availability and status.
+
+- **read-event** (CLOUD) returns attendees, alarms and series details for an `eventUrl`.
+- **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`. In CLOUD, use `query` to search titles, locations and notes.
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
@@ -74,7 +77,7 @@ CalDAV and EventKit page occurrences in start order across calendars. A series c
 
 Both create and update accept `allDay` and `recurrence`. For all-day events use YYYY-MM-DD dates with an exclusive end. For recurrence pass an RRULE without its prefix, for example `FREQ=WEEKLY;BYDAY=MO,WE`. Use a date for all-day UNTIL and a UTC date-time for timed UNTIL. An empty rule on update removes recurrence. LOCAL tries EventKit and then Calendar.app. If Calendar.app cannot clear the rule, the server reports a single-occurrence fallback (`FREQ=DAILY;COUNT=1`).
 
-Use the event's `ref` as `eventUrl`. Updates and deletions affect the **whole series**. CLOUD updates are experimental. Supply both start and end when switching between timed and all-day. CalDAV refuses schedule or rule changes on series with detached instances, EXDATE, RDATE or EXRULE. Use Calendar for those changes.
+Use the event's `ref` as `eventUrl`. In CLOUD, copy the original `recurrenceId` into `occurrence` to update or delete a single instance. Without it, updates target the master and deleting a series requires `deleteSeries: true`. LOCAL changes apply to the whole series. CLOUD updates are experimental. Supply both start and end when switching between timed and all-day. CalDAV refuses master schedule or rule changes on series with detached instances, EXDATE, RDATE or EXRULE. Use Calendar for those changes.
 
 LOCAL series deletion requires full Calendars access for EventKit. Grant it to the host app in macOS settings or delete the series manually in Calendar. The Calendar.app fallback only deletes nonrecurring events. If EventKit cannot confirm a deletion, check Calendar before trying again.
 

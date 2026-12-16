@@ -16,7 +16,7 @@
 
 Connect your AI assistant to **seven Apple apps on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**49 tools** · **26 in read-only mode** · **No telemetry**
+**51 tools** · **28 in read-only mode** · **No telemetry**
 
 [Quick start](#quick-start) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
@@ -57,8 +57,8 @@ Thanks to [@dlaporte](https://github.com/dlaporte) for reporting these workflows
 | Service | LOCAL · macOS | CLOUD · any OS | Tools |
 | --- | --- | --- | ---: |
 | [Mail](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#email) | Mail.app | iCloud Mail | 13 |
-| [Calendar](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#calendar) | Calendar.app | iCloud Calendar | 5 |
-| [Contacts](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#contacts) | macOS Contacts | iCloud Contacts | 8 |
+| [Calendar](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#calendar) | Calendar.app | iCloud Calendar | 6 |
+| [Contacts](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#contacts) | macOS Contacts | iCloud Contacts | 9 |
 | [Reminders](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#reminders-local-only) | Yes | — | 7 |
 | [Notes](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#notes-local-only) | Yes | — | 5 |
 | [Messages](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#messages-local-only) | [Setup for reading](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages) | — | 4 |
@@ -100,7 +100,7 @@ For the desktop extension, download the `.mcpb` file from [Releases](https://git
 <details>
 <summary>VS Code and Cursor</summary>
 
-**These buttons enable all 49 tools**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
+**These buttons enable all 51 tools**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
 
 [![Install with NPX in VS Code](https://img.shields.io/badge/VS_Code-NPM-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=icloud&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mcp-icloud%22%5D%7D)
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=icloud&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1jcC1pY2xvdWQiXX0=)
@@ -137,7 +137,7 @@ For other clients, use the same environment variables. See [installation and con
 
 ## Read-only mode
 
-Set `READ_ONLY=true` and restart the server to expose 25 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable.
+Set `READ_ONLY=true` and restart the server to expose 27 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable.
 
 To enable writes, remove `READ_ONLY` from the server environment and restart the client. Only the exact lowercase value `true` enables read-only mode.
 
@@ -151,7 +151,7 @@ When attaching files through Mail.app, the server writes private temporary files
 
 ## Tools
 
-- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for all 49 tools.
+- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for all 51 tools.
 - [Configuration](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md) — client setup and environment variables.
 - [Permissions and troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md) — macOS access, Mail performance and iCloud sign-in.
 
