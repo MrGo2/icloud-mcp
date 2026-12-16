@@ -4,6 +4,8 @@
 
 const { DAVClient } = require('tsdav');
 const ICAL = require('ical.js');
+const { cloudOptions, alarmLines, readDetails } = require('./details');
+const { seriesParts, changeOccurrence } = require('./occurrence');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 
@@ -138,13 +140,15 @@ function recurrenceIterator(event, from) {
 
 // CalDAV selects resources, not individual occurrences. Expand before the
 // global sort and count, using the same half-open window as the server.
-function visitWindow(data, url, from, until, limit, visit) {
+function visitWindow(data, url, from, until, limit, visit, query) {
+  const matches = event => !query || [event.summary, event.location, event.description]
+    .some(field => field?.toLowerCase().includes(query));
   const components = new ICAL.Component(ICAL.parse(data)).getAllSubcomponents('vevent');
   const templates = new WeakMap();
   let civilFrom, civilUntil;
   const windowEnd = time => time.isDate ? (civilUntil ??= civilTime(until)) : until;
   function include(event, start, end, original) {
-    if (!start || eventStatus(event.component) === 'CANCELLED') return;
+    if (!start || !matches(event) || eventStatus(event.component) === 'CANCELLED') return;
     const date = eventDate(start);
     const windowStart = start.isDate ? (civilFrom ??= civilTime(from)) : from;
     if (date >= windowEnd(start) || (date < windowStart && (!end || eventDate(end) <= windowStart))) return;
@@ -186,6 +190,7 @@ function visitWindow(data, url, from, until, limit, visit) {
       exceptions: exceptions.filter(c => c.getFirstPropertyValue('uid') === component.getFirstPropertyValue('uid'))
     });
     if (!event.startDate || cancelledSeries.has(event.uid)) continue;
+    if (!matches(event) && !event.rangeExceptions.length) continue;
     if (!event.isRecurring()) {
       include(event, event.startDate, event.endDate);
       continue;
@@ -270,6 +275,7 @@ async function listEvents(count = 25, daysAhead = 30, page) {
 
   // A series may fill every page up to this one, including the lookahead.
   const offset = page?.offset ?? 0;
+  const query = page?.query?.toLowerCase();
   // Keep only the earliest global prefix plus a bounded sorting buffer.
   // Stable sorts preserve server order for non-paged ties. Once discarded,
   // a slot cannot re-enter the prefix as more resources are added.
@@ -299,7 +305,7 @@ async function listEvents(count = 25, daysAhead = 30, page) {
             slot.template.calendarName = name;
             slots.push(slot);
             if (slots.length >= limit + buffer) trim();
-          });
+          }, query);
         } catch (error) {
           if (error instanceof RecurrenceLimitError) throw error;
           console.error('Error expanding calendar object:', error.message);
@@ -320,7 +326,8 @@ async function listEvents(count = 25, daysAhead = 30, page) {
 /**
  * Create a new event
  */
-async function createEvent({ summary, start, end, description, location, calendarUrl, allDay = false, recurrence }) {
+async function createEvent({ summary, start, end, description, location, calendarUrl, allDay = false, recurrence, ...options }) {
+  const { alertMinutes, showAs, status } = cloudOptions(options);
   const rule = normalizeRecurrence(recurrence);
   checkUntilType(rule, allDay === true);
   const client = await getClient();
@@ -367,6 +374,9 @@ async function createEvent({ summary, start, end, description, location, calenda
     description ? `DESCRIPTION:${escapeICalText(description)}` : null,
     location ? `LOCATION:${escapeICalText(location)}` : null,
     rule ? `RRULE:${rule}` : null,
+    showAs ? 'TRANSP:' + (showAs === 'free' ? 'TRANSPARENT' : 'OPAQUE') : null,
+    status ? 'STATUS:' + status.toUpperCase() : null,
+    ...alarmLines(alertMinutes, escapeICalText(summary)),
     'END:VEVENT',
     'END:VCALENDAR'
   ].filter(Boolean).map(foldLine).join('\r\n');
@@ -398,7 +408,8 @@ async function createEvent({ summary, start, end, description, location, calenda
  * @param {Object} changes - Properties to set; undefined values are left alone
  * @returns {string} - Updated iCalendar text
  */
-function applyICalChanges(ical, { summary, start, end, description, location, allDay: requestedDay, recurrence }) {
+function applyICalChanges(ical, { summary, start, end, description, location, allDay: requestedDay, recurrence, ...options }) {
+  const { alertMinutes, showAs, status } = cloudOptions(options);
   const rule = normalizeRecurrence(recurrence);
   // Adapted from @fernando-augustop's PR #31. Keep untouched folded properties intact.
   // One entry per property: its first line plus any continuation lines.
@@ -471,6 +482,22 @@ function applyICalChanges(ical, { summary, start, end, description, location, al
     set('RRULE', 'RRULE:' + rule);
   } else if (rule === '') drop('RRULE');
 
+  if (showAs) set('TRANSP', 'TRANSP:' + (showAs === 'free' ? 'TRANSPARENT' : 'OPAQUE'));
+  if (status) set('STATUS', 'STATUS:' + status.toUpperCase());
+  if (alertMinutes !== undefined) {
+    // Replace only display alerts on this event. Preserve email/audio alarms
+    // and all alarms belonging to detached occurrences.
+    for (let i = master.firstChild ?? master.end; i < master.end; i++) {
+      if (head(i) !== 'BEGIN:VALARM') continue;
+      const begin = i;
+      let display = false;
+      while (++i < master.end && head(i) !== 'END:VALARM') {
+        if (head(i) === 'ACTION:DISPLAY') display = true;
+      }
+      if (i === master.end) throw new Error('Incomplete VALARM');
+      if (display) for (let j = begin; j <= i; j++) removed.add(j);
+    }
+  }
   if (summary !== undefined) set('SUMMARY', 'SUMMARY:' + escapeICalText(summary));
   if (description !== undefined) set('DESCRIPTION', 'DESCRIPTION:' + escapeICalText(description));
   if (location !== undefined) set('LOCATION', 'LOCATION:' + escapeICalText(location));
@@ -522,6 +549,13 @@ function applyICalChanges(ical, { summary, start, end, description, location, al
   }
   set('DTSTAMP', `DTSTAMP:${formatICalDate(new Date())}`);
 
+  if (alertMinutes !== undefined) {
+    const title = find('SUMMARY');
+    const text = summary !== undefined ? escapeICalText(summary)
+      : title === undefined ? '' : unfolded(title).replace(/^SUMMARY[^:]*:/i, '');
+    inserts.push(...alarmLines(alertMinutes, text).map(foldLine));
+  }
+
   // New properties go before the first sub-component (VALARM), as RFC 5545
   // orders them, or before END:VEVENT.
   const insertAt = master.firstChild !== null ? master.firstChild : master.end;
@@ -543,7 +577,7 @@ function checkWrite(response, action) {
 }
 
 // tsdav sends calendarObject.etag as If-Match, dropping empty values.
-async function readForWrite(client, eventUrl) {
+async function fetchEvent(client, eventUrl, forWrite = true) {
   for (const calendar of await client.fetchCalendars()) {
     let objects;
     try {
@@ -553,7 +587,7 @@ async function readForWrite(client, eventUrl) {
     }
     const existing = objects.find(obj => obj.url === eventUrl && obj.data);
     if (!existing) continue;
-    if (typeof existing.etag !== 'string' || !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(existing.etag)) {
+    if (forWrite && (typeof existing.etag !== 'string' || !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(existing.etag))) {
       throw new Error('A strong ETag is required to change this calendar event');
     }
     return existing;
@@ -561,19 +595,36 @@ async function readForWrite(client, eventUrl) {
   throw new Error('Event not found: ' + eventUrl);
 }
 
-async function updateEvent(eventUrl, changes) {
-  const client = await getClient();
-  const { data, etag } = await readForWrite(client, eventUrl);
-  const response = await client.updateCalendarObject({
-    calendarObject: { url: eventUrl, data: applyICalChanges(data, changes), etag }
-  });
-  checkWrite(response, 'update');
-  return { success: true, url: eventUrl };
+async function readEvent(eventUrl) {
+  const { data } = await fetchEvent(await getClient(), eventUrl, false);
+  return readDetails(data, eventUrl);
 }
 
-async function deleteEvent(eventUrl) {
+async function updateEvent(eventUrl, changes) {
   const client = await getClient();
-  const { etag } = await readForWrite(client, eventUrl);
+  const { data, etag } = await fetchEvent(client, eventUrl);
+  const updated = changes.occurrence === undefined ? applyICalChanges(data, changes)
+    : changeOccurrence(seriesParts(data), changes.occurrence, changes, recurrenceIterator, applyICalChanges);
+  return putEvent(client, eventUrl, etag, updated);
+}
+
+async function putEvent(client, url, etag, data) {
+  const response = await client.updateCalendarObject({ calendarObject: { url, data, etag } });
+  checkWrite(response, 'update');
+  return { success: true, url };
+}
+
+async function deleteEvent(eventUrl, { occurrence, deleteSeries = false } = {}) {
+  if (occurrence !== undefined && deleteSeries) throw new Error('Choose occurrence or deleteSeries, not both');
+  const client = await getClient();
+  const { data, etag } = await fetchEvent(client, eventUrl);
+  const parts = seriesParts(data);
+  if (occurrence !== undefined) {
+    return putEvent(client, eventUrl, etag, changeOccurrence(parts, occurrence, null, recurrenceIterator));
+  }
+  if (parts.recurring && deleteSeries !== true) {
+    throw new Error('Recurring event. Pass occurrence to delete one instance or deleteSeries: true to delete the entire series.');
+  }
   const response = await client.deleteCalendarObject({
     calendarObject: { url: eventUrl, etag }
   });
@@ -629,6 +680,7 @@ module.exports = {
   getCalendars,
   listEvents,
   createEvent,
+  readEvent,
   updateEvent,
   deleteEvent,
   parseEvent,

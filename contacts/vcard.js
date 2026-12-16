@@ -48,7 +48,7 @@ function parseVCard(data, url) {
     socialProfiles: [], instantMessages: [], otherProperties: []
   };
   for (const { name, header, group, types, value } of lines) {
-    if (!name || ['BEGIN', 'VERSION', 'END'].includes(name)) continue;
+    if (!name || ['BEGIN', 'VERSION', 'END', 'PHOTO'].includes(name)) continue;
     const label = labels.get(group);
     const type = label?.toLowerCase() || types.find(t => !['internet', 'voice', 'pref'].includes(t))
       || types[0] || 'other';
@@ -223,4 +223,70 @@ function mergeVCard(data, edits) {
   return merged;
 }
 
-module.exports = { parseVCard, encodeVCardValue, mergeVCard };
+
+// Keep binary data out of ordinary reads, even when PHOTO is a data URI.
+function readPhoto(data) {
+  const photos = records(data).filter(line => line.name === 'PHOTO' && line.value);
+  for (const { value, params } of photos) {
+    const uri = /^data:image\/[^,;]+(?:;[^,;]+)*;base64,(.+)$/i.exec(value);
+    if (uri) return uri[1];
+    if (params.some(p => /^encoding="?(b|base64)"?$/i.test(p))) return value;
+  }
+  if (photos.length) throw new Error('Photo is not embedded. External image URLs are not retrieved.');
+  return null;
+}
+
+// Fold on UTF-8 code point boundaries. The continuation space counts as one octet.
+function foldLine(line) {
+  let output = '';
+  let size = 0;
+  for (const char of line) {
+    const bytes = Buffer.byteLength(char);
+    if (size + bytes > 75) {
+      output += '\r\n ';
+      size = 1;
+    }
+    output += char;
+    size += bytes;
+  }
+  return output;
+}
+
+function buildVCard(data, uid) {
+  const enc = encodeVCardValue;
+  const join = parts => parts.map(enc).join(';');
+  const { firstName, lastName, middleName, prefix, suffix, organization, department } = data;
+  const fullName = [prefix, firstName, middleName, lastName, suffix].filter(Boolean).join(' ');
+  const lines = [
+    'BEGIN:VCARD', 'VERSION:3.0', 'UID:' + enc(uid),
+    'FN:' + enc(data.displayName || fullName),
+    'N:' + join([lastName, firstName, middleName, prefix, suffix])
+  ];
+  if (data.email) lines.push('EMAIL;TYPE=INTERNET:' + enc(data.email));
+  if (data.phone) lines.push('TEL;TYPE=CELL:' + enc(data.phone));
+  if (organization || department) lines.push('ORG:' + (department ? join([organization, department]) : enc(organization)));
+  if (data.title) lines.push('TITLE:' + enc(data.title));
+  if (data.notes) lines.push('NOTE:' + enc(data.notes));
+  if (data.nickname) lines.push('NICKNAME:' + enc(data.nickname));
+  if (data.birthday) lines.push('BDAY;VALUE=date:' + enc(data.birthday));
+
+  let group = 0;
+  function labelled(property, value, label) {
+    const id = 'item' + (++group) + '.';
+    lines.push(id + property + ':' + value);
+    if (label) lines.push(id + 'X-ABLabel:' + enc(label));
+  }
+  if (data.anniversary) labelled('X-ABDATE', enc(data.anniversary), '_$!<Anniversary>!$_');
+  for (const [field, property] of [['emails', 'EMAIL;TYPE=INTERNET'], ['phones', 'TEL'],
+    ['urls', 'URL'], ['relatedNames', 'X-ABRELATEDNAMES']]) {
+    for (const item of data[field] || []) labelled(property, enc(item.value), item.label);
+  }
+  for (const item of data.addresses || []) {
+    const { street, city, state, zip, country } = item;
+    labelled('ADR', join(['', '', street, city, state, zip, country]), item.label);
+  }
+  lines.push('END:VCARD');
+  return lines.map(foldLine).join('\r\n') + '\r\n';
+}
+
+module.exports = { parseVCard, encodeVCardValue, mergeVCard, readPhoto, buildVCard };

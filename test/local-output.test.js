@@ -131,7 +131,7 @@ for (const d of DIRS) {
   tools.push(...mod[key]);
 }
 
-const LIST_TOOLS = tools.filter(t => t.outputSchema).map(t => t.name);
+const LIST_TOOLS = tools.filter(t => t.outputSchema && t.name !== 'read-event').map(t => t.name);
 
 (async () => {
   mode.setMode('local');
@@ -147,6 +147,12 @@ const LIST_TOOLS = tools.filter(t => t.outputSchema).map(t => t.name);
     'search-reminders': { query: 'milk' },
     'search-notes': { query: 'ideas' }
   };
+
+  const readEvent = tools.find(t => t.name === 'read-event');
+  const denied = await readEvent.handler({ eventUrl: 'https://caldav.example/cal/weekly-1.ics' });
+  check('read-event explicitly requires CLOUD', () => {
+    assert(denied.isError && /requires CLOUD/.test(denied.content[0].text));
+  });
 
   for (const name of LIST_TOOLS) {
     const tool = tools.find(t => t.name === name);

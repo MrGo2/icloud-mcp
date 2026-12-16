@@ -82,3 +82,46 @@ test('LOCAL batch stops on first failure and reports confirmed count', async t =
   assert.match(result.content[0].text, /1 of 3/);
   assert.equal(mark.mock.calls.length, 2);
 });
+
+test('#68 both LOCAL tools accept date and all-folder windows, returning a repeatable end', async t => {
+  setMode('local');
+  t.mock.method(Date, 'now', () => Date.UTC(2026, 9, 28));
+  const fetch = t.mock.method(local, 'mailPage', async args => {
+    return { items: [], total: 0, end: new Date(args.end).toISOString(), scope: [] };
+  });
+  const args = { allFolders: true, since: '2026-10-25', before: '2026-10-27', account: 'Work' };
+  for (const name of ['list-emails', 'search-emails']) {
+    const result = await call(name, args);
+    const page = fetch.mock.calls.at(-1).arguments[0];
+    assert.equal(page.start, Date.parse('2026-10-25T00:00:00'));
+    assert.equal(page.end, Date.parse('2026-10-27T00:00:00'));
+    assert.equal(page.account, 'Work');
+    assert.equal(page.allFolders, true);
+    assert.equal(result.structuredContent.end, new Date(page.end).toISOString());
+    z.object(tool(name).outputSchema).parse(result.structuredContent);
+    assert.match(result.content[0].text, /Repeat with end:/);
+    assert.equal((await call(name, { ...args, folder: 'INBOX' })).isError, true);
+    assert.equal((await call(name, { ...args, start: '2026-10-25T00:00:00Z' })).isError, true);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('#68 preserve offset without end and reject unsupported mode combinations before I/O', async t => {
+  setMode('local');
+  t.mock.method(Date, 'now', () => Date.UTC(2026, 9, 28));
+  const fetch = t.mock.method(local, 'mailPage', async () => ({ items: [], total: 0, scope: [] }));
+  const time = { start: '2026-10-25T01:00:00+02:00', end: '2026-10-25T01:00:00Z' };
+  for (const name of ['list-emails', 'search-emails']) {
+    await call(name, { offset: 50 });
+    assert.equal(fetch.mock.calls.at(-1).arguments[0].offset, 50);
+    assert.equal(fetch.mock.calls.at(-1).arguments[0].end, undefined);
+    await call(name, time);
+    const page = fetch.mock.calls.at(-1).arguments[0];
+    assert.equal(page.end - page.start, 7200000);
+  }
+  assert.equal((await call('search-emails', { hasAttachment: false })).isError, true);
+  setMode('cloud');
+  assert.equal((await call('list-emails', { allFolders: true })).isError, true);
+  assert.equal((await call('search-emails', time)).isError, true);
+  assert.equal(fetch.mock.callCount(), 4);
+});

@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Tools](tools.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-The server registers 49 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 26. Use the same tool names in both modes.
+The server registers 51 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 28. Use the same tool names in both modes.
 
 [Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only)
 
@@ -26,6 +26,8 @@ For `list-emails`, `search-emails`, `list-contacts` and `search-contacts`, start
 
 ## Email
 
+For LOCAL lists and searches, `inbox`, `sent` and `trash` fall back to each account’s corresponding Mail folder when neither the standard name nor the literal name exists. Other folder names have no role fallback. Use the actual `folder` returned with each message for follow-up actions.
+
 Copy the message’s `ref` into `uid` and keep its folder and LOCAL account together. The same UID can identify different messages in different IMAP folders. Copy folder names exactly, including any `imap:` prefix. After a move, look up the message again in its destination.
 
 | Tool | How to use it |
@@ -46,15 +48,22 @@ Copy the message’s `ref` into `uid` and keep its folder and LOCAL account toge
 
 For outgoing attachments, supply an array of objects with `filename`, padded base64 `data` and optional MIME `contentType`. The limit is 20 files and 10 MiB combined after decoding. File paths are unsupported. Mail.app needs the message source downloaded for attachment reads.
 
+**LOCAL date windows and all folders.** Both `list-emails` and `search-emails` accept `allFolders`, inclusive `since` and exclusive `before` dates (YYYY-MM-DD, midnight on the Mac). Omit `folder` when using `allFolders`. To search every folder for one account, pass its `account`. Without it the window also covers On My Mac. Those rows have `onMyMac: true` and no account name. Omit `account` to read or mark them by ID and folder.
+
+For more precision, use `start` instead of `since` and `end` for an exclusive upper limit. Use ISO 8601 date-times, with a UTC offset or Z for an absolute instant. Times without offsets use the Mac’s time zone. The earliest of `before`, `end` and the current second is the cutoff. Repeat each window with its returned `end` and `nextOffset`. Check `scope` and restart if skipped folders or matches change. A window checks subjects only for `query`. Mail enumerates the mailboxes exposed by each account. Keep nested mailbox paths intact. Labels can expose the same message in multiple folders. Each page reads receipt times and IDs again. The 90-second limit includes time waiting for earlier requests. Use `account` or one folder to limit the cost on large stores. Existing offset-only requests still work without `end`.
+
 **CLOUD filters** include `to`, `flaggedOnly`, `hasAttachment` (true or false), inclusive `since` and exclusive `before` dates (YYYY-MM-DD). To find attachments across folders, try `{"allFolders":true,"since":"2026-12-15","before":"2026-12-16","hasAttachment":true,"offset":0}`. Omit `folder` with `allFolders`. Single-folder pages use mailbox order, newest first. Cross-folder results use IMAP receipt time. Global and attachment searches may scan many batches of metadata for an exact count. Narrow the date range and select one folder when possible.
 
-In LOCAL mode, pass an optional `account` name from `list-folders` to list, search and message-specific tools. CLOUD rejects `account` before any IMAP call, even for an empty string. After switching to CLOUD, omit the field and use a UID from the current IMAP folder for reading or marking. In LOCAL mode, omitting the filter lets list and search merge matching mailboxes across accounts, newest first. Search combines filters with AND and returns up to 50 results (default 25). Sender, subject and unread filters can reach the entire mailbox. A free-text `query` checks subjects throughout, but only checks bodies among the newest 20 messages per mailbox. Mail stops starting body reads after a shared 10-second budget. A read already in progress can take longer. Check the reported coverage and skipped accounts before concluding there are no matches. CLOUD delegates free text to IMAP TEXT.
+In LOCAL mode, pass an optional `account` name from `list-folders` to list, search and message-specific tools. CLOUD rejects `account` before any IMAP call, even for an empty string. After switching to CLOUD, omit the field and use a UID from the current IMAP folder for reading or marking. In LOCAL mode, omitting the filter lets list and search merge matching mailboxes across accounts, newest first. Search combines filters with AND and returns up to 50 results (default 25). Sender, subject and unread filters can reach the entire mailbox. Outside a date or all-folder window, a free-text `query` checks subjects throughout, but only checks bodies among the newest 20 messages per mailbox. Mail stops starting body reads after a shared 10-second budget. A read already in progress can take longer. Check the reported coverage and skipped accounts before concluding there are no matches. CLOUD delegates free text to IMAP TEXT.
 
 `send-email` sends immediately. Mail.app sends plain text and returns no message ID. CLOUD submits once over SMTP and returns a Message-ID only when SMTP accepts every recipient. Partial acceptance reports accepted and rejected counts without addresses or a Message-ID. **Do not resend** after partial acceptance. If a transport error leaves delivery unconfirmed, check delivery before retrying. SMTP acceptance does not guarantee delivery. By default the server then saves a copy with Bcc in Sent via IMAP. If filing fails, check Sent and **do not resend**. Disable filing if your provider already saves a copy.
 
 ## Calendar
 
-- **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`
+See [CLOUD calendar operations](calendar.md) for single occurrences, alerts, availability and status.
+
+- **read-event** (CLOUD) returns attendees, alarms and series details for an `eventUrl`.
+- **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`. In CLOUD, use `query` to search titles, locations and notes.
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
@@ -72,7 +81,7 @@ CalDAV and EventKit page occurrences in start order across calendars. A series c
 
 Both create and update accept `allDay` and `recurrence`. For all-day events use YYYY-MM-DD dates with an exclusive end. For recurrence pass an RRULE without its prefix, for example `FREQ=WEEKLY;BYDAY=MO,WE`. Use a date for all-day UNTIL and a UTC date-time for timed UNTIL. An empty rule on update removes recurrence. LOCAL tries EventKit and then Calendar.app. If Calendar.app cannot clear the rule, the server reports a single-occurrence fallback (`FREQ=DAILY;COUNT=1`).
 
-Use the event's `ref` as `eventUrl`. Updates and deletions affect the **whole series**. CLOUD updates are experimental. Supply both start and end when switching between timed and all-day. CalDAV refuses schedule or rule changes on series with detached instances, EXDATE, RDATE or EXRULE. Use Calendar for those changes.
+Use the event's `ref` as `eventUrl`. In CLOUD, copy the original `recurrenceId` into `occurrence` to update or delete a single instance. Without it, updates target the master and deleting a series requires `deleteSeries: true`. LOCAL changes apply to the whole series. CLOUD updates are experimental. Supply both start and end when switching between timed and all-day. CalDAV refuses master schedule or rule changes on series with detached instances, EXDATE, RDATE or EXRULE. Use Calendar for those changes.
 
 LOCAL series deletion requires full Calendars access for EventKit. Grant it to the host app in macOS settings or delete the series manually in Calendar. The Calendar.app fallback only deletes nonrecurring events. If EventKit cannot confirm a deletion, check Calendar before trying again.
 
@@ -80,12 +89,15 @@ CLOUD updates and deletions require a strong ETag. The server sends it in `If-Ma
 
 ## Contacts
 
-Eight tools are available by default in LOCAL mode. Account and group listing require LOCAL mode.
+Nine tools are available by default in LOCAL mode. Account and group listing require LOCAL mode.
 
-- **list-contacts**: `count` (integer, optional, 1–50, default 25)
+- **list-contacts** accepts `count` (1–50, default 25), `offset`, `birthdayFrom` and `birthdayTo`. In either mode, dates use MM-DD or YYYY-MM-DD. The filter ignores the year, includes both ends and applies before paging. An omitted start means January 1 and an omitted end means December 31. An earlier end wraps through New Year. For February birthdays, use `{"birthdayFrom":"02-01","birthdayTo":"02-29","offset":0}` and keep both dates when requesting the next page.
 - **search-contacts**: `query` (string), `count` (integer, optional, 1–50, default 25). In LOCAL mode, matches name, organisation and email substrings regardless of case, plus literal phone substrings or matching phone digits when the query contains at least six digits.
 - **read-contact**: `contactUrl` (string)
-- **create-contact**: `displayName`, `firstName`, `lastName`, `email`, `phone`, `organization`, `title`, `notes` (all optional), plus `accountId` (optional, LOCAL only)
+- **get-photo** accepts the same `contactUrl` as `read-contact`. It returns an embedded JPEG, PNG, GIF or WebP image up to 10 MiB, or a message if the contact has no photo. The server never follows external photo URLs.
+- **create-contact** requires at least one of `displayName`, `firstName` or `lastName`. Both modes also accept `prefix`, `middleName`, `suffix`, `nickname`, `organization`, `department`, `title`, `notes`, `birthday` and `anniversary` (YYYY-MM-DD). LOCAL accepts an optional `accountId`.
+  - Supply `emails`, `phones`, `urls` and `relatedNames` as arrays of objects with a `value` and an optional `label`. Use the relationship as the label for a related name. A single `email` or `phone` remains valid and precedes any entries in the corresponding array.
+  - Supply `addresses` as an array of objects with an optional `label` and at least one of `street`, `city`, `state`, `zip` or `country`.
 - **update-contact**: `contactUrl` plus one or more of `firstName`, `lastName`, `organization`, `title`, `notes`, `email` or `phone`. Omitted fields stay unchanged. An empty string clears a name, organization, title or notes. Email and phone values append by default. To replace one entry and preserve its label, include its exact old value as `replaceEmail` or `replacePhone`. Ambiguous targets always fail.
 - **delete-contact**: `contactUrl` (string)
 - **list-contact-accounts**: no input (local only). Returns each account's `id`, `name`, `type` (`cardDAV`, `exchange`, `local`) and `groupCount`

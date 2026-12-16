@@ -70,7 +70,7 @@ let httpStatus = 201, etag = '"weekly-1"';
 async function captureWrite(url, options) {
   const headers = new Headers(options.headers);
   if (headers.get('If-None-Match') === '*') icsSent.push(options.body);
-  else writes.push({ url, method: options.method, etag: headers.get('If-Match') });
+  else writes.push({ url, data: options.body, method: options.method, etag: headers.get('If-Match') });
   return new Response(null, { status: httpStatus });
 }
 let listedEvents = [];
@@ -103,7 +103,7 @@ Module.prototype.require = function (id) {
         async fetchCalendars() { return [{ url: 'https://caldav.example/cal/', displayName: 'Test' }]; }
         async createCalendarObject(params) { return dav.createCalendarObject({ ...params, fetch: captureWrite }); }
         async fetchCalendarObjects() {
-          return [{ url: eventUrl, data: lastIcs().replace(/^UID:.+$/m, 'UID:weekly-1'), etag }];
+          return [{ url: eventUrl, data: lastIcs().replace(/^UID:.+$/gm, 'UID:weekly-1'), etag }];
         }
         async updateCalendarObject(params) { return dav.updateCalendarObject({ ...params, fetch: captureWrite }); }
         async deleteCalendarObject(params) { return dav.deleteCalendarObject({ ...params, fetch: captureWrite }); }
@@ -446,7 +446,7 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
 
   const monthly = { summary: 'Weekly sync', start: '2022-03-07T09:00:00Z', end: '2022-03-07T10:00:00Z', recurrence: 'FREQ=MONTHLY;COUNT=12' };
   const change = () => cloud.updateEvent(eventUrl, { recurrence: monthly.recurrence });
-  const remove = () => cloud.deleteEvent(eventUrl);
+  const remove = () => cloud.deleteEvent(eventUrl, { deleteSeries: true });
   await cloud.createEvent(monthly);
   const floating = 'FREQ=DAILY;UNTIL=20261228T100000';
   await check('#51 timed UNTIL requires UTC, all-day UNTIL remains date-only', async () => {
@@ -526,6 +526,75 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:day-1', 'DTSTAMP:20260101T090000Z',
     'DTSTART;VALUE=DATE:20261225', 'DURATION:P1D', 'SUMMARY:Holiday', 'END:VEVENT', 'END:VCALENDAR'
   ].join('\r\n');
+
+  await check('#61 deleting a series needs explicit confirmation, even with its URL', async () => {
+    const before = writes.length;
+    await rejects(() => cloud.deleteEvent(eventUrl), /deleteSeries/);
+    await rejects(() => cloud.deleteEvent(eventUrl, { occurrence: '2022-03-07T09:00:00Z', deleteSeries: true }), /both/);
+    await rejects(() => cloud.deleteEvent(eventUrl, { occurrence: '2022-03-08T09:00:00Z' }), /occurrence/);
+    assert(writes.length === before);
+  });
+
+  await check('#61 move the weekly meeting, edit it again, then cancel just that slot', async () => {
+    const series = SIMPLE.replace(/RRULE:FREQ=WEEKLY[\s\S]*?BEGIN:VALARM/, 'RRULE:FREQ=WEEKLY;COUNT=4\r\nBEGIN:VALARM');
+    const list = data => cloud.eventsInWindow(data, eventUrl, new Date('2026-01-01'), new Date('2026-02-01')).sort((a, b) => a.start - b.start);
+    const occurrence = list(series)[1].recurrenceId;
+    assert(occurrence === '2026-01-12T10:00:00');
+    icsSent.push(series);
+    try {
+      await cloud.updateEvent(eventUrl, { occurrence, start: '2026-01-15T10:00:00Z' });
+      const moved = writes.at(-1).data;
+      assert(list(moved).length === 4 && list(moved)[1].recurrenceId === occurrence);
+      assert(list(moved)[1].start.toISOString() === '2026-01-15T10:00:00.000Z');
+      assert(list(moved)[1].end - list(moved)[1].start === 3600000);
+      assert(moved.includes('RECURRENCE-ID;TZID=Europe/Madrid:20260112T100000'));
+      icsSent.push(moved);
+      try {
+        await cloud.updateEvent(eventUrl, { occurrence, location: 'Agenda' });
+        assert(list(writes.at(-1).data)[1].location === 'Agenda');
+        assert(list(writes.at(-1).data)[0].location !== 'Agenda');
+        await cloud.deleteEvent(eventUrl, { occurrence });
+        const cancelled = writes.at(-1);
+        assert(cancelled.method === 'PUT' && cancelled.etag === etag);
+        assert(cancelled.data.includes('EXDATE;TZID=Europe/Madrid:20260112T100000'));
+        assert(!cancelled.data.includes('RECURRENCE-ID') && list(cancelled.data).length === 3);
+      } finally { icsSent.pop(); }
+    } finally { icsSent.pop(); }
+  });
+
+  await check('#61 a detached meeting preserves elapsed duration and the original end zone across DST', async () => {
+    const weekly = SIMPLE.replace(/RRULE:FREQ=WEEKLY[\s\S]*?BEGIN:VALARM/, 'RRULE:FREQ=WEEKLY;COUNT=4\r\nBEGIN:VALARM')
+      .replace('END:VTIMEZONE', 'BEGIN:STANDARD\r\nTZOFFSETFROM:+0200\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nDTSTART:19961027T030000\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE')
+      .replace('20260105T100000', '20260322T013000');
+    for (const [original, expected, utcStart] of [
+      ['DTEND;TZID=Europe/Madrid:20260322T033000', 'DTEND;TZID=Europe/Madrid:20260329T043000'],
+      ['DTEND:20260322T023000Z', 'DTEND:20260329T023000Z'],
+      ['DTEND;TZID=Europe/Madrid:20260322T033000', 'DTEND;TZID=Europe/Madrid:20260329T043000', true]
+    ]) {
+      const series = weekly.replace('DTEND;TZID=Europe/Madrid:20260105T110000', original);
+      icsSent.push(utcStart ? series.replace('DTSTART;TZID=Europe/Madrid:20260322T013000', 'DTSTART:20260322T003000Z') : series);
+      try {
+        const occurrence = utcStart ? '2026-03-29T00:30:00Z' : '2026-03-29T01:30:00';
+        await cloud.updateEvent(eventUrl, { occurrence, summary: 'Weekly sync' });
+        const edited = writes.at(-1).data;
+        assert(edited.includes(expected), 'expected ' + expected);
+        const copy = new ICAL.Component(ICAL.parse(edited)).getAllSubcomponents('vevent')[1];
+        assert(new ICAL.Event(copy).duration.toSeconds() === 7200);
+      } finally { icsSent.pop(); }
+    }
+  });
+
+  await check('#61 all-day occurrences use DATE and cannot change the recurrence rule', async () => {
+    icsSent.push(ALL_DAY.replace('END:VEVENT', 'RRULE:FREQ=YEARLY;COUNT=3\r\nEND:VEVENT'));
+    const occurrence = '2027-12-25';
+    try {
+      await rejects(() => cloud.updateEvent(eventUrl, { occurrence, recurrence: '' }), /recurrence/);
+      await cloud.updateEvent(eventUrl, { occurrence, summary: 'Holiday' });
+      assert(writes.at(-1).data.includes('RECURRENCE-ID;VALUE=DATE:20271225'));
+      await cloud.deleteEvent(eventUrl, { occurrence });
+      assert(writes.at(-1).data.includes('EXDATE;VALUE=DATE:20271225'));
+    } finally { icsSent.pop(); }
+  });
 
   const { applyICalChanges } = cloud;
   const masterOf = ics => new ICAL.Component(ICAL.parse(ics)).getAllSubcomponents('vevent')
@@ -661,7 +730,74 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     assert(icsSent.length === before);
   });
 
+  await check('#62 CLOUD reads attendees, responses, organizer, links, alarms and exceptions', async () => {
+    const data = SERIES.replace('SUMMARY:Weekly sync', [
+      'SUMMARY:Weekly sync', 'ORGANIZER;CN=Organizer:mailto:owner@example.com',
+      'ATTENDEE;PARTSTAT=ACCEPTED;CN=Attendee:mailto:guest@example.com', 'URL:https://caldav.example/cal/'
+    ].join('\r\n'));
+    icsSent.push(data);
+    try {
+      const result = await tool('read-event').handler({ eventUrl });
+      const { event } = z.object(tool('read-event').outputSchema).parse(result.structuredContent);
+      assert(event.organizer.name === 'Organizer' && event.attendees[0].response === 'ACCEPTED');
+      assert(event.url === 'https://caldav.example/cal/' && event.ref === eventUrl);
+      assert(event.alarms[0].trigger === '-PT10M');
+      assert(event.skippedDates[0] === '2026-01-12T10:00:00');
+      assert(event.changedOccurrences[0].recurrenceId === '2026-01-19T10:00:00');
+    } finally { icsSent.pop(); }
+  });
+
+  await check('#62 CLOUD query filters by title, location or notes before pagination', async () => {
+    const args = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z', count: 1 };
+    const series = SIMPLE.replace(/RRULE:FREQ=WEEKLY[\s\S]*?BEGIN:VALARM/, 'RRULE:FREQ=WEEKLY;COUNT=4\r\nLOCATION:Office\r\nDESCRIPTION:Dentist\r\nBEGIN:VALARM');
+    icsSent.push(series);
+    try {
+      for (const query of ['WEEKLY', 'office', 'dentist']) {
+        const page = await tool('list-events').handler({ ...args, query });
+        assert(page.structuredContent.hasMore && page.structuredContent.total === 1);
+      }
+      const none = await tool('list-events').handler({ ...args, query: 'Holiday' });
+      assert(none.structuredContent.total === 0);
+    } finally { icsSent.pop(); }
+  });
+
+  await check('#62 CLOUD alert, busy/free and status round-trip, omission and clearing', async () => {
+    const options = { ...monthly, alertMinutes: [0, 15], showAs: 'free', status: 'tentative' };
+    const created = await tool('create-event').handler(options);
+    assert(!created.isError);
+    const original = lastIcs();
+    assert(original.includes('TRANSP:TRANSPARENT') && original.includes('STATUS:TENTATIVE'));
+    assert(veventOf(original).getAllSubcomponents('valarm').length === 2);
+    assert(applyICalChanges(original, { location: 'Office' }).includes('TRIGGER:-PT15M'));
+    const updated = await tool('update-event').handler({ eventUrl, alertMinutes: 10, showAs: 'busy', status: 'confirmed' });
+    assert(!updated.isError);
+    const next = writes.at(-1).data;
+    assert(next.includes('TRANSP:OPAQUE') && next.includes('STATUS:CONFIRMED'));
+    assert(veventOf(next).getAllSubcomponents('valarm').length === 1 && next.includes('TRIGGER:-PT10M'));
+    const cleared = applyICalChanges(next, { alertMinutes: [], status: 'cancelled' });
+    assert(!cleared.includes('VALARM') && cleared.includes('STATUS:CANCELLED'));
+    assert(!schemaFor('create-event').safeParse({ ...options, alertMinutes: -1 }).success);
+    assert(!schemaFor('update-event').safeParse({ eventUrl, status: 'unknown' }).success);
+  });
+
   mode.setMode('local');
+
+  await check('#62 reject CLOUD-only options before LOCAL reads and writes', async () => {
+    const before = scripts.length;
+    assert((await tool('read-event').handler({ eventUrl })).isError);
+    assert((await tool('list-events').handler({ query: 'dentist' })).isError);
+    assert((await tool('create-event').handler({ ...monthly, alertMinutes: 0 })).isError);
+    assert((await tool('update-event').handler({ eventUrl, summary: 'Weekly', showAs: 'free' })).isError);
+    assert(scripts.length === before);
+  });
+
+  await check('#61 LOCAL cannot silently apply a single-occurrence request to a series', async () => {
+    const before = scripts.length;
+    const args = { eventUrl: 'weekly-1', occurrence: '2026-01-12T10:00:00' };
+    assert((await tool('update-event').handler({ ...args, summary: 'Weekly sync' })).isError);
+    assert((await tool('delete-event').handler(args)).isError);
+    assert(scripts.length === before);
+  });
 
   await check('create-event rejects a bad rule with a tool error, before any script', async () => {
     const before = scripts.length;

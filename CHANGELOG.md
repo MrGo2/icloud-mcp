@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Mail in LOCAL mode resolves inbox, sent and trash per account and can search across folders within a receipt window. Adapted from @sirfergy’s #69 and #68.
+- CLOUD Calendar supports single-occurrence edits and cancellations. Deleting a series now requires explicit confirmation (#61).
+- CLOUD Calendar adds event details, text search, alerts, availability and status (#62).
+- Both Contacts backends support birthday filters, contact photos and additional fields when creating a contact (#63).
+- The server exposes 51 tools by default and 28 with READ_ONLY=true.
+
 ## [2.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.4.0) — Mail attachments, replies and pagination
 
 Thanks to @dlaporte for reporting these workflows.

@@ -11,6 +11,8 @@ const { formatSuccess, formatError, withErrorHandler } = require('../utils/error
 const { listOutput, listResult } = require('../utils/schemas');
 const { isLocalMode } = require('../mode');
 const config = require('../config');
+const { birthdayRange, birthdayInput, creationInput } = require('./contact-fields');
+const { photoResult } = require('./photo');
 
 /**
  * Get the appropriate client based on current mode
@@ -31,6 +33,7 @@ function normalizeLocalContact(contact) {
     displayName: contact.name || `${contact.firstName || ''} ${contact.lastName || ''}`.trim(),
     firstName: contact.firstName,
     lastName: contact.lastName,
+    ...(contact.birthday && { birthday: contact.birthday }),
     emails: entries(contact.emails, contact.email),
     phones: entries(contact.phones, contact.phone),
     organization: contact.organization,
@@ -63,6 +66,7 @@ function contactLines(contacts, local) {
     if (contact.organization) {
       line += `\n   Company: ${contact.organization}`;
     }
+    if (contact.birthday) line += '\n   Birthday: ' + contact.birthday;
     line += `\n   ${local ? 'ID' : 'URL'}: ${contact.url}`;
 
     return line;
@@ -77,10 +81,12 @@ async function handleListContacts(args) {
   const local = isLocalMode();
   const client = getClient();
 
-  const page = args.offset === undefined ? null : await client.contactPage(undefined, count, args.offset);
+  const range = birthdayRange(args);
+  const page = args.offset === undefined && !range
+    ? null : await client.contactPage(undefined, count, args.offset ?? 0, range);
   const rawContacts = page ? page.items : await client.listContacts(count);
   const contacts = normalizeContacts(rawContacts, local);
-  const result = pageResult(contacts, args.offset, page);
+  const result = pageResult(contacts, args.offset ?? 0, page);
   const suffix = pageText(result);
 
   if (contacts.length === 0) {
@@ -149,6 +155,9 @@ async function handleReadContact(args) {
       `  - ${[address.street, address.city, address.state, address.zip, address.country].filter(Boolean).join(', ')} (${address.label})`
     ).join('\n');
     extraDetails = `\nDepartment: ${rawContact.department || '(not set)'}\nBirthday: ${rawContact.birthday || '(not set)'}\n\nAddresses:\n${addresses || '  (none)'}\n`;
+    for (const key of ['prefix', 'middleName', 'suffix', 'nickname', 'dates', 'urls', 'relatedNames']) {
+      if (rawContact[key]?.length) extraDetails += key + ': ' + JSON.stringify(rawContact[key]) + '\n';
+    }
   } else {
     extraDetails = Object.entries(contact)
       .filter(([key, value]) => !['url', 'uid', 'displayName', 'firstName', 'lastName', 'organization', 'title', 'notes'].includes(key)
@@ -191,6 +200,7 @@ async function handleCreateContact(args) {
   const client = getClient();
 
   const result = await client.createContact({
+    ...Object.fromEntries(Object.keys(creationInput).filter(key => args[key] !== undefined).map(key => [key, args[key]])),
     displayName: args.displayName,
     firstName: args.firstName,
     lastName: args.lastName,
@@ -289,6 +299,7 @@ const contactsTools = [
     title: 'List Contacts',
     description: 'Lists contacts from the user\'s address book, up to 50 per call, including the handle for read-contact, delete-contact and update-contact. For a targeted lookup, search-contacts filters by name, email or phone, and by organization in LOCAL mode.',
     inputSchema: {
+      ...birthdayInput,
       offset: offsetInput,
       count: z.number().int().min(1).max(50).optional().describe('Number of contacts to retrieve (default: 25, max: 50)')
     },
@@ -319,10 +330,19 @@ const contactsTools = [
     handler: withErrorHandler(handleReadContact, 'read-contact')
   },
   {
+    name: 'get-photo',
+    title: 'Get Contact Photo',
+    description: 'Get a contact photo as a JPEG, PNG, GIF or WebP image up to 10 MiB. External image URLs are never fetched.',
+    inputSchema: { contactUrl: z.string().min(1).describe('Complete contact ID or URL from list-contacts or search-contacts') },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    handler: withErrorHandler(async ({ contactUrl }) => photoResult(await getClient().getPhoto(contactUrl)), 'get-photo')
+  },
+  {
     name: 'create-contact',
     title: 'Create Contact',
     description: 'Creates a contact in the user\'s address book (the Contacts framework in LOCAL mode, iCloud over CardDAV in cloud mode). Every field is optional, so pass at least a name (displayName, or firstName and lastName) along with any known email, phone, organization, job title or notes.',
     inputSchema: {
+      ...creationInput,
       displayName: z.string().optional().describe('Full display name'),
       firstName: z.string().optional().describe('First name'),
       lastName: z.string().optional().describe('Last name'),

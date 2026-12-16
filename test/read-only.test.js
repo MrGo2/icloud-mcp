@@ -68,7 +68,9 @@ test('#47 read-only registration survives set-mode', async t => {
   async function checkRegistry(mode) {
     const listed = names(await server.list());
     assert.deepEqual(listed, expected);
-    assert.ok(listed.includes('get-attachment'));
+    for (const read of ['get-attachment', 'read-event', 'get-photo']) {
+      assert.ok(listed.includes(read), read);
+    }
     for (const write of ['reply-email','save-draft','move-email','delete-email','flag-email','create-folder']) {
       assert.ok(names(all).includes(write) && !listed.includes(write), write);
     }

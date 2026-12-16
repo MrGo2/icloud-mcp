@@ -2,8 +2,9 @@
  * CardDAV client for iCloud Contacts
  */
 
+const { matchesBirthday } = require('./contact-fields');
 const { DAVClient } = require('tsdav');
-const { parseVCard, encodeVCardValue } = require('./vcard');
+const { parseVCard, readPhoto, buildVCard } = require('./vcard');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 
@@ -108,13 +109,15 @@ async function searchContacts(query, count = 25) {
   return (await contactPage(query, count, 0)).items;
 }
 
-async function contactPage(query, count, offset) {
+async function contactPage(query, count, offset, range) {
   // Search the FULL contact list; capping before filtering missed anyone
   // past the first `count * 2` in alphabetical order (issue behind PR #4/#7)
   const allContacts = await fetchAllContacts();
   const lowerQuery = query?.toLowerCase();
 
-  const matches = query === undefined ? allContacts : allContacts.filter(contact => {
+  const matches = allContacts.filter(contact => {
+    if (!matchesBirthday(contact.birthday, range)) return false;
+    if (query === undefined) return true;
     const searchText = [
       contact.displayName,
       contact.firstName,
@@ -133,7 +136,7 @@ async function contactPage(query, count, offset) {
 /**
  * Get contact by URL
  */
-async function getContact(contactUrl) {
+async function fetchCard(contactUrl) {
   const client = await getClient();
 
   const { href, addressBook } = await resolveContactUrl(client, contactUrl);
@@ -144,16 +147,25 @@ async function getContact(contactUrl) {
   });
 
   if (vcard && vcard[0]) {
-    return parseVCard(vcard[0].data, vcard[0].url);
+    return vcard[0];
   }
 
   throw new Error('Contact not found');
 }
 
+async function getContact(contactUrl) {
+  const card = await fetchCard(contactUrl);
+  return parseVCard(card.data, card.url);
+}
+
+async function getPhoto(contactUrl) {
+  return readPhoto((await fetchCard(contactUrl)).data);
+}
+
 /**
  * Create a new contact
  */
-async function createContact({ displayName, firstName, lastName, email, phone, organization, title, notes }) {
+async function createContact(data) {
   const client = await getClient();
   const addressBooks = await client.fetchAddressBooks();
 
@@ -164,35 +176,12 @@ async function createContact({ displayName, firstName, lastName, email, phone, o
   const addressBook = addressBooks[0];
   const uid = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-  let vcard = `BEGIN:VCARD
-VERSION:3.0
-UID:${uid}
-FN:${encodeVCardValue(displayName || `${firstName || ''} ${lastName || ''}`.trim())}
-N:${encodeVCardValue(lastName || '')};${encodeVCardValue(firstName || '')};;;`;
-
-  if (email) {
-    vcard += `\nEMAIL;TYPE=INTERNET:${encodeVCardValue(email)}`;
-  }
-  if (phone) {
-    vcard += `\nTEL;TYPE=CELL:${encodeVCardValue(phone)}`;
-  }
-  if (organization) {
-    vcard += `\nORG:${encodeVCardValue(organization)}`;
-  }
-  if (title) {
-    vcard += `\nTITLE:${encodeVCardValue(title)}`;
-  }
-  if (notes) {
-    vcard += `\nNOTE:${encodeVCardValue(notes)}`;
-  }
-
-  vcard += `\nEND:VCARD`;
-
   const result = await client.createVCard({
     addressBook,
     filename: `${uid}.vcf`,
-    vCardString: vcard
+    vCardString: buildVCard(data, uid)
   });
+  if (!result?.ok) throw new Error('CardDAV create failed: ' + result?.status);
 
   return {
     success: true,
@@ -227,6 +216,7 @@ module.exports = {
   listContacts,
   searchContacts,
   getContact,
+  getPhoto,
   createContact,
   deleteContact,
   updateContact: async (url, edits) => updateCard(await getClient(), url, edits),
