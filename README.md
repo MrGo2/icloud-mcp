@@ -175,7 +175,6 @@ Run the tests on macOS. See the [development notes](https://github.com/MrGo2/icl
 [Report a bug or suggest a feature](https://github.com/MrGo2/icloud-mcp/issues/new/choose) · [Contributors](https://github.com/MrGo2/icloud-mcp/graphs/contributors) · [Changelog](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md)
 
 [![icloud-mcp MCP server](https://glama.ai/mcp/servers/MrGo2/icloud-mcp/badges/score.svg)](https://glama.ai/mcp/servers/MrGo2/icloud-mcp)
-[![Listed on PlugMCP](https://plugmcp.ai/api/badge/mrgo2-icloud-mcp.svg)](https://plugmcp.ai/mcp/mrgo2-icloud-mcp)
 
 ## License
 
