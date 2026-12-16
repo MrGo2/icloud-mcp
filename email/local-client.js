@@ -9,7 +9,7 @@
  * `whose` filters cost about a second each on such a mailbox, and
  * `mailbox.messages()` followed by per-message reads costs thousands.
  *
- * So every operation reads message ids in one bulk event (plus the one or two
+ * So every operation reads message ids in one bulk event (plus the
  * properties a search filters on), picks ids in this process, and reads
  * details through `byId`. Bodies are read one message at a time, and Mail
  * may fetch one from the server first (one took 35 s on a Gmail inbox), so a
