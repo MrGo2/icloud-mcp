@@ -63,6 +63,7 @@ function fakeMail(accounts) {
     return {
       get length() { return ev(list.length); },
       id: bulk('id'),
+      readStatus: bulk('read'),
       subject: bulk('subject'),
       sender: bulk('sender'),
       dateReceived: () => { stats.bulk++; return ev(list.map(r => new Date(r.date))); },
@@ -300,13 +301,75 @@ check('body reads stop at the time budget and the scope says so', () => {
   assert(out.scope[0].bodyWindow === 2, JSON.stringify(out.scope));
 });
 check('from and unread combine as AND across the whole mailbox', () => {
-  const { result } = runScript(lc.buildSearchScript({ from: 'github', unreadOnly: true, account: 'Work' }), world());
+  const { result, stats } = runScript(lc.buildSearchScript({ from: 'github', unreadOnly: true, account: 'Work' }), world());
+  assert(stats.whose === 0 && stats.bulk === 4, JSON.stringify(stats));
   assert(result.items.length === 1 && result.items[0].id === 97293 - 3000, JSON.stringify(result.items));
 });
-check('unread only uses the read-status whose, no full scan', () => {
+check('unread only bulk-reads ids and flags, fetching just the matching summaries', () => {
   const { result, stats } = runScript(lc.buildSearchScript({ unreadOnly: true, account: 'Work' }), world());
   assert(result.items.length === 2 && result.items.every(e => e.read === false));
-  assert(stats.bulk === 1 && stats.whose === 1, JSON.stringify(stats));
+  assert(stats.bulk === 3 && stats.whose === 0 && stats.byId === 2, JSON.stringify(stats));
+  assert(result.scope[0].scanned === 2 && result.scope[0].bodyWindow === 0, JSON.stringify(result.scope));
+});
+check('unread filters preserve subject, query, count, scope and the original body window', () => {
+  const accounts = world();
+  const messages = accounts[1].mailboxes[0].messages;
+  messages[7].read = messages[40].read = false;
+  const { result, stats } = runScript(lc.buildSearchScript({
+    subject: 'message', query: 'spotlight', unreadOnly: true, count: 2
+  }), accounts);
+  assert(result.items.length === 1 && result.items[0].id === 97293 - 7);
+  assert(result.scope.length === 3 && result.scope[1].scanned === BIG && stats.whose === 0);
+});
+check('unread search retries when a mailbox shifts without changing size', () => {
+  for (const column of ['id', 'sender']) {
+    const accounts = world();
+    const rows = accounts[1].mailboxes[0].messages;
+    rows[11].read = false;
+    const { mail, stats } = fakeMail(accounts);
+    const msgs = mail.accounts.byName('Work').mailboxes.byName('INBOX').messages;
+    const read = msgs[column];
+    msgs[column] = () => {
+      const values = read();
+      msgs[column] = read;
+      rows.pop();
+      rows.unshift({ ...rows[0], id: 97294, read: true });
+      return values;
+    };
+    const filters = column === 'sender' ? { subject: 'message', from: 'person' } : {};
+    const script = lc.buildSearchScript({ account: 'Work', unreadOnly: true, count: 1, ...filters });
+    const result = JSON.parse(vm.runInNewContext(script, { Application: () => mail }));
+    assert(result.items.length === 1 && result.items[0].id === 97283, JSON.stringify(result.items));
+    assert(stats.bulk === (column === 'id' ? 6 : 10) && stats.byId === 1, JSON.stringify(stats));
+  }
+});
+function searchWithFlags(args, transform) {
+  const { mail } = fakeMail(world());
+  const msgs = mail.accounts.byName('Work').mailboxes.byName('INBOX').messages;
+  const flags = msgs.readStatus;
+  let calls = 0;
+  msgs.readStatus = () => transform(flags(), ++calls);
+  const script = lc.buildSearchScript({ unreadOnly: true, ...args });
+  const result = JSON.parse(vm.runInNewContext(script, { Application: () => mail }));
+  return { result, calls };
+}
+check('a short flag vector or a stale unread hit triggers one retry', () => {
+  for (const extra of [{}, { subject: 'message' }]) {
+    for (const stale of [flags => flags.slice(1), flags => { flags[0] = false; return flags; }]) {
+      const { result, calls } = searchWithFlags({ account: 'Work', count: 1, ...extra },
+        (flags, n) => n === 1 ? stale(flags) : flags);
+      assert(calls === 2 && result.items.length === 1 && result.items[0].id === 97293 - 10);
+    }
+  }
+});
+check('invalid flags never silently exclude an account or return a partial match', () => {
+  const malformed = flags => { flags[3000] = null; return flags; };
+  const { result, calls } = searchWithFlags({}, malformed);
+  assert(calls === 2 && result.items.length === 0 && result.scope.length === 3);
+  assert(result.scope[1].error.includes('kept changing'), JSON.stringify(result.scope));
+  let msg = '';
+  try { searchWithFlags({ account: 'Work' }, malformed); } catch (e) { msg = e.message; }
+  assert(msg.includes('kept changing'), msg);
 });
 check('search with no filters returns the newest messages instead of throwing', () => {
   const { result } = runScript(lc.buildSearchScript({ account: 'Work', count: 3 }), world());

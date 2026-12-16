@@ -6,10 +6,10 @@
  * `mail.messages.byId(n)` fails with -1728. `mailbox.messages.byId(n)` works,
  * and Mail resolves it by id alone: a few milliseconds per property, even on
  * a mailbox of thousands of messages. Index access (`messages[i]`) and
- * `whose` filters cost about a second each on such a mailbox, and
+ * `whose` filters can be slow on large mailboxes, and
  * `mailbox.messages()` followed by per-message reads costs thousands.
  *
- * So every operation reads message ids in one bulk event (plus the one or two
+ * So every operation reads message ids in one bulk event (plus the
  * properties a search filters on), picks ids in this process, and reads
  * details through `byId`. Bodies are read one message at a time, and Mail
  * may fetch one from the server first (one took 35 s on a Gmail inbox), so a
@@ -222,8 +222,8 @@ function buildDeleteScript(emailId, folder = 'inbox', account = null) {
  * One script per search. For each account's mailbox: bulk-read ids plus the
  * properties the filters need, match in JS, then read summaries of up to
  * `count` hits by id. Hits from all accounts are merged newest first. A hit
- * whose subject or sender no longer matches its bulk row means mail arrived
- * between the bulk reads; that mailbox is read again once.
+ * whose read flag, subject or sender no longer matches its bulk row can
+ * indicate a mailbox change. Read that mailbox again once.
  */
 function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 'inbox', count = 25, account = null } = {}) {
   const args = {
@@ -245,25 +245,36 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
     function scan(mb, acctName, want, s) {
       const msgs = mb.messages;
       s.bodiesRead = 0;
-      const unread = ARGS.unreadOnly ? msgs.whose({ readStatus: false }).id() : null;
-      if (!ARGS.query && !ARGS.from && !ARGS.subject) {
-        // No text filter: the newest (unread) messages, like list-emails.
-        const pool = unread || msgs.id();
-        s.scanned = pool.length;
-        s.bodyWindow = 0;
-        const rows = pool.slice(0, want).map(id => summary(msgs.byId(id), acctName));
-        return unread && rows.some(e => e.read) ? null : rows;
-      }
+      // Mail can spend minutes evaluating a readStatus predicate. Read the
+      // parallel columns once instead, and reject incomplete snapshots.
       const ids = msgs.id();
+      const flags = ARGS.unreadOnly ? msgs.readStatus() : null;
       const subjects = (ARGS.query || ARGS.subject) ? msgs.subject() : null;
       const senders = ARGS.from ? msgs.sender() : null;
       if ((subjects && subjects.length !== ids.length) || (senders && senders.length !== ids.length)) return null;
-      const unreadSet = unread ? new Set(unread) : null;
+      if (ARGS.unreadOnly) {
+        if (!Array.isArray(flags) || flags.length !== ids.length) return null;
+        // Arrival plus removal can shift the flags without changing the count.
+        // Confirm the same ID order after reading every requested column.
+        const currentIds = msgs.id();
+        if (currentIds.length !== ids.length) return null;
+        for (let i = 0; i < ids.length; i++) {
+          if (currentIds[i] !== ids[i] || typeof flags[i] !== 'boolean') return null;
+        }
+      }
+      if (!ARGS.query && !ARGS.from && !ARGS.subject) {
+        // No text filter: the newest (unread) messages, like list-emails.
+        const pool = flags ? ids.filter((id, i) => !flags[i]) : ids;
+        s.scanned = pool.length;
+        s.bodyWindow = 0;
+        const rows = pool.slice(0, want).map(id => summary(msgs.byId(id), acctName));
+        return flags && rows.some(e => e.read !== false) ? null : rows;
+      }
       const hits = [];
       let bodyEnd = Math.min(ARGS.bodyScan, ids.length);
       let i = 0;
       for (; i < ids.length && hits.length < want; i++) {
-        if (unreadSet && !unreadSet.has(ids[i])) continue;
+        if (flags && flags[i]) continue;
         const subj = subjects ? lc(subjects[i]) : '';
         if (ARGS.from && lc(senders[i]).indexOf(ARGS.from) === -1) continue;
         if (ARGS.subject && subj.indexOf(ARGS.subject) === -1) continue;
@@ -281,7 +292,7 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
       const out = [];
       for (const i of hits) {
         const e = summary(msgs.byId(ids[i]), acctName);
-        if (ARGS.unreadOnly && e.read) return null;
+        if (flags && e.read !== false) return null;
         if (subjects && lc(e.subject) !== lc(subjects[i])) return null;
         if (senders && lc(e.from) !== lc(senders[i])) return null;
         out.push(e);
