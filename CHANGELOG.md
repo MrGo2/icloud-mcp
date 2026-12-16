@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- LOCAL Mail reads message IDs and read flags in bulk for `search-emails` with `unreadOnly`. If the mailbox changes during the lookup, it retries once.
+- LOCAL `list-notes` reads metadata in batches by folder, checks the order of note IDs and falls back to individual reads for an inconsistent folder. Results are still sorted by modification date before applying the limit.
+
 ## [2.3.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.3.2)
 
 - [#53](https://github.com/MrGo2/icloud-mcp/issues/53) Preserve UTF-8 characters in CLOUD mail headers when listing or searching messages.
