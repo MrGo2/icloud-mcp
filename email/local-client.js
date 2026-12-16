@@ -9,7 +9,7 @@
  * `whose` filters cost about a second each on such a mailbox, and
  * `mailbox.messages()` followed by per-message reads costs thousands.
  *
- * So every operation reads message ids in one bulk event (plus the one or two
+ * So every operation reads message ids in one bulk event (plus the
  * properties a search filters on), picks ids in this process, and reads
  * details through `byId`. Bodies are read one message at a time, and Mail
  * may fetch one from the server first (one took 35 s on a Gmail inbox), so a
@@ -68,6 +68,15 @@ function getMailboxName(folder) {
   return mapping[String(folder || 'inbox').toLowerCase()] || folder;
 }
 
+// Mail's own mailbox for a role lists each account's folder of that role,
+// whatever the account calls it.
+const ROLE_MAILBOX = { inbox: 'inbox', sent: 'sentMailbox', trash: 'trashMailbox' };
+
+function getMailboxRole(folder) {
+  const key = String(folder || 'inbox').toLowerCase();
+  return Object.hasOwn(ROLE_MAILBOX, key) ? ROLE_MAILBOX[key] : null;
+}
+
 // Shared JXA helpers. User input reaches the script only as the JSON literal
 // assigned to ARGS, never spliced into code.
 const JXA_PRELUDE = `
@@ -81,6 +90,16 @@ const JXA_PRELUDE = `
   function mailboxIn(acct, name) {
     const mb = acct.mailboxes.byName(name);
     return mb.exists() ? mb : null;
+  }
+  // For an account that has no mailbox under the fixed name of a short folder
+  // name (its inbox may be "Inbox", its trash "Deleted Items"): its folder of
+  // that role. Mail's list of them, once read, is reused.
+  let roleBoxes = null;
+  function roleMailboxIn(acct, role) {
+    if (!role) return null;
+    roleBoxes = roleBoxes || mail[role].mailboxes();
+    const id = acct.id();
+    return roleBoxes.find(mb => { const owner = mb.account(); return owner && owner.id() === id; }) || null;
   }
   function iso(d) { return d ? d.toISOString() : ''; }
   function newestFirst(items, n) {
@@ -114,14 +133,14 @@ ${body}
  * @returns {string}
  */
 function buildListScript(folder = 'inbox', count = 25, account = null) {
-  return jxa({ mailbox: getMailboxName(folder), count: clampCount(count), account: account || null }, `
+  return jxa({ mailbox: getMailboxName(folder), role: getMailboxRole(folder), count: clampCount(count), account: account || null }, `
     const groups = [];
     let firstError = null;
     // One account that cannot be read (offline, rebuilding) must not hide the
     // others; fail only when no account could be read.
     for (const acct of accountsFor(ARGS.account)) {
       try {
-        const mb = mailboxIn(acct, ARGS.mailbox);
+        const mb = mailboxIn(acct, ARGS.mailbox) || roleMailboxIn(acct, ARGS.role);
         if (mb) groups.push({ mb: mb, acctName: acct.name(), ids: mb.messages.id().slice(0, ARGS.count) });
       } catch (e) {
         if (!firstError) firstError = e;
@@ -228,6 +247,7 @@ function buildDeleteScript(emailId, folder = 'inbox', account = null) {
 function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 'inbox', count = 25, account = null } = {}) {
   const args = {
     mailbox: getMailboxName(folder || 'inbox'),
+    role: getMailboxRole(folder),
     account: account || null,
     count: clampCount(count),
     query: query ? String(query).toLowerCase() : '',
@@ -242,10 +262,22 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
     const scope = [];
     const lc = (v) => String(v || '').toLowerCase();
     const bodyDeadline = Date.now() + ARGS.bodyBudgetMs;
-    function scan(mb, acctName, want, s) {
+    function scan(mb, acctName, want, s, byRole) {
       const msgs = mb.messages;
       s.bodiesRead = 0;
-      const unread = ARGS.unreadOnly ? msgs.whose({ readStatus: false }).id() : null;
+      let unread = ARGS.unreadOnly && !byRole ? msgs.whose({ readStatus: false }).id() : null;
+      let all = null;
+      if (ARGS.unreadOnly && byRole) {
+        // A whose filter costs Mail a column read and then time for every
+        // match, and nothing bounds the unread mail of a mailbox found by
+        // role. So the flags are read as a column and paired with the ids by
+        // position under a length check, as the subjects and senders are
+        // below. An arrival plus a removal in between can shift the flags.
+        all = msgs.id();
+        const read = msgs.readStatus();
+        if (read.length !== all.length) return null;
+        unread = all.filter((id, i) => !read[i]);
+      }
       if (!ARGS.query && !ARGS.from && !ARGS.subject) {
         // No text filter: the newest (unread) messages, like list-emails.
         const pool = unread || msgs.id();
@@ -254,7 +286,7 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
         const rows = pool.slice(0, want).map(id => summary(msgs.byId(id), acctName));
         return unread && rows.some(e => e.read) ? null : rows;
       }
-      const ids = msgs.id();
+      const ids = all || msgs.id();
       const subjects = (ARGS.query || ARGS.subject) ? msgs.subject() : null;
       const senders = ARGS.from ? msgs.sender() : null;
       if ((subjects && subjects.length !== ids.length) || (senders && senders.length !== ids.length)) return null;
@@ -291,23 +323,30 @@ function buildSearchScript({ query, from, subject, unreadOnly = false, folder = 
     // An account Mail cannot read is reported in scope with its error and
     // skipped; the search fails only when no account could be searched.
     let firstError = null;
-    for (const acct of accountsFor(ARGS.account)) {
+    const noSuchName = [];
+    function searchIn(acct, byRole) {
       let acctName = '';
+      let name = ARGS.mailbox;
       try {
         acctName = acct.name();
-        const mb = mailboxIn(acct, ARGS.mailbox);
-        if (!mb) continue;
-        const s = { account: acctName, mailbox: ARGS.mailbox, scanned: 0 };
-        let found = scan(mb, acctName, ARGS.count, s);
-        if (found === null) found = scan(mb, acctName, ARGS.count, s);
-        if (found === null) throw new Error('Mailbox ' + acctName + '/' + ARGS.mailbox + ' kept changing during the search; try again');
+        const mb = byRole ? roleMailboxIn(acct, ARGS.role) : mailboxIn(acct, ARGS.mailbox);
+        if (!mb) { if (!byRole && ARGS.role) noSuchName.push(acct); return; }
+        if (byRole) name = mb.name();
+        const s = { account: acctName, mailbox: name, scanned: 0 };
+        let found = scan(mb, acctName, ARGS.count, s, byRole);
+        if (found === null) found = scan(mb, acctName, ARGS.count, s, byRole);
+        if (found === null) throw new Error('Mailbox ' + acctName + '/' + name + ' kept changing during the search; try again');
         items.push(...found);
         scope.push(s);
       } catch (e) {
         if (!firstError) firstError = e;
-        scope.push({ account: acctName || '?', mailbox: ARGS.mailbox, scanned: 0, error: String(e.message || e) });
+        scope.push({ account: acctName || '?', mailbox: name, scanned: 0, error: String(e.message || e) });
       }
     }
+    // Mailboxes found by name are searched first, as before. Those found by
+    // role come after them, on what is left of the body budget.
+    for (const acct of accountsFor(ARGS.account)) searchIn(acct, false);
+    for (const acct of noSuchName) searchIn(acct, true);
     if (firstError && scope.every(s => s.error)) throw firstError;
     return { items: newestFirst(items, ARGS.count), scope: scope };
   `);

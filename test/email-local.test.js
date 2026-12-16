@@ -8,7 +8,9 @@
  *   - `mail.messages` does not exist at application level (the -1728 bug);
  *   - `mailbox.messages.byId(n)` resolves by id alone, from any mailbox;
  *   - bulk reads (`messages.subject()`) are one event; index access is not
- *     modelled, so a script that walks messages by index fails here.
+ *     modelled, so a script that walks messages by index fails here;
+ *   - `mail.inbox`, `mail.sentMailbox` and `mail.trashMailbox` list each
+ *     account's folder of that role, under whatever name the account uses.
  * Every property read is counted, so the tests also pin the cost.
  */
 
@@ -30,11 +32,13 @@ function notFound() {
 }
 
 /**
- * @param {Array} accounts - [{ name, mailboxes: [{ name, messages: [...] }] }],
- *   messages newest first: { id, subject, sender, date, read, content, to, cc }
+ * @param {Array} accounts - [{ name, mailboxes: [{ name, role, messages: [...] }] }],
+ *   messages newest first: { id, subject, sender, date, read, content, to, cc }.
+ *   `role` puts the mailbox under that role mailbox of Mail. `own: true` in
+ *   place of a name makes the entry Mail's own mailboxes, which have no account.
  */
 function fakeMail(accounts) {
-  const stats = { events: 0, bulk: 0, byId: 0, whose: 0, bodies: 0 };
+  const stats = { events: 0, bulk: 0, byId: 0, whose: 0, bodies: 0, roles: 0 };
   const ev = (v) => { stats.events++; return v; };
   const all = [];
   const missing = { exists: () => ev(false) };
@@ -65,6 +69,7 @@ function fakeMail(accounts) {
       id: bulk('id'),
       subject: bulk('subject'),
       sender: bulk('sender'),
+      readStatus: bulk('read'),
       dateReceived: () => { stats.bulk++; return ev(list.map(r => new Date(r.date))); },
       byId(id) {
         stats.byId++;
@@ -81,11 +86,14 @@ function fakeMail(accounts) {
     };
   }
 
-  const accountObjs = accounts.map(a => {
-    const acct = { name: () => ev(a.name), exists: () => ev(true) };
+  const roleBoxes = { inbox: [], sentMailbox: [], trashMailbox: [] };
+  const accountObjs = accounts.map((a, n) => {
+    const acct = { name: () => ev(a.name), id: () => ev('id-' + n), exists: () => ev(true) };
     const mbs = a.mailboxes.map(m => {
       const mbObj = { name: () => ev(m.name), exists: () => ev(true), account: () => acct, messages: collection(m.messages) };
       for (const raw of m.messages) all.push({ raw, mb: mbObj });
+      // A role mailbox hands out its own specifiers: same folder and account, other objects.
+      if (m.role) roleBoxes[m.role].push({ ...mbObj, account: () => ev(a.own ? null : { id: () => ev('id-' + n) }) });
       return mbObj;
     });
     // `broken: true` models an account Mail cannot read right now (offline, rebuilding).
@@ -97,11 +105,12 @@ function fakeMail(accounts) {
   });
 
   const mail = {
-    accounts: Object.assign(() => accountObjs, {
+    accounts: Object.assign(() => accountObjs.filter((x, i) => !accounts[i].own), {
       byName: (n) => accountObjs.find((x, i) => accounts[i].name === n) || missing
     }),
     delete: (m) => { stats.deleted = m.id(); }
   };
+  for (const role of Object.keys(roleBoxes)) mail[role] = { mailboxes: () => { stats.roles++; return ev(roleBoxes[role]); } };
   return { mail, stats };
 }
 
@@ -350,6 +359,84 @@ check('mail arriving between bulk reads is detected, not misreported', () => {
   const out = JSON.parse(vm.runInNewContext(script, { Application: () => mail, JSON, Set, Math, String, Date, Error }));
   assert(shifted, 'test did not shift the mailbox');
   assert(out.items.length === 1 && out.items[0].id === 97293 - 3 && /spotlight/i.test(out.items[0].subject), JSON.stringify(out.items));
+});
+
+console.log('\nshort folder names: each account\'s folder of that role, under any name');
+const at = (id, date, extra) => ({ id, subject: 'Message ' + id, sender: 'p@example.com', date: date + 'T12:00:00.000Z', read: true, content: 'body', ...extra });
+// Mail's order puts the accounts that use other names first.
+function named() {
+  return [
+    { name: 'Work', mailboxes: [
+      { name: 'Inbox', role: 'inbox', messages: [at(400, '2026-10-29'), at(399, '2026-10-20')] },
+      { name: 'Sent Items', role: 'sentMailbox', messages: [at(500, '2026-10-28')] },
+      { name: 'Deleted Items', role: 'trashMailbox', messages: [at(600, '2026-10-27')] }] },
+    { name: 'School', mailboxes: [{ name: 'Inbox', role: 'inbox', messages: [at(700, '2026-10-21', { read: false })] }] },
+    { name: 'iCloud', mailboxes: [
+      { name: 'INBOX', role: 'inbox', messages: [at(200, '2026-10-25'), at(199, '2026-10-24')] },
+      { name: 'Sent Messages', role: 'sentMailbox', messages: [at(300, '2026-10-23')] }] },
+    { own: true, mailboxes: [{ name: 'Trash', role: 'trashMailbox', messages: [at(800, '2026-10-22')] }] }
+  ];
+}
+const listed = (folder, account) => runScript(lc.buildListScript(folder, 10, account), named());
+check('list: inbox reaches every account, newest first, and reads Mail\'s inboxes once', () => {
+  const { result, stats } = listed('inbox');
+  assert(result.map(e => e.id).join() === '400,200,199,700,399', JSON.stringify(result.map(e => e.id)));
+  assert(result[0].account === 'Work' && result[3].account === 'School' && stats.roles === 1, JSON.stringify(stats));
+});
+check('list: sent and trash too, in any letter case; a folder of no account is not an account\'s', () => {
+  assert(listed('Sent').result.map(e => e.id).join() === '500,300');
+  assert(listed('TRASH').result.map(e => e.id).join() === '600');
+  assert(listed('Inbox', 'School').result.map(e => e.id).join() === '700');
+});
+check('a name typed in full, and junk, drafts and archive, are looked up by name only', () => {
+  assert(listed('Sent Messages').result.map(e => e.id).join() === '300');
+  for (const folder of ['junk', 'drafts', 'archive', 'Deleted Messages']) {
+    const { result, stats } = runScript(lc.buildSearchScript({ folder }), named());
+    assert(result.scope.length === 0 && stats.roles === 0 && stats.events === 6, folder + ' ' + JSON.stringify(stats));
+  }
+});
+check('an account that has the fixed name is read as before: no role mailbox is read', () => {
+  assert(runScript(lc.buildListScript('inbox', 5), world()).stats.roles === 0);
+  assert(runScript(lc.buildSearchScript({ folder: 'sent', account: 'iCloud' }), named()).stats.roles === 0);
+});
+check('search: mailboxes found by name first, then by role, each under its own name', () => {
+  const { result, stats } = runScript(lc.buildSearchScript({ unreadOnly: true }), named());
+  assert(result.scope.map(s => s.account + '/' + s.mailbox).join() === 'iCloud/INBOX,Work/Inbox,School/Inbox', JSON.stringify(result.scope));
+  assert(result.items.length === 1 && result.items[0].id === 700 && stats.roles === 1, JSON.stringify(result.items));
+  // Unread: Mail's filter where the name was found, as before; the ids and the flags where the role was.
+  assert(stats.whose === 1 && stats.bulk === 1 + 2 * 2, JSON.stringify(stats));
+  const from = runScript(lc.buildSearchScript({ from: 'p@example.com', unreadOnly: true }), named());
+  assert(from.result.items.map(e => e.id).join() === '700' && from.stats.whose === 1 && from.stats.bulk === 3 * 3, JSON.stringify(from.stats));
+  const trash = runScript(lc.buildSearchScript({ folder: 'trash' }), named()).result.scope;
+  assert(trash.length === 1 && trash[0].mailbox === 'Deleted Items' && !trash[0].error, JSON.stringify(trash));
+});
+check('search: a mailbox found by role gets what is left of the body budget', () => {
+  const { mail } = fakeMail(named());
+  // As above, each clock read is 4 s later: iCloud's two bodies start at 8 s and 12 s, inside the budget.
+  let now = 0;
+  const FakeDate = Object.assign(function (...a) { return new Date(...a); }, { now: () => (now += 4000) });
+  const out = JSON.parse(vm.runInNewContext(lc.buildSearchScript({ query: 'nomatch' }), { Application: () => mail, JSON, Set, Math, String, Date: FakeDate, Error }));
+  assert(out.scope.map(s => s.bodyWindow).join() === '2,0,0', JSON.stringify(out.scope));
+});
+check('search: role mailboxes that cannot be read are those accounts\' errors', () => {
+  const { mail } = fakeMail(named());
+  mail.inbox.mailboxes = () => { throw new Error('Mail got an error: AppleEvent handler failed.'); };
+  const out = JSON.parse(vm.runInNewContext(lc.buildSearchScript({ subject: 'message' }), { Application: () => mail, JSON, Set, Math, String, Date, Error }));
+  assert(out.items.length === 2 && out.scope.filter(s => s.error).map(s => s.account).join() === 'Work,School', JSON.stringify(out.scope));
+});
+check('search: mail arriving between the ids and the unread flags is detected, and the mailbox read again', () => {
+  const messages = [at(100, '2026-10-29'), at(99, '2026-10-28', { read: false }), at(98, '2026-10-27', { read: false })];
+  const { mail, stats } = fakeMail([{ name: 'Work', mailboxes: [{ name: 'Inbox', role: 'inbox', messages }] }]);
+  const coll = mail.inbox.mailboxes()[0].messages;
+  const realIds = coll.id;
+  let shifted = false;
+  coll.id = () => {
+    const r = realIds();
+    if (!shifted) { shifted = true; messages.unshift(at(101, '2026-10-30')); }
+    return r;
+  };
+  const out = JSON.parse(vm.runInNewContext(lc.buildSearchScript({ unreadOnly: true, count: 1 }), { Application: () => mail, JSON, Set, Math, String, Date, Error }));
+  assert(shifted && out.items.length === 1 && out.items[0].id === 99 && stats.whose === 0, JSON.stringify(out.items));
 });
 
 console.log('\nmark-as-read and delete use the same lookup (fake Mail only)');

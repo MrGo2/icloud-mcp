@@ -240,14 +240,16 @@ async function handleListFolders() {
 }
 
 // Tool definitions
+const LOCAL_FOLDER_NOTE = ' In local mode, an account that has no folder under iCloud\'s name for inbox, sent or trash gives its own folder for that purpose; any other name finds only a folder of that name.';
+
 const emailTools = [
   {
     name: 'list-emails',
     outputSchema: listOutput('Emails'),
     title: 'List Emails',
-    description: 'Lists the newest emails in a folder (default: inbox). In local mode, the mailbox of that name in every account is merged newest first; pass account to list one Mail account.',
+    description: 'Lists the newest emails in a folder (default: inbox). In local mode, that folder in every account is merged newest first; pass account to list one Mail account.',
     inputSchema: {
-      folder: z.string().optional().describe('Email folder (inbox, sent, drafts, trash, archive, junk)'),
+      folder: z.string().optional().describe('Email folder (inbox, sent, drafts, trash, archive, junk).' + LOCAL_FOLDER_NOTE),
       account: z.string().optional().describe('Mail account name (from list-folders). Omit to merge all local accounts. CLOUD rejects this filter.'),
       count: z.number().int().min(1).max(50).optional().describe('Number of emails to retrieve (default: 25, max: 50)')
     },
@@ -293,7 +295,7 @@ const emailTools = [
       query: z.string().optional().describe('Text to search in email content'),
       from: z.string().optional().describe('Filter by sender'),
       subject: z.string().optional().describe('Filter by subject'),
-      folder: z.string().optional().describe('Email folder to search (default: inbox)'),
+      folder: z.string().optional().describe('Email folder to search (default: inbox).' + LOCAL_FOLDER_NOTE),
       account: z.string().optional().describe('Local Mail account name from list-folders. CLOUD rejects this filter.'),
       unreadOnly: z.boolean().optional().describe('Only show unread emails'),
       count: z.number().int().min(1).max(50).optional().describe('Max results (default: 25, max: 50)')
