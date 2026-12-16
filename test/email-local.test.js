@@ -363,7 +363,7 @@ check('mail arriving between bulk reads is detected, not misreported', () => {
 
 console.log('\nshort folder names: each account\'s folder of that role, under any name');
 const at = (id, date, extra) => ({ id, subject: 'Message ' + id, sender: 'p@example.com', date: date + 'T12:00:00.000Z', read: true, content: 'body', ...extra });
-// Mail's order puts the accounts that use other names first.
+// The fixture lists the accounts that use other names first, so a search has to reach past them.
 function named() {
   return [
     { name: 'Work', mailboxes: [
