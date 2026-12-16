@@ -4,6 +4,7 @@
 
 const { DAVClient } = require('tsdav');
 const ICAL = require('ical.js');
+const { seriesParts, changeOccurrence } = require('./occurrence');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 
@@ -564,16 +565,28 @@ async function readForWrite(client, eventUrl) {
 async function updateEvent(eventUrl, changes) {
   const client = await getClient();
   const { data, etag } = await readForWrite(client, eventUrl);
-  const response = await client.updateCalendarObject({
-    calendarObject: { url: eventUrl, data: applyICalChanges(data, changes), etag }
-  });
-  checkWrite(response, 'update');
-  return { success: true, url: eventUrl };
+  const updated = changes.occurrence === undefined ? applyICalChanges(data, changes)
+    : changeOccurrence(seriesParts(data), changes.occurrence, changes, recurrenceIterator, applyICalChanges);
+  return putEvent(client, eventUrl, etag, updated);
 }
 
-async function deleteEvent(eventUrl) {
+async function putEvent(client, url, etag, data) {
+  const response = await client.updateCalendarObject({ calendarObject: { url, data, etag } });
+  checkWrite(response, 'update');
+  return { success: true, url };
+}
+
+async function deleteEvent(eventUrl, { occurrence, deleteSeries = false } = {}) {
+  if (occurrence !== undefined && deleteSeries) throw new Error('Choose occurrence or deleteSeries, not both');
   const client = await getClient();
-  const { etag } = await readForWrite(client, eventUrl);
+  const { data, etag } = await readForWrite(client, eventUrl);
+  const parts = seriesParts(data);
+  if (occurrence !== undefined) {
+    return putEvent(client, eventUrl, etag, changeOccurrence(parts, occurrence, null, recurrenceIterator));
+  }
+  if (parts.recurring && deleteSeries !== true) {
+    throw new Error('Recurring event. Pass occurrence to delete one instance or deleteSeries: true to delete the entire series.');
+  }
   const response = await client.deleteCalendarObject({
     calendarObject: { url: eventUrl, etag }
   });

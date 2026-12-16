@@ -70,7 +70,7 @@ let httpStatus = 201, etag = '"weekly-1"';
 async function captureWrite(url, options) {
   const headers = new Headers(options.headers);
   if (headers.get('If-None-Match') === '*') icsSent.push(options.body);
-  else writes.push({ url, method: options.method, etag: headers.get('If-Match') });
+  else writes.push({ url, data: options.body, method: options.method, etag: headers.get('If-Match') });
   return new Response(null, { status: httpStatus });
 }
 let listedEvents = [];
@@ -103,7 +103,7 @@ Module.prototype.require = function (id) {
         async fetchCalendars() { return [{ url: 'https://caldav.example/cal/', displayName: 'Test' }]; }
         async createCalendarObject(params) { return dav.createCalendarObject({ ...params, fetch: captureWrite }); }
         async fetchCalendarObjects() {
-          return [{ url: eventUrl, data: lastIcs().replace(/^UID:.+$/m, 'UID:weekly-1'), etag }];
+          return [{ url: eventUrl, data: lastIcs().replace(/^UID:.+$/gm, 'UID:weekly-1'), etag }];
         }
         async updateCalendarObject(params) { return dav.updateCalendarObject({ ...params, fetch: captureWrite }); }
         async deleteCalendarObject(params) { return dav.deleteCalendarObject({ ...params, fetch: captureWrite }); }
@@ -446,7 +446,7 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
 
   const monthly = { summary: 'Weekly sync', start: '2022-03-07T09:00:00Z', end: '2022-03-07T10:00:00Z', recurrence: 'FREQ=MONTHLY;COUNT=12' };
   const change = () => cloud.updateEvent(eventUrl, { recurrence: monthly.recurrence });
-  const remove = () => cloud.deleteEvent(eventUrl);
+  const remove = () => cloud.deleteEvent(eventUrl, { deleteSeries: true });
   await cloud.createEvent(monthly);
   const floating = 'FREQ=DAILY;UNTIL=20261228T100000';
   await check('#51 timed UNTIL requires UTC, all-day UNTIL remains date-only', async () => {
@@ -526,6 +526,53 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:day-1', 'DTSTAMP:20260101T090000Z',
     'DTSTART;VALUE=DATE:20261225', 'DURATION:P1D', 'SUMMARY:Holiday', 'END:VEVENT', 'END:VCALENDAR'
   ].join('\r\n');
+
+  await check('#61 deleting a series needs explicit confirmation, even with its URL', async () => {
+    const before = writes.length;
+    await rejects(() => cloud.deleteEvent(eventUrl), /deleteSeries/);
+    await rejects(() => cloud.deleteEvent(eventUrl, { occurrence: '2022-03-07T09:00:00Z', deleteSeries: true }), /both/);
+    await rejects(() => cloud.deleteEvent(eventUrl, { occurrence: '2022-03-08T09:00:00Z' }), /occurrence/);
+    assert(writes.length === before);
+  });
+
+  await check('#61 move the weekly meeting, edit it again, then cancel just that slot', async () => {
+    const series = SIMPLE.replace(/RRULE:FREQ=WEEKLY[\s\S]*?BEGIN:VALARM/, 'RRULE:FREQ=WEEKLY;COUNT=4\r\nBEGIN:VALARM');
+    const list = data => cloud.eventsInWindow(data, eventUrl, new Date('2026-01-01'), new Date('2026-02-01')).sort((a, b) => a.start - b.start);
+    const occurrence = list(series)[1].recurrenceId;
+    assert(occurrence === '2026-01-12T10:00:00');
+    icsSent.push(series);
+    try {
+      await cloud.updateEvent(eventUrl, { occurrence, start: '2026-01-15T10:00:00Z' });
+      const moved = writes.at(-1).data;
+      assert(list(moved).length === 4 && list(moved)[1].recurrenceId === occurrence);
+      assert(list(moved)[1].start.toISOString() === '2026-01-15T10:00:00.000Z');
+      assert(list(moved)[1].end - list(moved)[1].start === 3600000);
+      assert(moved.includes('RECURRENCE-ID;TZID=Europe/Madrid:20260112T100000'));
+      icsSent.push(moved);
+      try {
+        await cloud.updateEvent(eventUrl, { occurrence, location: 'Agenda' });
+        assert(list(writes.at(-1).data)[1].location === 'Agenda');
+        assert(list(writes.at(-1).data)[0].location !== 'Agenda');
+        await cloud.deleteEvent(eventUrl, { occurrence });
+        const cancelled = writes.at(-1);
+        assert(cancelled.method === 'PUT' && cancelled.etag === etag);
+        assert(cancelled.data.includes('EXDATE;TZID=Europe/Madrid:20260112T100000'));
+        assert(!cancelled.data.includes('RECURRENCE-ID') && list(cancelled.data).length === 3);
+      } finally { icsSent.pop(); }
+    } finally { icsSent.pop(); }
+  });
+
+  await check('#61 all-day occurrences use DATE and cannot change the recurrence rule', async () => {
+    icsSent.push(ALL_DAY.replace('END:VEVENT', 'RRULE:FREQ=YEARLY;COUNT=3\r\nEND:VEVENT'));
+    const occurrence = '2027-12-25';
+    try {
+      await rejects(() => cloud.updateEvent(eventUrl, { occurrence, recurrence: '' }), /recurrence/);
+      await cloud.updateEvent(eventUrl, { occurrence, summary: 'Holiday' });
+      assert(writes.at(-1).data.includes('RECURRENCE-ID;VALUE=DATE:20271225'));
+      await cloud.deleteEvent(eventUrl, { occurrence });
+      assert(writes.at(-1).data.includes('EXDATE;VALUE=DATE:20271225'));
+    } finally { icsSent.pop(); }
+  });
 
   const { applyICalChanges } = cloud;
   const masterOf = ics => new ICAL.Component(ICAL.parse(ics)).getAllSubcomponents('vevent')
@@ -662,6 +709,14 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
   });
 
   mode.setMode('local');
+
+  await check('#61 LOCAL cannot silently apply a single-occurrence request to a series', async () => {
+    const before = scripts.length;
+    const args = { eventUrl: 'weekly-1', occurrence: '2026-01-12T10:00:00' };
+    assert((await tool('update-event').handler({ ...args, summary: 'Weekly sync' })).isError);
+    assert((await tool('delete-event').handler(args)).isError);
+    assert(scripts.length === before);
+  });
 
   await check('create-event rejects a bad rule with a tool error, before any script', async () => {
     const before = scripts.length;

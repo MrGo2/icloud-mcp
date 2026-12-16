@@ -128,7 +128,7 @@ async function handleListEvents(args) {
       : `${formatDate(event.start)} - ${formatDate(event.end, { year: undefined, month: undefined, day: undefined })}`;
 
     let line = `${offset + i + 1}. ${event.summary}\n   ${dateStr}`;
-    if (!local && event.isRecurring) line += '\n   Recurring event. Updating or deleting this URL affects the whole series.';
+    if (!local && event.isRecurring) line += `\n   Recurring event. For this occurrence pass occurrence: "${event.recurrenceId}". Without it, updates affect the series and deletion requires deleteSeries: true.`;
     if (event.location) line += `\n   Location: ${event.location}`;
     if (event.calendarName) line += `\n   Calendar: ${event.calendarName}`;
     if (event.recurrence) line += `\n   Repeats: ${event.recurrence}`;
@@ -211,6 +211,10 @@ async function handleUpdateEvent(args) {
     return formatError(new Error('Nothing to update. Provide at least one of: summary, start, end, description, location, allDay, recurrence.'));
   }
 
+  if (args.occurrence !== undefined) {
+    if (isLocalMode()) throw new Error('occurrence requires CLOUD mode');
+    changes.occurrence = args.occurrence;
+  }
   if (changes.recurrence !== undefined) changes.recurrence = normalizeRecurrence(changes.recurrence);
 
   for (const field of ['start', 'end']) {
@@ -242,8 +246,11 @@ async function handleDeleteEvent(args) {
     return formatError(new Error('Event URL is required'));
   }
 
-  const client = isLocalMode() ? localClient : cloudClient;
-  const result = await client.deleteEvent(args.eventUrl);
+  const local = isLocalMode();
+  if (local && (args.occurrence !== undefined || args.deleteSeries !== undefined)) {
+    throw new Error('occurrence and deleteSeries require CLOUD mode');
+  }
+  const result = local ? await localClient.deleteEvent(args.eventUrl) : await cloudClient.deleteEvent(args.eventUrl, args);
   if (result && result.success === false) {
     return formatError(new Error(`${result.message || 'Delete failed'}: ${args.eventUrl}`));
   }
@@ -275,6 +282,9 @@ async function handleListCalendars() {
 const recurrenceSchema = z.string().max(512).regex(RECURRENCE_INPUT, 'recurrence may only contain letters, digits and = ; , : + -');
 const RRULE_EXAMPLES = 'e.g. FREQ=YEARLY, FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;COUNT=12';
 // Tool definitions
+const occurrenceInput = z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z?)?$/).optional()
+  .describe('CLOUD only. Copy the original recurrenceId from list-events exactly to target one occurrence, even if it moved.');
+
 const calendarTools = [
   {
     name: 'list-events',
@@ -313,8 +323,9 @@ const calendarTools = [
   {
     name: 'update-event',
     title: 'Update Event',
-    description: 'Updates an existing calendar event. Only the fields you pass are changed; recurrence sets or (with an empty string) removes the repeat rule. Cloud schedule and rule changes require a series without exceptions. In cloud mode the CalDAV property-merge preserves recurrence, invitees and alarms (experimental: the live round-trip is not yet verified). In local mode, every occurrence of a recurring event shares the series UID, so this acts on the whole series, not one occurrence.',
+    description: 'Updates an existing calendar event. Only the fields you pass are changed; recurrence sets or (with an empty string) removes the repeat rule. In CLOUD, pass occurrence to update one slot. Whole-series schedule and rule changes require a series without exceptions. In cloud mode the CalDAV property-merge preserves recurrence, invitees and alarms (experimental: the live round-trip is not yet verified). In local mode, every occurrence of a recurring event shares the series UID, so this acts on the whole series, not one occurrence.',
     inputSchema: {
+      occurrence: occurrenceInput,
       eventUrl: z.string().describe('Event handle from list-events: the URL in cloud mode, the UID in local mode'),
       summary: z.string().optional().describe('New event title (optional)'),
       start: z.string().optional().describe('New start date/time in ISO 8601 format (optional)'),
@@ -330,8 +341,10 @@ const calendarTools = [
   {
     name: 'delete-event',
     title: 'Delete Event',
-    description: 'Deletes a calendar event. Recurring local events require full EventKit access. In local mode, every occurrence of a recurring event shares the series UID, so this acts on the whole series, not one occurrence.',
+    description: 'Deletes a calendar event. CLOUD recurring events require occurrence for one slot or deleteSeries: true for the whole series. Recurring local events require full EventKit access. In local mode, every occurrence of a recurring event shares the series UID, so this acts on the whole series, not one occurrence.',
     inputSchema: {
+      occurrence: occurrenceInput,
+      deleteSeries: z.boolean().optional().describe('CLOUD only. Explicitly confirm deletion of the entire series. Cannot be true with occurrence.'),
       eventUrl: z.string().describe('Event handle from list-events: the URL in cloud mode, the UID in local mode')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true},
