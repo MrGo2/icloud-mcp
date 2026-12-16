@@ -28,7 +28,7 @@ Use `set-mode` to switch between modes **without restarting**:
 | **Email** | Mail.app (AppleScript) | 6 |
 | **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 5 |
 | **Contacts** | Contacts framework (CNContactStore) | 8 |
-| **Reminders** | Reminders.app (AppleScript) | 7 |
+| **Reminders** | Reminders.app with optional EventKit reads | 7 |
 | **Notes** | Notes.app (AppleScript) | 5 |
 | **Messages** | Messages.app + `imsg` CLI | 4 |
 | **Safari** | Safari.app (AppleScript) | 4 |
@@ -118,6 +118,7 @@ icloud-mcp/
 │   ├── local-client.js   # Local: Contacts framework
 │   └── index.js
 ├── reminders/            # Reminders (local only)
+│   ├── eventkit.js       # Pending reminders with Reminders.app IDs
 │   ├── local-client.js
 │   └── index.js
 ├── notes/                # Notes (local only)

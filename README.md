@@ -214,6 +214,12 @@ The server otherwise looks in `ICLOUD_MCP_IMSG_PATH`, `IMSG_PATH`, both Homebrew
 
 In LOCAL mode, `search-emails` reads message IDs and filter fields in bulk, including read flags for `unreadOnly`. It then fetches matching summaries by ID. The 90-second limit includes time waiting for earlier Mail requests. A smaller `count` limits the results, but Mail may still need to read every ID. Narrow the request with `account` and `folder`, or use cloud mode for server-side IMAP filtering.
 
+### Reminders access (local mode)
+
+For pending reminders across all lists, `list-reminders` can use EventKit if the program running the server already has full Reminders access. The server still needs Automation access to Reminders.app to get the IDs used for edits and to preserve the app's order for items with the same due date.
+
+The server does not request additional EventKit access. If that access is unavailable, the two sources disagree or the lookup times out, it reads the reminders through Reminders.app. Requests with a specific `listName` or `includeCompleted: true` always use the app directly.
+
 ### Calendar access (local mode)
 
 `list-events` in local mode no longer scripts Calendar.app when it can avoid it. It reads the date window straight from EventKit, the macOS calendar store, in one query that returns in about a tenth of a second even with dozens of subscribed calendars. EventKit needs its own permission, separate from Automation: the first `list-events` call asks the program that launches the server (Claude Desktop, your terminal, or your editor) for access to your calendars. Approve it once, or grant it later under **System Settings → Privacy & Security → Calendars**.

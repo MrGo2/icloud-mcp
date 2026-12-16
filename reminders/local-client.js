@@ -4,6 +4,7 @@
  */
 
 const { runAppleScript, runJXA, escapeAppleScript, escapeJXA, asInt, asBool, appleScriptDateStmts } = require('../utils/applescript');
+const { pendingReminders } = require('./eventkit');
 
 /**
  * List all reminder lists
@@ -40,6 +41,15 @@ async function listReminderLists() {
  */
 async function listReminders(listName = null, includeCompleted = false, count = 50) {
   const limit = asInt(count, 50);
+  if (!listName && !asBool(includeCompleted)) {
+    try {
+      const source = `JSON.stringify((${pendingReminders})(${limit}));`;
+      const rows = JSON.parse(await runJXA(source, { timeoutMs: 12000 }));
+      if (Array.isArray(rows)) return rows;
+    } catch {
+      // The app can still work without EventKit or when the snapshot times out.
+    }
+  }
 
   const script = `
     const reminders = Application('Reminders');
