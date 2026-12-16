@@ -148,7 +148,7 @@ icloud-mcp/
 - `get-attachment` lists files or returns a 1-based selection
 - `reply-email` sends a threaded reply, `save-draft` saves without sending
 - `move-email`, `delete-email` (Trash only), `flag-email` and `create-folder` manage mail
-- Keep the folder and account with each message ref. Use offset 0 for Mail and Contacts paging. Advanced filters require CLOUD. See email/imap-search.js, email/triage.js, email/local-actions.js, email/attachments.js and email/compose.js.
+- Keep the folder and account with each message ref. Use offset 0 for Mail and Contacts paging. Recipient, flag and attachment filters require CLOUD. See email/imap-search.js, email/triage.js, email/local-actions.js, email/attachments.js and email/compose.js.
 - `list-emails` - List emails from folder
 - `read-email` - Read email content
 - `send-email` - Send email

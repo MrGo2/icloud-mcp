@@ -89,7 +89,7 @@ CLOUD updates and deletions require a strong ETag. The server sends it in `If-Ma
 
 ## Contacts
 
-Eight tools are available by default in LOCAL mode. Account and group listing require LOCAL mode.
+Nine tools are available by default in LOCAL mode. Account and group listing require LOCAL mode.
 
 - **list-contacts** accepts `count` (1–50, default 25), `offset`, `birthdayFrom` and `birthdayTo`. In either mode, dates use MM-DD or YYYY-MM-DD. The filter ignores the year, includes both ends and applies before paging. An omitted start means January 1 and an omitted end means December 31. An earlier end wraps through New Year. For February birthdays, use `{"birthdayFrom":"02-01","birthdayTo":"02-29","offset":0}` and keep both dates when requesting the next page.
 - **search-contacts**: `query` (string), `count` (integer, optional, 1–50, default 25). In LOCAL mode, matches name, organisation and email substrings regardless of case, plus literal phone substrings or matching phone digits when the query contains at least six digits.

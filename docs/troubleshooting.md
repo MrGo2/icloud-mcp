@@ -71,7 +71,7 @@ The server does not request additional EventKit access. If that access is unavai
 
 If that access is denied, restricted or left unanswered, `list-events` falls back to the old Calendar.app query and logs `EventKit unavailable` on stderr. That path still filters the window inside Calendar.app with a `whose` query, but on accounts with many calendars, especially subscribed ones carrying years of events (holidays, sports fixtures, travel feeds), it can exceed any reasonable timeout. In that case grant Calendars access, or use cloud mode, where CalDAV filters server-side (see [#11](https://github.com/MrGo2/icloud-mcp/issues/11)).
 
-In cloud mode, each matching occurrence is listed with the same resource URL. Updating or deleting that URL affects the **whole series**. Use Calendar to change just one occurrence.
+In cloud mode, each matching occurrence is listed with the same resource URL. To change or delete one instance, pass the original `recurrenceId` as `occurrence` alongside the URL. Deleting the entire series requires `deleteSeries: true`. See [calendar operations](calendar.md).
 
 Through EventKit, a recurring event appears once per occurrence in the window, and every occurrence carries the series id. Passing that id to `update-event` or `delete-event` in local mode changes or deletes the whole series.
 
