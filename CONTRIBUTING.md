@@ -14,7 +14,7 @@ pnpm install        # pnpm is the supported lockfile (pnpm-lock.yaml)
 pnpm test           # run the test suite without an Apple account
 ```
 
-Node 20 or newer is required. The tests stub `osascript` and the network
+Node 24 or newer is required. The tests stub `osascript` and the network
 clients, so they never read your mail, calendar or messages, and they run
 on any OS.
 
@@ -35,5 +35,5 @@ caught it.
 ## Pull requests
 
 - Conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`)
-- CI must be green (Node 20 + 22, plus the MCP inspector smoke)
+- CI must be green (Node 24 tests on macOS and MCP Inspector on Linux)
 - Keep diffs surgical; unrelated refactors go in their own PR

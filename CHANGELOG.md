@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.0 (unreleased)
+
+- **Breaking change** — The npm package and desktop extension require Node.js 24 or newer. Upgrade Node.js before updating from the 2.x series.
+- CI runs the full suite on macOS and MCP Inspector on Linux, both on Node.js 24.
+
 ## [2.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.5.0) — Mail windows, recurring events and contact details
 
 - Mail in LOCAL mode resolves inbox, sent and trash per account and can search across folders within a receipt window. Adapted from @sirfergy’s #69 and #68.
