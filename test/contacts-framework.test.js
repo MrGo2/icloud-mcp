@@ -16,7 +16,9 @@ const keys = {
   Identifier: 'identifier', GivenName: 'givenName', FamilyName: 'familyName',
   OrganizationName: 'organizationName', JobTitle: 'jobTitle', EmailAddresses: 'emailAddresses',
   PhoneNumbers: 'phoneNumbers', DepartmentName: 'departmentName', PostalAddresses: 'postalAddresses',
-  Birthday: 'birthday', Note: 'note'
+  Birthday: 'birthday', Note: 'note', NamePrefix: 'namePrefix', MiddleName: 'middleName',
+  NameSuffix: 'nameSuffix', Nickname: 'nickname', UrlAddresses: 'urlAddresses',
+  Dates: 'dates', Relations: 'contactRelations', ImageData: 'imageData'
 };
 const work = '_$!<Work>!$_';
 const mobile = '_$!<Mobile>!$_';
@@ -26,7 +28,7 @@ const detail = {
   emailAddresses: [labeled(work, 'ada@example.test'), labeled('', 'other@example.test')],
   phoneNumbers: [labeled(mobile, { stringValue: '+1 (555) 010-0123' })],
   postalAddresses: [labeled('Studio', { street: '1 Fixture Lane', city: 'Test City', state: 'TS', postalCode: '00000', country: 'Testland' })],
-  birthday: { isNil: () => false, ms: Date.UTC(1992, 1, 29) }, note: 'Fictitious note'
+  birthday: { isNil: () => false, year: 1992, month: 2, day: 29 }, note: 'Fictitious note'
 };
 
 let f;
@@ -58,7 +60,8 @@ function fakeBridge() {
         if (req.predicate && !req.predicate.some(id => (f.aliases?.[id] ?? id) === row.identifier)) continue;
         const defaults = {
           givenName: '', familyName: '', organizationName: '', jobTitle: '', departmentName: '',
-          emailAddresses: [], phoneNumbers: [], postalAddresses: [], birthday: undefined, note: ''
+          emailAddresses: [], phoneNumbers: [], postalAddresses: [], birthday: undefined, note: '',
+          dates: [], urlAddresses: [], contactRelations: []
         };
         const target = { ...defaults, ...row };
         callback(new Proxy(target, {
@@ -74,7 +77,7 @@ function fakeBridge() {
               });
             }
             if (key === 'isKeyAvailable') return name => req.keys.includes(name);
-            const required = key === 'emailAddresses' || key === 'phoneNumbers' || key === 'postalAddresses';
+            const required = Array.isArray(object[key]);
             assert(req.keys.includes(key) || (req.keys.includes('fullName') && ['givenName', 'familyName', 'organizationName'].includes(key)), 'read unfetched key: ' + String(key));
             assert(key !== 'note' || f.noteAccess, 'read unauthorized note');
             return required ? nsArray(object[key]) : object[key];
@@ -155,6 +158,10 @@ function fakeBridge() {
       localizedStringForLabel: label => ({ [work]: 'work', [mobile]: 'mobile' })[label] || label
     },
     CNLabelWork: work,
+    CNLabelDateAnniversary: 'Anniversary',
+    CNContactRelation: { contactRelationWithName: name => ({ name }) },
+    CNMutablePostalAddress: { alloc: { get init() { return {}; } } },
+    NSDateComponents: { alloc: { get init() { return { isNil: () => false }; } } },
     CNLabelPhoneNumberMobile: mobile,
     CNPhoneNumber: { phoneNumberWithStringValue: stringValue => ({ stringValue }) },
     NSCalendarIdentifierGregorian: 'gregorian',
@@ -438,7 +445,7 @@ test('update-contact registration has the required schema and annotations', () =
   reset();
   const matches = contactsTools.filter(tool => tool.name === 'update-contact');
   assert.equal(matches.length, 1, 'expected exactly one update-contact tool');
-  assert.equal(contactsTools.length, 8);
+  assert.equal(contactsTools.length, 9);
   const [tool] = matches;
   assert.match(tool.title, /update.*contact/i);
   assert.deepEqual(tool.annotations, {
@@ -933,4 +940,134 @@ test('#55 CLOUD delete requires a fresh strong ETag and propagates CardDAV failu
     await assert.rejects(cloud.deleteContact(url), expected);
     assert.deepEqual(methods.splice(0), ['GET', 'DELETE']);
   }
+});
+
+function extendedFields() {
+  const c = cloud.parseVCard(card);
+  const entries = values => values.map(({ label, type, value }) => ({ label: label || type, value }));
+  return {
+    displayName: c.displayName, firstName: c.firstName, lastName: c.lastName, prefix: c.prefix,
+    middleName: c.middleName, suffix: c.suffix, nickname: c.nickname,
+    organization: c.organization, department: c.department, title: c.title,
+    birthday: c.birthday, anniversary: c.dates[0].value,
+    emails: entries(c.emails), phones: entries(c.phones), urls: entries(c.urls),
+    relatedNames: entries(c.relatedNames),
+    addresses: c.addresses.map(({ type, street, city, zip, country }) => ({ label: type, street, city, zip, country }))
+  };
+}
+
+test('#63 LOCAL creates and reads the extended #45 fields and filters before paging', async () => {
+  reset([detail]);
+  const data = extendedFields();
+  const created = await call('create-contact', data);
+  assert.equal(created.isError, undefined, text(created));
+  assert.equal(f.saveCalls, 1);
+  const id = f.contacts.at(-1).identifier;
+  const row = await local.readContact(id);
+  for (const key of ['prefix', 'middleName', 'suffix', 'nickname', 'department', 'emails', 'phones', 'urls', 'relatedNames']) {
+    assert.deepEqual(row[key], data[key], key);
+  }
+  assert.equal(row.dates[0].value, data.anniversary);
+  assert.equal(row.addresses[0].city, data.addresses[0].city);
+  const read = text(await call('read-contact', { contactUrl: id }));
+  for (const value of [data.nickname, data.anniversary, data.urls[0].value, data.relatedNames[0].value]) {
+    assert(read.includes(value));
+  }
+  const filters = { count: 1, birthdayFrom: '02-01', birthdayTo: '02-29' };
+  const page = (await call('list-contacts', filters)).structuredContent;
+  assert.equal(page.totalAvailable, 2);
+  assert.equal(page.nextOffset, 1);
+  assert.equal(page.items[0].birthday, '1992-02-29');
+  const next = await call('list-contacts', { ...filters, offset: page.nextOffset });
+  assert.equal(items(next)[0].birthday, data.birthday);
+  assert.equal(next.structuredContent.hasMore, false);
+  assert.equal(items(await call('list-contacts', { birthdayFrom: '12-01', birthdayTo: data.birthday, count: 1 }))[0].uid, id);
+  assert.equal(items(await call('list-contacts', { birthdayFrom: '03-01' })).length, 0);
+  assert.throws(() => call('list-contacts', { birthdayTo: '02-30' }));
+  assert.throws(() => call('create-contact', { ...data, birthday: '1992-02-30' }));
+  assert.equal(f.saveCalls, 1);
+});
+
+const photoData = require('node:fs').readFileSync(require.resolve('../assets/demo.gif')).toString('base64');
+
+test('#63 get-photo reads LOCAL image data on demand and keeps it out of lists', async () => {
+  const args = { contactUrl: detail.identifier };
+  reset([detail]);
+  assert.match(text(await call('get-photo', args)), /no photo/);
+  const tool = contactsTools.find(t => t.name === 'get-photo');
+  assert.equal(tool.annotations.readOnlyHint, true);
+  let reads = 0;
+  f.contacts[0].imageData = {
+    isNil: () => false, length: Buffer.byteLength(photoData, 'base64'),
+    base64EncodedStringWithOptions: () => { reads++; return photoData; }
+  };
+  await call('list-contacts', {});
+  await call('read-contact', args);
+  assert.equal(reads, 0);
+  const result = await call('get-photo', args);
+  assert.deepEqual(result.content, [{ type: 'image', data: photoData, mimeType: 'image/gif' }]);
+  assert.equal(reads, 1);
+  assert.equal(f.saveCalls, 0);
+});
+
+test('#63 CLOUD round trips #45 fields, filters birthdays and retrieves embedded photos only', async t => {
+  reset();
+  setMode('cloud');
+  const config = require('../config');
+  const data = extendedFields();
+  const contactUrl = data.urls[0].value;
+  const email = config.ICLOUD_EMAIL;
+  const password = config.ICLOUD_APP_PASSWORD;
+  config.ICLOUD_EMAIL = data.emails[0].value;
+  config.ICLOUD_APP_PASSWORD = 'offline';
+  t.after(() => {
+    config.ICLOUD_EMAIL = email;
+    config.ICLOUD_APP_PASSWORD = password;
+    cloud.clearClient();
+    setMode('local');
+  });
+  const { DAVClient } = require('tsdav');
+  t.mock.method(DAVClient.prototype, 'login', async () => {});
+  t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected network request'); });
+  const client = await cloud.getClient();
+  let stored;
+  t.mock.method(client, 'fetchAddressBooks', async () => [{ url: new URL('.', contactUrl).href }]);
+  t.mock.method(client, 'createVCard', async ({ vCardString }) => {
+    stored = vCardString;
+    return { ok: true, url: contactUrl };
+  });
+  t.mock.method(client, 'fetchVCards', async ({ objectUrls }) => {
+    if (objectUrls) assert.deepEqual(objectUrls, [contactUrl]);
+    return [{ url: contactUrl, data: stored }];
+  });
+  const created = await call('create-contact', { ...data, notes: cloud.parseVCard(card).notes });
+  assert.equal(created.isError, undefined, text(created));
+  const read = await cloud.getContact(contactUrl);
+  for (const key of ['prefix', 'middleName', 'suffix', 'nickname', 'department', 'birthday']) {
+    assert.equal(read[key], data[key]);
+  }
+  for (const key of ['phones', 'emails', 'urls', 'relatedNames']) {
+    assert.deepEqual(read[key].map(({ value, label }) => ({ value, label })), data[key]);
+  }
+  assert.equal(read.notes, cloud.parseVCard(card).notes);
+  assert.equal(read.dates[0].value, data.anniversary);
+  assert.equal(read.dates[0].label, 'Anniversary');
+  assert.equal(read.addresses[0].zip, data.addresses[0].zip);
+  assert(stored.split('\r\n').every(line => Buffer.byteLength(line) <= 75));
+  assert.equal(items(await call('list-contacts', { birthdayFrom: '03-01' })).length, 0);
+  stored = stored.replace(data.birthday, '--02-03');
+  const page = await call('list-contacts', { birthdayFrom: '02-03', birthdayTo: '02-03', offset: 0 });
+  assert.equal(items(page)[0].birthday, '--02-03');
+  assert.equal(page.structuredContent.totalAvailable, 1);
+  assert.match(text(await call('get-photo', { contactUrl })), /no photo/);
+  const withPhoto = value => card.replace('END:VCARD', value + '\r\nEND:VCARD');
+  stored = withPhoto('PHOTO;ENCODING=b:' + photoData.slice(0, 40) + '\r\n ' + photoData.slice(40));
+  assert.deepEqual(cloud.parseVCard(stored), cloud.parseVCard(card));
+  const image = await call('get-photo', { contactUrl });
+  assert.deepEqual(image.content, [{ type: 'image', data: photoData, mimeType: 'image/gif' }]);
+  stored = withPhoto('PHOTO:data:image/gif;base64,' + photoData);
+  assert.deepEqual((await call('get-photo', { contactUrl })).content, image.content);
+  stored = withPhoto('PHOTO;VALUE=uri:' + contactUrl);
+  error(await call('get-photo', { contactUrl }), /not embedded/);
+  assert.equal(f.saveCalls, 0);
 });

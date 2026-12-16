@@ -91,10 +91,13 @@ CLOUD updates and deletions require a strong ETag. The server sends it in `If-Ma
 
 Eight tools are available by default in LOCAL mode. Account and group listing require LOCAL mode.
 
-- **list-contacts**: `count` (integer, optional, 1–50, default 25)
+- **list-contacts** accepts `count` (1–50, default 25), `offset`, `birthdayFrom` and `birthdayTo`. In either mode, dates use MM-DD or YYYY-MM-DD. The filter ignores the year, includes both ends and applies before paging. An omitted start means January 1 and an omitted end means December 31. An earlier end wraps through New Year. For February birthdays, use `{"birthdayFrom":"02-01","birthdayTo":"02-29","offset":0}` and keep both dates when requesting the next page.
 - **search-contacts**: `query` (string), `count` (integer, optional, 1–50, default 25). In LOCAL mode, matches name, organisation and email substrings regardless of case, plus literal phone substrings or matching phone digits when the query contains at least six digits.
 - **read-contact**: `contactUrl` (string)
-- **create-contact**: `displayName`, `firstName`, `lastName`, `email`, `phone`, `organization`, `title`, `notes` (all optional), plus `accountId` (optional, LOCAL only)
+- **get-photo** accepts the same `contactUrl` as `read-contact`. It returns an embedded JPEG, PNG, GIF or WebP image up to 10 MiB, or a message if the contact has no photo. The server never follows external photo URLs.
+- **create-contact** requires at least one of `displayName`, `firstName` or `lastName`. Both modes also accept `prefix`, `middleName`, `suffix`, `nickname`, `organization`, `department`, `title`, `notes`, `birthday` and `anniversary` (YYYY-MM-DD). LOCAL accepts an optional `accountId`.
+  - Supply `emails`, `phones`, `urls` and `relatedNames` as arrays of objects with a `value` and an optional `label`. Use the relationship as the label for a related name. A single `email` or `phone` remains valid and precedes any entries in the corresponding array.
+  - Supply `addresses` as an array of objects with an optional `label` and at least one of `street`, `city`, `state`, `zip` or `country`.
 - **update-contact**: `contactUrl` plus one or more of `firstName`, `lastName`, `organization`, `title`, `notes`, `email` or `phone`. Omitted fields stay unchanged. An empty string clears a name, organization, title or notes. Email and phone values append by default. To replace one entry and preserve its label, include its exact old value as `replaceEmail` or `replacePhone`. Ambiguous targets always fail.
 - **delete-contact**: `contactUrl` (string)
 - **list-contact-accounts**: no input (local only). Returns each account's `id`, `name`, `type` (`cardDAV`, `exchange`, `local`) and `groupCount`

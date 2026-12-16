@@ -4,6 +4,8 @@
  */
 
 const { runJXA } = require('../utils/applescript');
+const { matchesBirthday } = require('./contact-fields');
+const { maxPhotoBytes } = require('./photo');
 
 // Fetch individual records so a destructive operation never targets a linked aggregate.
 const FRAMEWORK_CONTACTS = `
@@ -93,13 +95,26 @@ const FRAMEWORK_CONTACTS = `
     return str(item.label) ? str($.CNLabeledValue.localizedStringForLabel(item.label)) || fallback : fallback;
   }
 
-  function summaries(count, query, offset) {
+  ${matchesBirthday.toString()}
+
+  function civilDate(parts) {
+    if (!present(parts)) return null;
+    const year = Number(parts.year);
+    const monthDay = String(parts.month).padStart(2, '0') + '-' + String(parts.day).padStart(2, '0');
+    return (year > 0 && year < 10000 ? String(year).padStart(4, '0') + '-' : '--') + monthDay;
+  }
+
+  function summaries(count, query, offset, range) {
     let total = 0;
     const rows = [];
     const lower = query === undefined ? '' : query.toLowerCase();
     const digits = query === undefined ? '' : query.replace(/[^0-9]/g, '');
-    eachContact(summaryKeys, null, contact => {
+    const keys = range ? [...summaryKeys, $.CNContactBirthdayKey] : summaryKeys;
+    eachContact(keys, null, contact => {
+      const birthday = range && civilDate(contact.birthday);
+      if (!matchesBirthday(birthday, range)) return false;
       const row = fields(contact);
+      if (birthday) row.birthday = birthday;
       const emails = map(contact.emailAddresses, item => str(item.value));
       const phones = map(contact.phoneNumbers, item => str(item.value.stringValue));
       if (query === undefined ||
@@ -121,7 +136,9 @@ const FRAMEWORK_CONTACTS = `
   }
 
   function details(id) {
-    const keys = [...summaryKeys, $.CNContactDepartmentNameKey, $.CNContactBirthdayKey, $.CNContactPostalAddressesKey];
+    const keys = [...summaryKeys, $.CNContactDepartmentNameKey, $.CNContactBirthdayKey, $.CNContactPostalAddressesKey,
+      $.CNContactNamePrefixKey, $.CNContactMiddleNameKey, $.CNContactNameSuffixKey, $.CNContactNicknameKey,
+      $.CNContactUrlAddressesKey, $.CNContactDatesKey, $.CNContactRelationsKey];
     const notesAllowed = canAccessNotes();
     let contact;
     if (notesAllowed) {
@@ -133,15 +150,21 @@ const FRAMEWORK_CONTACTS = `
     }
     const note = contact && contact.isKeyAvailable($.CNContactNoteKey) ? str(contact.note) : '';
     if (!contact) contact = exactContact(id, keys);
-    const components = contact.birthday;
-    const date = present(components)
-      ? $.NSCalendar.alloc.initWithCalendarIdentifier($.NSCalendarIdentifierGregorian).dateFromComponents(components)
-      : null;
+    const birthday = civilDate(contact.birthday);
+    const extra = {
+      prefix: str(contact.namePrefix), middleName: str(contact.middleName),
+      suffix: str(contact.nameSuffix), nickname: str(contact.nickname),
+      dates: map(contact.dates, item => ({ label: label(item, 'date'), value: civilDate(item.value) })),
+      urls: map(contact.urlAddresses, item => ({ label: label(item, 'url'), value: str(item.value) })),
+      relatedNames: map(contact.contactRelations, item => ({ label: label(item, 'relation'), value: str(item.value.name) }))
+    };
+    for (const key of Object.keys(extra)) if (!extra[key].length) delete extra[key];
     return {
       ...fields(contact),
+      ...extra,
       department: str(contact.departmentName),
       note,
-      birthday: present(date) ? new Date(Number(date.timeIntervalSince1970) * 1000).toISOString() : null,
+      birthday: birthday && !birthday.startsWith('--') ? birthday + 'T00:00:00.000Z' : birthday,
       emails: map(contact.emailAddresses, item => ({ label: label(item, 'email'), value: str(item.value) })),
       phones: map(contact.phoneNumbers, item => ({ label: label(item, 'phone'), value: str(item.value.stringValue) })),
       addresses: map(contact.postalAddresses, item => ({
@@ -153,6 +176,32 @@ const FRAMEWORK_CONTACTS = `
         country: str(item.value.country)
       }))
     };
+  }
+
+  function photo(id) {
+    const image = exactContact(id, [idKey, $.CNContactImageDataKey]).imageData;
+    if (!present(image) || !Number(image.length)) return null;
+    if (Number(image.length) > ${maxPhotoBytes}) throw new Error('Contact photo exceeds 10 MiB.');
+    return str(image.base64EncodedStringWithOptions(0));
+  }
+
+  function dateParts(value) {
+    const parts = $.NSDateComponents.alloc.init;
+    const [year, month, day] = value.split('-').map(Number);
+    parts.year = year;
+    parts.month = month;
+    parts.day = day;
+    return parts;
+  }
+
+  function postalAddress(item) {
+    const address = $.CNMutablePostalAddress.alloc.init;
+    address.street = item.street || '';
+    address.city = item.city || '';
+    address.state = item.state || '';
+    address.postalCode = item.zip || '';
+    address.country = item.country || '';
+    return address;
   }
 
   function create(data) {
@@ -176,10 +225,27 @@ const FRAMEWORK_CONTACTS = `
     contact.familyName = data.lastName || '';
     contact.organizationName = data.organization || '';
     contact.jobTitle = data.jobTitle || '';
-    if (data.email) contact.emailAddresses = $([$.CNLabeledValue.labeledValueWithLabelValue($.CNLabelWork, $(data.email))]);
-    if (data.phone) contact.phoneNumbers = $([$.CNLabeledValue.labeledValueWithLabelValue(
-      $.CNLabelPhoneNumberMobile, $.CNPhoneNumber.phoneNumberWithStringValue(data.phone)
+    if (data.prefix) contact.namePrefix = data.prefix;
+    if (data.middleName) contact.middleName = data.middleName;
+    if (data.suffix) contact.nameSuffix = data.suffix;
+    if (data.nickname) contact.nickname = data.nickname;
+    if (data.department) contact.departmentName = data.department;
+    if (data.birthday) contact.birthday = dateParts(data.birthday);
+    if (data.anniversary) contact.dates = $([$.CNLabeledValue.labeledValueWithLabelValue(
+      $.CNLabelDateAnniversary, dateParts(data.anniversary)
     )]);
+    function assign(property, list, make, primary, defaultLabel) {
+      const values = (list || []).map(item => $.CNLabeledValue.labeledValueWithLabelValue(
+        $(item.label || 'other'), make(item)
+      ));
+      if (primary) values.unshift($.CNLabeledValue.labeledValueWithLabelValue(defaultLabel, make({ value: primary })));
+      if (values.length) contact[property] = $(values);
+    }
+    assign('emailAddresses', data.emails, item => $(item.value), data.email, $.CNLabelWork);
+    assign('phoneNumbers', data.phones, item => $.CNPhoneNumber.phoneNumberWithStringValue(item.value), data.phone, $.CNLabelPhoneNumberMobile);
+    assign('urlAddresses', data.urls, item => $(item.value));
+    assign('postalAddresses', data.addresses, postalAddress);
+    assign('contactRelations', data.relatedNames, item => $.CNContactRelation.contactRelationWithName(item.value));
     if (data.note) contact.note = data.note;
 
     request.addContactToContainerWithIdentifier(contact, container);
@@ -301,8 +367,12 @@ async function searchContacts(query, count = 25) {
   return runContacts('summaries(data.count, data.query)', { count, query });
 }
 
-async function contactPage(query, count, offset) {
-  return runContacts('summaries(data.count, data.query, data.offset)', { count, query, offset });
+async function contactPage(query, count, offset, range) {
+  return runContacts('summaries(data.count, data.query, data.offset, data.range)', { count, query, offset, range });
+}
+
+async function getPhoto(contactId) {
+  return runContacts('photo(data.id)', { id: contactId });
 }
 
 async function readContact(contactId) {
@@ -411,6 +481,7 @@ async function listGroups(accountId = null) {
 }
 
 module.exports = {
+  getPhoto,
   contactPage,
   listContacts,
   searchContacts,
