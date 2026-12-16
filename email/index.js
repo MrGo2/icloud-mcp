@@ -240,7 +240,7 @@ async function handleListFolders() {
 }
 
 // Tool definitions
-const LOCAL_FOLDER_NOTE = ' In local mode, an account that has no folder under iCloud\'s name for inbox, sent or trash gives its own folder for that purpose; any other name finds only a folder of that name.';
+const LOCAL_FOLDER_NOTE = ' In local mode, an account that has no folder under iCloud\'s name for inbox, sent or trash gives its own folder for that purpose; no other name has this fallback.';
 
 const emailTools = [
   {
