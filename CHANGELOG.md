@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.3.3](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.3.3) — Faster Mail, Notes and Reminders on macOS
+
+- LOCAL Mail reads message IDs and read flags in bulk for `search-emails` with `unreadOnly`. If the mailbox changes during the lookup, it retries once.
+- LOCAL `list-notes` reads metadata in batches by folder, checks the order of note IDs and falls back to individual reads for an inconsistent folder. Results are still sorted by modification date before applying the limit.
+- LOCAL `list-reminders` can now fetch pending items through EventKit when access is already granted. It keeps Reminders.app IDs and checks the pending items against the app before returning results.
+
+## [2.3.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.3.2)
+
+- [#53](https://github.com/MrGo2/icloud-mcp/issues/53) Preserve UTF-8 characters in CLOUD mail headers when listing or searching messages.
+- [#54](https://github.com/MrGo2/icloud-mcp/issues/54) Use the configured time zone for CLOUD timed event creation and edits when the input omits an offset. Ask for an offset if the local time is ambiguous or missing.
+- [#55](https://github.com/MrGo2/icloud-mcp/issues/55) Stop a CLOUD contact deletion if the card changes between the preflight read and the delete request.
+- [#56](https://github.com/MrGo2/icloud-mcp/issues/56) Update Nodemailer to 10.6.7, Mailparser to 3.15.5 and the MCP server SDK to 2.5.0. Mailparser now uses the same Nodemailer version as the SMTP client.
+
+Thanks to @dlaporte for reporting all four issues.
+
 ## [2.3.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v2.3.1)
 
 - CLOUD Contacts now checks that a contact belongs to an address book for the current account before reading, updating or deleting it. If an old URL stops working, run `search-contacts` again.

@@ -4,7 +4,7 @@
  */
 
 const { runAppleScript, runJXA, escapeAppleScript, escapeJXA, asInt, asBool, appleScriptDateStmts } = require('../utils/applescript');
-const { normalizeRecurrence, checkUntilType, untilRequirement, parseEventDate, allDayDate, allDayRange } = require('./recurrence');
+const { normalizeRecurrence, checkUntilType, untilRequirement, parseLocalEventDate, allDayDate, allDayRange } = require('./recurrence');
 const config = require('../config');
 
 // EKAuthorizationStatus: 0 notDetermined, 1 restricted, 2 denied, 3 fullAccess, 4 writeOnly
@@ -326,8 +326,8 @@ async function createEvent({ summary, start, end, location, description, calenda
     startDate = startDay;
     endDate = lastSecondBefore(endDay);
   } else {
-    startDate = parseEventDate(start);
-    endDate = parseEventDate(end);
+    startDate = parseLocalEventDate(start);
+    endDate = parseLocalEventDate(end);
   }
 
   // Use default calendar if none specified
@@ -353,11 +353,11 @@ async function createEvent({ summary, start, end, location, description, calenda
 
 function updateDateStmts(start, end, allDay) {
   const lines = [];
-  if (start) lines.push(appleScriptDateStmts('newStart', allDay ? allDayDate(start) : parseEventDate(start)));
+  if (start) lines.push(appleScriptDateStmts('newStart', allDay ? allDayDate(start) : parseLocalEventDate(start)));
   if (end) {
     const date = allDay
       ? lastSecondBefore(start ? allDayRange(start, end).endDay : allDayDate(end))
-      : parseEventDate(end);
+      : parseLocalEventDate(end);
     lines.push(appleScriptDateStmts('newEnd', date));
   }
   return lines.join('\n      ');

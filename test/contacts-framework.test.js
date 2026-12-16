@@ -845,7 +845,7 @@ test('CLOUD replaces and clears entire TITLE and NOTE while preserving N and ORG
   }
 });
 
-test('CLOUD contact operations require membership in a current address book', async t => {
+async function offlineCardClient(t, transport) {
   reset();
   const { DAVClient } = require('tsdav');
   const config = require('../config');
@@ -859,8 +859,15 @@ test('CLOUD contact operations require membership in a current address book', as
   });
   Object.assign(config, { ICLOUD_EMAIL: 'offline@example.invalid', ICLOUD_APP_PASSWORD: 'offline' });
   t.mock.method(DAVClient.prototype, 'login', async () => {});
-  t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected network request'));
+  t.mock.method(globalThis, 'fetch', transport);
   const client = await cloud.getClient();
+  // tsdav snapshots fetch at import time, before the global mock is installed.
+  client.fetchOverride = transport;
+  return { client, url, book };
+}
+
+test('CLOUD contact operations require membership in a current address book', async t => {
+  const { client, url, book } = await offlineCardClient(t, async () => assert.fail('Unexpected network request'));
   let books = [];
   t.mock.method(client, 'fetchAddressBooks', async () => books);
   const read = t.mock.method(client, 'fetchVCards', async () => [{ url, data: card }]);
@@ -874,13 +881,46 @@ test('CLOUD contact operations require membership in a current address book', as
   await assert.rejects(cloud.getContact(book.url), /discovered address book/);
   await assert.rejects(cloud.deleteContact(book.url), /discovered address book/);
   assert.deepEqual(await cloud.getContact(url), cloud.parseVCard(card, url));
-  assert.deepEqual(await cloud.deleteContact(url), { success: true });
   const request = read.mock.calls[0].arguments[0];
   assert.equal(request.addressBook.url, book.url);
   assert.deepEqual(request.objectUrls, [url]);
-  const deletion = remove.mock.calls[0].arguments[0];
-  assert.equal(deletion.vCard.url, url);
-  for (const options of [request, deletion]) assert.equal(options.fetchOptions.redirect, 'error');
-  remove.mock.mockImplementation(async () => ({ ok: false, status: 409 }));
-  await assert.rejects(cloud.deleteContact(url), /CardDAV DELETE failed: 409/);
+  assert.equal(request.fetchOptions.redirect, 'error');
+  assert.equal(remove.mock.callCount(), 0);
+});
+
+test('#55 CLOUD delete requires a fresh strong ETag and propagates CardDAV failures', async t => {
+  const strong = '"' + require('node:crypto').createHash('sha256').update(card).digest('hex') + '"';
+  let etag = strong;
+  let getStatus = 200;
+  let deleteStatus = 204;
+  const methods = [];
+  const { client, url, book } = await offlineCardClient(t, async (target, options) => {
+    assert.equal(target, url);
+    assert.equal(options.redirect, 'error');
+    methods.push(options.method);
+    if (options.method === 'GET') {
+      return new Response(card, { status: getStatus, headers: etag ? { etag } : {} });
+    }
+    assert.equal(options.method, 'DELETE');
+    assert.equal(new Headers(options.headers).get('if-match'), strong);
+    return new Response(null, { status: deleteStatus });
+  });
+  t.mock.method(client, 'fetchAddressBooks', async () => [book]);
+
+  assert.deepEqual(await cloud.deleteContact(url), { success: true });
+  assert.deepEqual(methods.splice(0), ['GET', 'DELETE']);
+  for (etag of [undefined, 'W/' + strong, '*']) {
+    await assert.rejects(cloud.deleteContact(url), /strong CardDAV ETag/);
+    assert.deepEqual(methods.splice(0), ['GET']);
+  }
+  etag = strong;
+  getStatus = 404;
+  await assert.rejects(cloud.deleteContact(url), /CardDAV GET failed: 404/);
+  assert.deepEqual(methods.splice(0), ['GET']);
+  getStatus = 200;
+  for (deleteStatus of [403, 404, 409, 412, 500]) {
+    const expected = deleteStatus === 412 ? /Contact changed/ : new RegExp('CardDAV DELETE failed: ' + deleteStatus);
+    await assert.rejects(cloud.deleteContact(url), expected);
+    assert.deepEqual(methods.splice(0), ['GET', 'DELETE']);
+  }
 });

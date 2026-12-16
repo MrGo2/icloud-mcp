@@ -212,7 +212,13 @@ The server otherwise looks in `ICLOUD_MCP_IMSG_PATH`, `IMSG_PATH`, both Homebrew
 
 ### Known limitation: large mailboxes
 
-Mail.app reads message IDs and filter fields in bulk, then fetches details by ID. The 90-second limit includes time waiting for earlier Mail requests. A smaller `count` limits the results, but Mail may still need to read every ID. Narrow the request with `account` and `folder`, or use cloud mode for server-side IMAP filtering.
+In LOCAL mode, `search-emails` reads message IDs and filter fields in bulk, including read flags for `unreadOnly`. It then fetches matching summaries by ID. The 90-second limit includes time waiting for earlier Mail requests. A smaller `count` limits the results, but Mail may still need to read every ID. Narrow the request with `account` and `folder`, or use cloud mode for server-side IMAP filtering.
+
+### Reminders access (local mode)
+
+For pending reminders across all lists, `list-reminders` can use EventKit if the program running the server already has full Reminders access. The server still needs Automation access to Reminders.app to get the IDs used for edits and to preserve the app's order for items with the same due date.
+
+The server does not request additional EventKit access. If that access is unavailable, the two sources disagree or the lookup times out, it reads the reminders through Reminders.app. Requests with a specific `listName` or `includeCompleted: true` always use the app directly.
 
 ### Calendar access (local mode)
 
@@ -249,7 +255,7 @@ Call `about` for the active mode and service list, and `check-auth-status` to co
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ICLOUD_TIMEZONE` | System time zone | Display zone, e.g. `America/Chicago`. Invalid values fall back to the system zone. |
+| `ICLOUD_TIMEZONE` | System time zone | Display zone and default zone for CLOUD timed event creation and edits, e.g. `America/Chicago`. Invalid values fall back to the system zone. |
 | `ICLOUD_LOCALE` | System locale | Date and relative-day formatting, e.g. `en-US` or `es-ES`. |
 | `USE_LOCAL_MODE` | `true` | `false` selects cloud mode |
 | `READ_ONLY` | `false` | Set to `true` and restart to expose only read-only tools and `set-mode` |
@@ -299,6 +305,8 @@ In LOCAL mode, pass an optional `account` name from `list-folders` to `list-emai
 - **delete-event**: `eventUrl` (string)
 - **list-calendars**: no input
 
+For timed events in CLOUD, `create-event` and `update-event` interpret a date-time without an offset in `ICLOUD_TIMEZONE`. With `America/Chicago`, `2026-12-20T10:00:00` means 10 AM in Chicago (16:00 UTC), even on a server set to UTC. An explicit offset or `Z` takes precedence. If the clock skips or repeats an hour, specify an explicit offset to identify the instant. LOCAL uses the Mac's time zone.
+
 With just `count` or `daysAhead`, listing returns the first upcoming events without paging metadata. For paging, pass a window using ISO date-times (inclusive `start`, exclusive `end`, at most 1,460 days), an offset or a list of calendar names. An explicit end overrides `daysAhead`.
 
 CalDAV and EventKit page occurrences in start order across calendars. A series can span several pages. In CalDAV, a moved occurrence sorts by its new start. If two instances of the same series now start together, their original recurrence times (`recurrenceId`) break the tie. The Calendar.app fallback filters by event start and can miss repetitions of an older series.
@@ -333,6 +341,8 @@ For `read-contact`, `update-contact` and `delete-contact`, copy the full **ID** 
 In LOCAL mode, `list-contacts` and `search-contacts` show all email addresses and phone numbers with their available labels, including secondary entries. Copy the exact value without its label into the replacement selector.
 
 In both modes, if the old value is missing, a retry succeeds without writing only when the new value is already present and the entire request leaves the contact unchanged. If any field would change, the whole request fails. Read the contact again before revising the edit.
+
+In CLOUD, `delete-contact` reads the current card immediately before deletion. It requires a strong ETag and sends it with `If-Match`. If the card changes between those two requests, read it again and confirm that you still want to delete it.
 
 For CLOUD phone edits, copy the exact stored value into `replacePhone`, including any `tel:` prefix and extension. On a `TEL;VALUE=uri` entry, `phone` accepts a global number such as `+15550102` or `tel:+15550102;ext=42`. Use digits only after the plus sign and for the optional extension. The server keeps the URI type, group and label. To add a new URI, supply `tel:` on a vCard 4.0 contact. New URI entries on vCard 3.0, converting a text entry to a URI, and unsupported URI replacements stop the entire edit before PUT.
 

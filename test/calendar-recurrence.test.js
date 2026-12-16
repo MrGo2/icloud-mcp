@@ -10,6 +10,8 @@
 // West of Greenwich, where reading a bare date as UTC midnight lands on the
 // previous day. Set before any Date is built so the date tests mean something.
 process.env.TZ = 'America/Los_Angeles';
+process.env.ICLOUD_TIMEZONE = 'America/Chicago';
+process.env.ICLOUD_LOCALE = 'en-US';
 
 const path = require('path');
 const Module = require('module');
@@ -114,7 +116,7 @@ Module.prototype.require = function (id) {
   return realRequire.apply(this, arguments);
 };
 
-const { normalizeRecurrence, checkUntilType, allDayRange, allDayDate, parseEventDate } = require(path.join(ROOT, 'calendar/recurrence'));
+const { normalizeRecurrence, checkUntilType, allDayRange, allDayDate, parseEventDate, parseLocalEventDate } = require(path.join(ROOT, 'calendar/recurrence'));
 const local = require(path.join(ROOT, 'calendar/local-client'));
 const cloud = require(path.join(ROOT, 'calendar/caldav-client'));
 const mode = require(path.join(ROOT, 'mode'));
@@ -197,7 +199,8 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
   console.log('\nAll-day dates');
 
   await check('a bare date is local midnight, not UTC midnight', () => {
-    const d = parseEventDate('2026-12-25');
+    const d = parseLocalEventDate('2026-12-25');
+    assert(allDayDate('2026-12-25').getTime() === d.getTime());
     assert(d.getFullYear() === 2026 && d.getMonth() === 11 && d.getDate() === 25 && d.getHours() === 0);
   });
 
@@ -624,6 +627,40 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
   console.log('\nHandlers');
 
   const originalMode = mode.getMode();
+  mode.setMode('cloud');
+
+  await check('#54 CLOUD create and update use Chicago time on a host in another zone', async () => {
+    const result = await tool('create-event').handler({
+      summary: '#54', start: '2026-12-20T10:00:00', end: '2026-12-20T11:00'
+    });
+    const text = result.content[0].text;
+    assert(!result.isError && /10:00\s*AM/.test(text), text);
+    assert(lastIcs().includes('DTSTART:20261220T160000Z'), 'wrong start');
+    assert(lastIcs().includes('DTEND:20261220T170000Z'), 'wrong end');
+    const moved = applyICalChanges(lastIcs(), { start: '2027-02-11T10:00:00' });
+    assert(moved.includes('DTSTART:20270211T160000Z'), 'wrong updated start');
+    assert(moved.includes('DTEND:20270211T170000Z'), 'lost duration');
+    const resized = applyICalChanges(moved, { end: '2027-02-11T12:00:00' });
+    assert(resized.includes('DTEND:20270211T180000Z'), 'wrong updated end');
+  });
+
+  await check('#54 CLOUD uses the offset on the requested date and respects explicit offsets', () => {
+    assert(parseLocalEventDate('2026-12-20T10:00:00').toISOString() === '2026-12-20T18:00:00.000Z');
+    assert(parseEventDate('2026-12-20').toISOString() === '2026-12-20T06:00:00.000Z');
+    assert(parseEventDate('2026-07-20 10:00:00.123').toISOString() === '2026-07-20T15:00:00.123Z');
+    assert(parseEventDate('2026-12-20T10:00:00Z').toISOString() === '2026-12-20T10:00:00.000Z');
+    assert(parseEventDate('2026-11-01T01:30-05:00').toISOString() === '2026-11-01T06:30:00.000Z');
+    assert(parseEventDate('2026-11-01T01:30-06:00').toISOString() === '2026-11-01T07:30:00.000Z');
+  });
+
+  await check('#54 CLOUD asks for offsets at missing or repeated hours before writing', async () => {
+    const before = icsSent.length;
+    for (const start of ['2026-03-08T02:30', '2026-11-01T01:30']) {
+      await rejects(() => cloud.createEvent({ summary: '#54', start, end: start }), /offset/);
+    }
+    assert(icsSent.length === before);
+  });
+
   mode.setMode('local');
 
   await check('create-event rejects a bad rule with a tool error, before any script', async () => {

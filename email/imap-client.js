@@ -87,6 +87,19 @@ function appendToFolder(message, folder = 'sent', flags = ['\\Seen']) {
   }), 15000);
 }
 
+// An IMAP chunk can end in the middle of a UTF-8 character (#53).
+function readHeaders(stream, email) {
+  const chunks = [];
+  stream.on('data', chunk => chunks.push(chunk));
+  stream.once('end', () => {
+    const headers = Imap.parseHeader(Buffer.concat(chunks).toString('utf8'));
+    email.from = headers.from?.[0] || '';
+    email.to = headers.to?.[0] || '';
+    email.subject = headers.subject?.[0] || '(No subject)';
+    email.date = headers.date?.[0] || '';
+  });
+}
+
 /**
  * List emails from a folder
  */
@@ -120,17 +133,7 @@ async function listEmails(folder = 'inbox', count = 25) {
         fetch.on('message', (msg, seqno) => {
           const email = { seqno, uid: null };
 
-          msg.on('body', (stream, info) => {
-            let buffer = '';
-            stream.on('data', (chunk) => buffer += chunk.toString('utf8'));
-            stream.on('end', () => {
-              const headers = Imap.parseHeader(buffer);
-              email.from = headers.from?.[0] || '';
-              email.to = headers.to?.[0] || '';
-              email.subject = headers.subject?.[0] || '(No subject)';
-              email.date = headers.date?.[0] || '';
-            });
-          });
+          msg.on('body', stream => readHeaders(stream, email));
 
           msg.once('attributes', (attrs) => {
             email.uid = attrs.uid;
@@ -274,17 +277,7 @@ async function searchEmails(criteria, folder = 'inbox', count = 25) {
           fetch.on('message', (msg, seqno) => {
             const email = { seqno };
 
-            msg.on('body', (stream) => {
-              let buffer = '';
-              stream.on('data', (chunk) => buffer += chunk.toString('utf8'));
-              stream.on('end', () => {
-                const headers = Imap.parseHeader(buffer);
-                email.from = headers.from?.[0] || '';
-                email.to = headers.to?.[0] || '';
-                email.subject = headers.subject?.[0] || '(No subject)';
-                email.date = headers.date?.[0] || '';
-              });
-            });
+            msg.on('body', stream => readHeaders(stream, email));
 
             msg.once('attributes', (attrs) => {
               email.uid = attrs.uid;

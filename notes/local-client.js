@@ -41,37 +41,57 @@ async function listNoteFolders() {
 async function listNotes(folderName = null, count = 25) {
   const script = `
     const notes = Application('Notes');
-    let allNotes = [];
+    const allNotes = [];
+    const requested = "${escapeJXA(folderName)}";
 
-    ${folderName ? `
-    const folder = notes.folders.byName("${escapeJXA(folderName)}");
-    const notesList = folder.notes();
-    for (let note of notesList) {
-      allNotes.push({
-        id: note.id(),
-        name: note.name(),
-        creationDate: note.creationDate().toISOString(),
-        modificationDate: note.modificationDate().toISOString(),
-        folder: "${escapeJXA(folderName)}"
-      });
-    }
-    ` : `
-    const folders = notes.folders();
-    for (let folder of folders) {
+    function appendFolder(folder) {
+      const label = requested || folder.name();
+      let batch;
       try {
-        const notesList = folder.notes();
-        for (let note of notesList) {
+        // Each column is a separate Apple event. Recheck membership and
+        // order before pairing properties from a folder that can change.
+        const ids = folder.notes.id();
+        const names = folder.notes.name();
+        const created = folder.notes.creationDate();
+        const modified = folder.notes.modificationDate();
+        const finalIds = folder.notes.id();
+        if (![ids, names, created, modified, finalIds].every(col =>
+          Array.isArray(col) && col.length === ids.length)) {
+          throw new Error('Inconsistent Notes columns');
+        }
+        batch = ids.map((id, i) => {
+          if (!id || id !== finalIds[i] || typeof names[i] !== 'string') {
+            throw new Error('Inconsistent Notes row');
+          }
+          return {
+            id, name: names[i], creationDate: created[i].toISOString(),
+            modificationDate: modified[i].toISOString(), folder: label
+          };
+        });
+      } catch (e) {
+        // Retry only this folder. No bulk rows were appended, so a failed
+        // conversion cannot duplicate a partial batch.
+        for (const note of folder.notes()) {
           allNotes.push({
             id: note.id(),
             name: note.name(),
             creationDate: note.creationDate().toISOString(),
             modificationDate: note.modificationDate().toISOString(),
-            folder: folder.name()
+            folder: label
           });
         }
-      } catch (e) {}
+        return;
+      }
+      for (const row of batch) allNotes.push(row);
     }
-    `}
+
+    if (requested) {
+      appendFolder(notes.folders.byName(requested));
+    } else {
+      for (const folder of notes.folders()) {
+        try { appendFolder(folder); } catch (e) {}
+      }
+    }
 
     // Sort by modification date (newest first)
     allNotes.sort((a, b) => new Date(b.modificationDate) - new Date(a.modificationDate));

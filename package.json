@@ -1,7 +1,7 @@
 {
   "name": "mcp-icloud",
   "mcpName": "io.github.MrGo2/icloud-mcp",
-  "version": "2.3.1",
+  "version": "2.3.3",
   "description": "Apple MCP server for Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari on macOS. Access iCloud Mail, Calendar and Contacts across platforms.",
   "main": "index.js",
   "bin": {
@@ -29,7 +29,7 @@
   ],
   "scripts": {
     "start": "node index.js",
-    "test": "node test/security.test.js && node test/local-output.test.js && node test/email-read.test.js && node test/messages.test.js && node test/calendar-eventkit.test.js && node test/contacts-framework.test.js && node test/applescript-timeout.test.js && node test/email-local.test.js && node test/email-send.test.js && node test/calendar-recurrence.test.js && node --test test/reported-issues.test.js test/read-only.test.js test/regional-settings.test.js",
+    "test": "node test/security.test.js && node test/local-output.test.js && node test/email-read.test.js && node test/messages.test.js && node test/calendar-eventkit.test.js && node test/reminders-eventkit.test.js && node test/contacts-framework.test.js && node test/applescript-timeout.test.js && node test/email-local.test.js && node test/notes-local.test.js && node test/email-send.test.js && node test/calendar-recurrence.test.js && node --test test/reported-issues.test.js test/read-only.test.js test/regional-settings.test.js",
     "test-mode": "USE_TEST_MODE=true node index.js",
     "inspect": "npx @modelcontextprotocol/inspector node index.js",
     "test:local": "node test/local-output.test.js"
@@ -71,12 +71,12 @@
   "author": "Carlos Lorenzo",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "dotenv": "^16.4.5",
     "ical.js": "^2.1.0",
     "imap": "^0.8.19",
-    "mailparser": "^3.7.1",
-    "nodemailer": "^9.0.1",
+    "mailparser": "^3.15.5",
+    "nodemailer": "^10.6.7",
     "tsdav": "^2.1.1",
     "zod": "^4.4.3"
   },

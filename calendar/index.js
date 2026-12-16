@@ -10,7 +10,7 @@ const { isLocalMode } = require('../mode');
 const { formatSuccess, formatError, withErrorHandler } = require('../utils/error-handler');
 const { listOutput, listResult } = require('../utils/schemas');
 const { formatDate } = require('../utils/date-utils');
-const { RECURRENCE_INPUT, normalizeRecurrence, parseEventDate, allDayRange, addDays, formatDay } = require('./recurrence');
+const { RECURRENCE_INPUT, normalizeRecurrence, parseEventDate, parseLocalEventDate, allDayRange, addDays, formatDay } = require('./recurrence');
 const config = require('../config');
 
 /**
@@ -185,7 +185,8 @@ async function handleCreateEvent(args) {
     const lastDay = addDays(endDay, -1);
     when = `All day: ${formatDay(startDay)}${lastDay > startDay ? ` to ${formatDay(lastDay)}` : ''}`;
   } else {
-    when = `Start: ${formatDate(parseEventDate(args.start))}\nEnd: ${formatDate(parseEventDate(args.end))}`;
+    const parse = local ? parseLocalEventDate : parseEventDate;
+    when = `Start: ${formatDate(parse(args.start))}\nEnd: ${formatDate(parse(args.end))}`;
   }
 
   return formatSuccess(

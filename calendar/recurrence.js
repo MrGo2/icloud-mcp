@@ -8,6 +8,8 @@
  * defence in depth, as everywhere else in this server.
  */
 
+const config = require('../config');
+
 const FREQS = ['SECONDLY', 'MINUTELY', 'HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
@@ -126,7 +128,7 @@ function checkUntilType(rule, allDay) {
  * UTC midnight as `new Date()` would read it, which lands on the previous day
  * west of Greenwich.
  */
-function parseEventDate(value) {
+function parseLocalEventDate(value) {
   const text = String(value).trim();
   // V8 reads "2026-12-25junk" as some other date; an ISO date must end or go on with a time.
   if (/^\d{4}-\d{2}-\d{2}(?![T ]|$)/.test(text)) throw new Error(`Invalid date: ${value}`);
@@ -135,6 +137,40 @@ function parseEventDate(value) {
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(text);
   if (Number.isNaN(d.getTime())) throw new Error(`Invalid date: ${value}`);
   return d;
+}
+
+const displayClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: config.DEFAULTS.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
+
+// Represent the display-zone wall clock as UTC fields for civil-time comparisons.
+function civilTime(date) {
+  const p = Object.fromEntries(displayClock.formatToParts(date).map(part => [part.type, part.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, date.getMilliseconds());
+}
+
+// CLOUD timed events use the display zone for ISO inputs without a UTC offset.
+// Calendar.app and all-day dates continue to use the host's local calendar.
+function parseEventDate(value) {
+  const text = String(value).trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/.exec(text);
+  if (!match) return parseLocalEventDate(value);
+  const wall = Date.parse(text.length === 10 ? text + 'T00:00:00Z' : text.replace(' ', 'T') + 'Z');
+  if (!Number.isFinite(wall) || !isRealDate(+match[1], +match[2], +match[3])) {
+    throw new Error('Invalid date: ' + value);
+  }
+
+  // Try the offsets on both sides of any time change. A gap has no matching
+  // instant, and a repeated hour has two. Never silently choose either one.
+  const day = 86400000;
+  const offsets = new Set([wall - day, wall, wall + day].map(ms => civilTime(new Date(ms)) - ms));
+  const candidates = [...offsets].map(offset => new Date(wall - offset))
+    .filter(date => civilTime(date) === wall);
+  if (candidates.length !== 1) {
+    throw new Error('Missing or ambiguous local time in ' + config.DEFAULTS.TIMEZONE + '. Specify an explicit UTC offset.');
+  }
+  return candidates[0];
 }
 
 /**
@@ -150,7 +186,7 @@ function allDayDate(value) {
     if (!isRealDate(y, mo, d) || Number.isNaN(new Date(text).getTime())) throw new Error(`Invalid date: ${value}`);
     return new Date(y, mo - 1, d);
   }
-  const d = parseEventDate(text);
+  const d = parseLocalEventDate(text);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
@@ -182,6 +218,8 @@ module.exports = {
   checkUntilType,
   untilRequirement,
   parseEventDate,
+  parseLocalEventDate,
+  civilTime,
   allDayDate,
   allDayRange,
   addDays,
