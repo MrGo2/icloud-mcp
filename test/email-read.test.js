@@ -141,6 +141,51 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
     }
   });
 
+  await check('CLOUD list and search keep a split UTF-8 header intact (#53)', async () => {
+    const { EventEmitter } = require('node:events');
+    const Imap = require('imap');
+    const config = require('../config');
+    const { listEmails, searchEmails } = require('../email/imap-client');
+    const { ICLOUD_EMAIL, ICLOUD_APP_PASSWORD } = config;
+    const connect = Imap.prototype.connect;
+    // The reporter's exact header and split inside ë. Only the transport is stubbed.
+    const raw = Buffer.from('From: a@example.invalid\r\nSubject: Zoë says hello\r\n\r\n');
+    const cut = raw.indexOf(0xc3) + 1;
+    function fetchHeaders() {
+      const request = new EventEmitter();
+      queueMicrotask(() => {
+        const msg = new EventEmitter();
+        const body = new EventEmitter();
+        request.emit('message', msg, 1);
+        msg.emit('body', body);
+        body.emit('data', raw.subarray(0, cut));
+        body.emit('data', raw.subarray(cut));
+        body.emit('end');
+        msg.emit('attributes', { uid: 1 });
+        msg.emit('end');
+        request.emit('end');
+      });
+      return request;
+    }
+    try {
+      Object.assign(config, { ICLOUD_EMAIL: 'a@example.invalid', ICLOUD_APP_PASSWORD: 'offline' });
+      Imap.prototype.connect = function () {
+        this.openBox = (_name, _readOnly, done) => done(null, { messages: { total: 1 } });
+        this.search = (_criteria, done) => done(null, [1]);
+        this.fetch = fetchHeaders;
+        Object.defineProperty(this, 'seq', { value: { fetch: fetchHeaders } });
+        this.end = () => {};
+        this.emit('ready');
+      };
+      const [listed, found] = await Promise.all([listEmails(), searchEmails({})]);
+      const subjects = [listed[0].subject, found[0].subject];
+      assert(subjects.every(s => s === 'Zoë says hello'), 'list/search: ' + subjects.join(' / '));
+    } finally {
+      Imap.prototype.connect = connect;
+      Object.assign(config, { ICLOUD_EMAIL, ICLOUD_APP_PASSWORD });
+    }
+  });
+
   console.log('\n' + '='.repeat(56));
   console.log(fail === 0 ? 'ALL PASS (' + pass + ')' : 'PASS ' + pass + '  FAIL ' + fail);
   process.exit(fail === 0 ? 0 : 1);
