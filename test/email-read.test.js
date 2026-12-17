@@ -118,15 +118,18 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
   });
   await check('HTML checks the whole message size before asking Mail for source', async () => {
     fake = fakeMail();
+    const read = () => local.readEmail('30372', 'inbox', null, true);
     for (const size of [undefined, 0]) {
       fake.store[0].size = size;
-      await rejects(local.readEmail('30372', 'inbox', null, true), /cannot verify/);
+      await rejects(read(), /cannot verify/);
     }
     fake.store[0].size = 1048577;
-    await rejects(local.readEmail('30372', 'inbox', null, true), /1 MiB/);
+    await rejects(read(), /1 MiB/);
     assert(!fake.state.sources && !fake.state.bodies);
-    Object.assign(fake.store[0], { size: 100, source: 'é'.repeat(524289) });
-    await rejects(local.readEmail('30372', 'inbox', null, true), /1 MiB/);
+    fake.store[0].size = 100;
+    await rejects(read(), /Download this message in Mail/);
+    fake.store[0].source = 'é'.repeat(524289);
+    await rejects(read(), /1 MiB/);
   });
   await check('an unknown id is an error', async () => {
     fake = fakeMail();
