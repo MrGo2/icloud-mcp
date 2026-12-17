@@ -33,6 +33,7 @@ const { remindersTools } = require('./reminders');
 const { notesTools } = require('./notes');
 const { messagesTools } = require('./messages');
 const { safariTools } = require('./safari');
+const { driveTools } = require('./drive');
 
 // Handlers check mode and error if unsupported
 const ALL_TOOLS = [
@@ -43,7 +44,8 @@ const ALL_TOOLS = [
   ...remindersTools,
   ...notesTools,
   ...messagesTools,
-  ...safariTools
+  ...safariTools,
+  ...driveTools
 ];
 
 // READ_ONLY=true registers only the tools annotated readOnlyHint: true, so a
@@ -80,7 +82,7 @@ function buildServer() {
 LOCAL (default, macOS only) drives the native apps via AppleScript.
 CLOUD uses the iCloud protocols and needs an app-specific password.
 
-Reminders, Notes, Messages and Safari are LOCAL only: calling them in CLOUD
+Reminders, Notes, Messages, Safari and optional Drive tools are LOCAL only: calling them in CLOUD
 mode returns an error. Use set-mode to switch without restarting.${config.READ_ONLY ? `
 
 This server is read-only (READ_ONLY=true): the tools that send, create, change
@@ -119,7 +121,8 @@ if (config.READ_ONLY) {
 }
 
 if (getMode() === 'local') {
-  console.error('[icloud-mcp] Services: Email, Calendar, Contacts, Reminders, Notes, Messages, Safari');
+  console.error('[icloud-mcp] Services: Email, Calendar, Contacts, Reminders, Notes, Messages, Safari' +
+    (driveTools.length ? ', iCloud Drive' : ''));
 } else {
   console.error('[icloud-mcp] Services: Email, Calendar, Contacts');
   console.error(`[icloud-mcp] Credentials configured: ${!!(config.ICLOUD_EMAIL && config.ICLOUD_APP_PASSWORD)}`);

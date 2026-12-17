@@ -42,6 +42,8 @@
         "ICLOUD_EMAIL": "${user_config.icloud_email}",
         "ICLOUD_APP_PASSWORD": "${user_config.app_password}",
         "READ_ONLY": "${user_config.read_only}",
+        "ICLOUD_DRIVE_ENABLED": "${user_config.icloud_drive_enabled}",
+        "ICLOUD_DRIVE_ALLOWED_PATHS": "${user_config.icloud_drive_allowed_paths}",
         "ICLOUD_FROM_ADDRESS": "${user_config.icloud_from_address}",
         "ICLOUD_FROM_NAME": "${user_config.icloud_from_name}",
         "ICLOUD_SAVE_TO_SENT": "${user_config.icloud_save_to_sent}"
@@ -74,6 +76,19 @@
       "title": "Read-only mode",
       "description": "Register only read-only tools and set-mode. Applies to both backends.",
       "default": false,
+      "required": false
+    },
+    "icloud_drive_enabled": {
+      "type": "boolean",
+      "title": "Enable iCloud Drive metadata and Spotlight search",
+      "description": "Optional on macOS. Requires specific folders below. Allows discovery in LOCAL mode, including in read-only mode.",
+      "default": false,
+      "required": false
+    },
+    "icloud_drive_allowed_paths": {
+      "type": "string",
+      "title": "Authorized iCloud Drive folders",
+      "description": "JSON array of existing absolute folder paths inside iCloud Drive. Example [\"/Users/yourname/Library/Mobile Documents/com~apple~CloudDocs/Documents\"]. Leave blank to disable.",
       "required": false
     },
     "icloud_from_address": {

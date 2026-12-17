@@ -5,13 +5,14 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
 
-async function start(t, flag) {
+async function start(t, flag, driveEnv = {}) {
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'index.js')], {
     env: {
       USE_LOCAL_MODE: 'false', ICLOUD_EMAIL: '', ICLOUD_APP_PASSWORD: '',
+      ICLOUD_DRIVE_ENABLED: 'false', ...driveEnv,
       ...(flag === undefined ? {} : { READ_ONLY: flag })
     },
-    timeout: 20000
+    timeout: driveEnv.ICLOUD_DRIVE_ENABLED ? 90000 : 20000
   });
   t.after(() => child.kill());
   let log = '';
@@ -97,4 +98,50 @@ test('#47 read-only registration survives set-mode', async t => {
   const cloud = await server.call('set-mode', { mode: 'cloud' });
   assert.match(cloud.result.content[0].text, /credentials/);
   await checkRegistry(process.platform === 'darwin' ? 'LOCAL' : 'CLOUD');
+});
+
+test('Drive stays disabled without explicit directory grants', async t => {
+  const server = await start(t, 'true', { ICLOUD_DRIVE_ENABLED: 'true', ICLOUD_DRIVE_ALLOWED_PATHS: '[]' });
+  assert.ok(!(await server.list()).some(tool => tool.name.includes('-drive-')));
+});
+
+// Set this only to a real, authorized iCloud folder containing multiple indexed PDFs.
+test('Drive over stdio with a real grant, mode change, pagination and search', {
+  skip: process.platform !== 'darwin' || !process.env.DRIVE_TEST_ROOT
+}, async t => {
+  const granted = process.env.DRIVE_TEST_ROOT;
+  const server = await start(t, 'true', {
+    HOME: require('node:os').homedir(), PATH: '/usr/bin:/bin',
+    ICLOUD_DRIVE_ENABLED: 'true', ICLOUD_DRIVE_ALLOWED_PATHS: JSON.stringify([granted])
+  });
+  const tools = (await server.list()).filter(tool => tool.name.includes('-drive-'));
+  assert.equal(tools.length, 4);
+  assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+  assert.ok((await server.call('get-drive-status')).result.isError);
+  assert.ok(!(await server.call('set-mode', { mode: 'local' })).result.isError);
+  async function call(name, args) {
+    const { result } = await server.call(name, args);
+    assert.ok(result && !result.isError, name);
+    assert.ok(!JSON.stringify(result).includes(granted));
+    return result.structuredContent;
+  }
+  const status = await call('get-drive-status');
+  assert.ok((await server.call('about')).result.content[0].text.includes('iCloud Drive'));
+  assert.equal(status.contentReading, false);
+  const root = status.roots[0];
+  const page = await call('list-drive-files', { root, limit: 1 });
+  assert.ok(page.nextCursor);
+  const next = await call('list-drive-files', { root, limit: 1, cursor: page.nextCursor });
+  assert.ok(next.items[0].path !== page.items[0].path);
+  assert.ok((await server.call('list-drive-files', { root, limit: 2, cursor: page.nextCursor })).result.isError);
+  for (const directory of [granted, '..', '../' + path.basename(granted)]) {
+    assert.ok((await server.call('list-drive-files', { root, directory })).result.isError);
+  }
+  const hits = await call('search-drive-files', { root, query: '.pdf', limit: 10 });
+  const pdf = hits.items.find(item => item.type === 'file' && /\.pdf$/i.test(item.path));
+  assert.ok(pdf && pdf.availability !== 'unknown');
+  const info = await call('get-drive-file-info', { root, path: pdf.path });
+  assert.ok(info.path === pdf.path && info.size === pdf.size);
+  const content = await call('search-drive-files', { root, field: 'content', query: 'documento' });
+  assert.ok(content.warning && Array.isArray(content.items));
 });

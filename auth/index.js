@@ -8,6 +8,9 @@ const config = require('../config');
 const { version } = require('../package.json');
 const { formatSuccess, formatError } = require('../utils/error-handler');
 const { getMode, setMode, isLocalMode } = require('../mode');
+const { driveTools } = require('../drive');
+const localServices = 'Email, Calendar, Contacts, Reminders, Notes, Messages, Safari' +
+  (driveTools.length ? ', iCloud Drive' : '');
 
 /**
  * Check if credentials are configured
@@ -35,7 +38,6 @@ function getCredentials() {
  */
 async function handleAbout() {
   const mode = getMode();
-  const localServices = 'Email, Calendar, Contacts, Reminders, Notes, Messages, Safari';
   const cloudServices = 'Email, Calendar, Contacts';
 
   return formatSuccess(
@@ -76,7 +78,7 @@ Services available:
 - Reminders (Reminders.app)
 - Notes (Notes.app)
 - Messages (Messages.app)
-- Safari (Safari.app)`
+- Safari (Safari.app)${driveTools.length ? '\n- iCloud Drive (metadata and indexed search)' : ''}`
     );
   }
 
@@ -125,7 +127,7 @@ async function handleSetMode(args) {
   setMode(mode);
 
   const services = mode === 'local'
-    ? 'Email, Calendar, Contacts, Reminders, Notes, Messages, Safari'
+    ? localServices
     : 'Email, Calendar, Contacts';
 
   return formatSuccess(
