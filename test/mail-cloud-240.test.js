@@ -207,10 +207,11 @@ test('CLOUD HTML reads decode the MIME part and reject oversized messages before
   await assert.rejects(cloud.parseMessageChunks([Buffer.alloc(1048577)], true), /1 MiB/);
 });
 
-test('HTML reads do not turn a separate plain-text footer into markup', async () => {
-  const source = ['Content-Type: multipart/mixed; boundary=x', '', '--x', 'Content-Type: text/html',
-    '', '<b>example</b>', '--x', 'Content-Type: text/plain', '', 'footer', '--x--', ''].join('\r\n');
-  const { html, text } = await cloud.parseMessageChunks([Buffer.from(source)], true);
+test('HTML reads do not turn a separate plain-text footer into markup', async t => {
+  const state = offline(t);
+  state.raw = Buffer.from(['Content-Type: multipart/mixed; boundary=x', '', '--x', 'Content-Type: text/html',
+    '', '<b>example</b>', '--x', 'Content-Type: text/plain', '', 'footer', '--x--', ''].join('\r\n'));
+  const { html, text } = await cloud.readEmail('7', 'inbox', true);
   assert.ok(html.includes('<b>example</b>') && !html.includes('footer'));
   assert.ok(text.includes('footer'));
 });

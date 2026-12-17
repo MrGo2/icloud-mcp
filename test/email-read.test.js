@@ -96,15 +96,25 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
     const text = await local.readEmail('499');
     assert(text.body === 'body' && !fake.state.sizes && !fake.state.sources);
     const { handler } = require('../email').emailTools.find(tool => tool.name === 'read-email');
-    require('../mode').setMode('local');
+    const config = require('../config');
+    const mode = require('../mode');
+    const previous = mode.getMode();
+    const mac = config.IS_MACOS;
     const read = () => handler({ uid: '499', format: 'html' });
-    const html = (await read()).content[0].text;
-    assert(html.includes('Folder: Archive') && html.includes('Account: ' + text.account));
-    assert(html.includes('<img src="cid:photo">') && html.includes('1. photo.png'));
-    assert(fake.state.sources === 1 && fake.state.bodies === 1);
-    fake.store[1].source = 'Content-Type: text/plain\r\n\r\njust text';
-    const fallback = (await read()).content[0].text;
-    assert(fallback.includes('No HTML part') && fallback.endsWith('just text'));
+    try {
+      config.IS_MACOS = true;
+      mode.setMode('local');
+      const html = (await read()).content[0].text;
+      assert(html.includes('Folder: Archive') && html.includes('Account: ' + text.account));
+      assert(html.includes('<img src="cid:photo">') && html.includes('1. photo.png'));
+      assert(fake.state.sources === 1 && fake.state.bodies === 1);
+      fake.store[1].source = 'Content-Type: text/plain\r\n\r\njust text';
+      const fallback = (await read()).content[0].text;
+      assert(fallback.includes('No HTML part') && fallback.endsWith('just text'));
+    } finally {
+      mode.setMode(previous);
+      config.IS_MACOS = mac;
+    }
   });
   await check('HTML checks the whole message size before asking Mail for source', async () => {
     fake = fakeMail();
