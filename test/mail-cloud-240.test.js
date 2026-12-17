@@ -60,7 +60,7 @@ function offline(t) {
     });
     this.search = (criteria, done) => {
       state.searches.push([folder, criteria]);
-      if (criteria[1]?.[0] === 'LARGER') return done(null, state.raw.length > criteria[1][1] ? [criteria[0][1]] : []);
+      if (criteria[1]?.[0] === 'LARGER' && (state.raw || source).length <= criteria[1][1]) return done(null, []);
       done(null, criteria[0][0] === 'UID'
         ? criteria[0].slice(1).filter(id => id !== state.missing)
         : Array.from({ length: 53 }, (_, i) => i + 1));
@@ -200,6 +200,8 @@ test('CLOUD HTML reads decode the MIME part and reject oversized messages before
   assert.deepEqual(state.searches[1], ['INBOX', [['UID', 7], ['LARGER', 1048576]]]);
   assert.equal(state.reads.length, 1);
   assert.equal(state.closed, 2);
+  state.missing = 8;
+  await assert.rejects(cloud.readEmail('8', 'inbox', true), /not found/i);
   state.raw = Buffer.from('Content-Type: text/plain\r\n\r\nplain only');
   const plain = await cloud.readEmail('7', 'inbox', true);
   assert.equal(plain.text, 'plain only');
