@@ -65,6 +65,7 @@ See [CLOUD calendar operations](calendar.md) for single occurrences, alerts, ava
 - **read-event** (CLOUD) returns attendees, alarms and series details for an `eventUrl`.
 - **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`. In CLOUD, use `query` to search titles, locations and notes.
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
+  In cloud mode `create-event` writes only to calendars that hold events. Without `calendarUrl` it uses the first one; a `calendarUrl` that names no event calendar (a Reminders list, a typo) is refused. Copy the URL from `list-calendars`.
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
 - **list-calendars**: no input

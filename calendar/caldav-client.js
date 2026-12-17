@@ -332,20 +332,20 @@ async function createEvent({ summary, start, end, description, location, calenda
   checkUntilType(rule, allDay === true);
   const client = await getClient();
 
-  // Get calendars if URL not provided
+  // Only calendars that hold events: iCloud lists Reminders collections
+  // (VTODO only) among them, sometimes first (#73). A calendar that declares
+  // no component set may hold any component (RFC 4791 §5.2.3), as tsdav assumes.
+  const eventCalendars = (await client.fetchCalendars()).filter(c =>
+    !Array.isArray(c.components) || c.components.length === 0 || c.components.includes('VEVENT'));
   let targetCalendar;
   if (calendarUrl) {
-    const calendars = await client.fetchCalendars();
-    targetCalendar = calendars.find(c => c.url === calendarUrl);
-  }
-
-  if (!targetCalendar) {
-    const calendars = await client.fetchCalendars();
-    targetCalendar = calendars[0]; // Use first calendar
-  }
-
-  if (!targetCalendar) {
-    throw new Error('No calendar found');
+    targetCalendar = eventCalendars.find(c => c.url === calendarUrl);
+    if (!targetCalendar) {
+      throw new Error(`No event calendar has the URL ${calendarUrl}. Use list-calendars to find one.`);
+    }
+  } else {
+    targetCalendar = eventCalendars[0];
+    if (!targetCalendar) throw new Error('No event calendar found');
   }
 
   // Create iCalendar data

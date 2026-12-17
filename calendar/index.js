@@ -336,7 +336,7 @@ const calendarTools = [
       location: z.string().optional().describe('Event location (optional)'),
       allDay: z.boolean().optional().describe('All-day event (optional). Pass dates as YYYY-MM-DD; end is exclusive as in iCalendar, and an end on or before start means a single day'),
       recurrence: recurrenceSchema.optional().describe(`Repeat rule as an RFC 5545 RRULE without the "RRULE:" prefix (optional), ${RRULE_EXAMPLES}`),
-      calendarUrl: z.string().optional().describe('Cloud mode: URL of the calendar to add the event to (optional, uses the first calendar)'),
+      calendarUrl: z.string().optional().describe('Cloud mode: URL of the calendar to add the event to, from list-calendars (optional, uses the first calendar that holds events; a URL that names no event calendar is refused)'),
       calendarName: z.string().optional().describe('Local mode: name of the calendar to add the event to (optional, uses the default)')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true},

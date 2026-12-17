@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CLOUD `create-event` no longer writes to a Reminders list. Without `calendarUrl` it uses the first calendar that holds events, and a `calendarUrl` that names no event calendar is refused instead of falling back to the first calendar (#73).
+
 ## [3.0.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.0.0) — Node.js 24 required
 
 - **Breaking change** — The npm package and desktop extension require Node.js 24 or newer. Upgrade Node.js before updating from the 2.x series.
