@@ -15,9 +15,9 @@ jobs:
     # mode switching (same reason as ci.yml).
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
@@ -39,7 +39,7 @@ jobs:
       id-token: write   # OIDC for npm trusted publishing and mcp-publisher
       contents: write   # create the GitHub release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Node 24 bundles npm >= 11.5.1, the minimum for OIDC trusted publishing.
       - uses: actions/setup-node@v6
@@ -88,7 +88,7 @@ jobs:
       id-token: write   # OIDC for mcp-publisher
       contents: write   # create the GitHub release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v6
         with:
