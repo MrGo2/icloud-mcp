@@ -4,7 +4,7 @@
 
 const Imap = require('imap');
 const utf7 = require('utf7').imap;
-const { simpleParser } = require('mailparser');
+const { HTML_MAX_BYTES, HTML_SIZE_ERROR, parseMessage } = require('./mime');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 const { call, listPage, searchPage } = require('./imap-search');
@@ -113,15 +113,18 @@ async function listEmails(folder = 'inbox', count = 25) {
 }
 
 // Let mailparser decode each part using its declared MIME charset (#48).
-function parseMessageChunks(chunks) {
-  return simpleParser(Buffer.concat(chunks));
+function parseMessageChunks(chunks, html = false) {
+  return parseMessage(Buffer.concat(chunks), html);
 }
 
-async function readParsedEmail(uid, folder = 'inbox') {
+async function readParsedEmail(uid, folder = 'inbox', html = false) {
   const id = uidNumber(uid);
   const mailbox = getFolderName(folder);
   const chunks = await withImap(async imap => {
     await call(imap, 'openBox', mailbox, true);
+    if (html && (await call(imap, 'search', [['UID', id], ['LARGER', HTML_MAX_BYTES]])).length) {
+      throw new Error(HTML_SIZE_ERROR);
+    }
     return new Promise((resolve, reject) => {
       const parts = [];
       const request = imap.fetch(id, { bodies: '', markSeen: false });
@@ -139,11 +142,11 @@ async function readParsedEmail(uid, folder = 'inbox') {
       });
     });
   });
-  return parseMessageChunks(chunks);
+  return parseMessageChunks(chunks, html);
 }
 
-async function readEmail(uid, folder = 'inbox') {
-  const parsed = await readParsedEmail(uid, folder);
+async function readEmail(uid, folder = 'inbox', html = false) {
+  const parsed = await readParsedEmail(uid, folder, html);
   return {
     uid,
     from: parsed.from?.text || '',

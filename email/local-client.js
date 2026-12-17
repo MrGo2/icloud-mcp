@@ -18,6 +18,8 @@
  */
 
 const { runAppleScript, runJXA, escapeAppleScript, asInt, asBool } = require('../utils/applescript');
+const { localActions, READ_SOURCE } = require('./local-actions');
+const { HTML_MAX_BYTES, HTML_SIZE_ERROR, parseMessage } = require('./mime');
 
 const BODY_SCAN = 20;
 const BODY_BUDGET_MS = 10000;
@@ -228,15 +230,24 @@ function lookupArgs(emailId, folder, account) {
   return { id: Number(emailId), literalFolder: folder, mailbox: getMailboxName(folder || 'inbox'), account: account || null };
 }
 
-function buildReadScript(emailId, folder = 'inbox', account = null) {
-  return jxa(lookupArgs(emailId, folder, account), `${FIND_MESSAGE}
+function buildReadScript(emailId, folder = 'inbox', account = null, html = false) {
+  const args = lookupArgs(emailId, folder, account);
+  if (html) Object.assign(args, { maxBytes: HTML_MAX_BYTES, sizeError: HTML_SIZE_ERROR });
+  return jxa(args, `${FIND_MESSAGE}
     const where = m.mailbox();
     const email = summary(m, accountOf(where));
     email.mailbox = where.name();
     email.to = m.toRecipients.address();
     email.cc = m.ccRecipients.address();
-    email.body = m.content() || '';
-    try { email.attachmentCount = m.mailAttachments().length; } catch (_) {}
+    if (ARGS.maxBytes) {
+      const size = m.messageSize();
+      if (!(size > 0 && size <= ARGS.maxBytes)) throw new Error(ARGS.sizeError);
+      ${READ_SOURCE}
+      email.source = source;
+    } else {
+      email.body = m.content() || '';
+      try { email.attachmentCount = m.mailAttachments().length; } catch (_) {}
+    }
     return email;
   `);
 }
@@ -529,10 +540,14 @@ async function listEmails(folder = 'inbox', count = 25, account = null) {
  * @param {string} emailId - Email ID
  * @param {string} [folder] - Mailbox to look in first
  * @param {string} [account] - Mail account name
+ * @param {boolean} [html] - Read the MIME source instead of Mail's rendered text
  * @returns {Promise<Object>} - Email content
  */
-async function readEmail(emailId, folder = 'inbox', account = null) {
-  return runMailJSON(buildReadScript(emailId, folder, account));
+async function readEmail(emailId, folder = 'inbox', account = null, html = false) {
+  const { source, ...email } = await runMailJSON(buildReadScript(emailId, folder, account, html));
+  if (!html) return email;
+  const parsed = await parseMessage(source, true);
+  return { ...email, html: parsed.html, text: parsed.text, attachments: parsed.attachments };
 }
 
 /**
@@ -597,7 +612,7 @@ module.exports = {
   searchEmails,
   markAsRead,
   listFolders,
-  ...require('./local-actions').localActions({
+  ...localActions({
     jxa, lookupArgs, runMailJSON, selectMessage: FIND_MESSAGE + ANCHOR_MESSAGE
   }),
   buildListScript,

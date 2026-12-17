@@ -8,6 +8,7 @@
  */
 
 const path = require('path');
+const { rejects } = require('node:assert/strict');
 const vm = require('vm');
 const Module = require('module');
 
@@ -23,7 +24,7 @@ function fakeMail() {
     { id: 30372, subject: 'Test message', sender: 'Ada <ada@example.com>', read: true, mailbox: 'INBOX' },
     { id: 499, subject: 'Old', sender: 'a@example.com', read: true, mailbox: 'Archive' }
   ];
-  const state = { deleted: null };
+  const state = { deleted: null, sizes: 0, sources: 0, bodies: 0 };
   let byId;
   const message = (raw) => new Proxy({
     mailbox: () => mailbox(raw.mailbox),
@@ -31,7 +32,10 @@ function fakeMail() {
     // Both forms work in JXA: per-element (r.address()) and bulk (.address()).
     toRecipients: Object.assign(() => [{ address: () => 'me@example.com' }], { address: () => ['me@example.com'] }),
     ccRecipients: Object.assign(() => [], { address: () => [] }),
-    dateReceived: () => new Date('2026-10-22T16:50:19Z'), content: () => 'body', readStatus: () => raw.read
+    dateReceived: () => new Date('2026-10-22T16:50:19Z'), readStatus: () => raw.read,
+    content: () => { state.bodies++; return 'body'; },
+    messageSize: () => { state.sizes++; return raw.size; },
+    source: () => { state.sources++; return raw.source; }
   }, { set(t, k, v) { assert(k === 'readStatus'); raw.read = v; return true; } });
   byId = (id) => { const raw = store.find(m => m.id === id); return raw ? message(raw) : { exists: () => false }; };
   const mailbox = (name) => ({
@@ -79,6 +83,32 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
     fake = fakeMail();
     const email = await local.readEmail('499', 'inbox');
     assert(email.id === 499);
+  });
+  await check('HTML keeps the Mail envelope and reads MIME once, only on request', async () => {
+    fake = fakeMail();
+    const source = [
+      'Content-Type: multipart/related; boundary=part', '', '--part', 'Content-Type: text/html', '',
+      '<img src="cid:photo">', '--part', 'Content-Type: image/png', 'Content-ID: <photo>',
+      'Content-Disposition: inline; filename=photo.png', 'Content-Transfer-Encoding: base64',
+      '', 'AP8=', '--part--', ''
+    ].join('\r\n');
+    Object.assign(fake.store[1], { source, size: Buffer.byteLength(source) });
+    const text = await local.readEmail('499');
+    assert(text.body === 'body' && !fake.state.sizes && !fake.state.sources);
+    const email = await local.readEmail('499', 'inbox', null, true);
+    assert(email.account === text.account && email.date === text.date && email.mailbox === 'Archive');
+    assert(email.html === '<img src="cid:photo">' && email.attachments[0].filename === 'photo.png');
+    assert(fake.state.sources === 1 && fake.state.bodies === 1);
+  });
+  await check('HTML checks the whole message size before asking Mail for source', async () => {
+    fake = fakeMail();
+    for (const size of [undefined, 0, 1048577]) {
+      fake.store[0].size = size;
+      await rejects(local.readEmail('30372', 'inbox', null, true), /1 MiB/);
+    }
+    assert(!fake.state.sources && !fake.state.bodies);
+    Object.assign(fake.store[0], { size: 100, source: 'é'.repeat(524289) });
+    await rejects(local.readEmail('30372', 'inbox', null, true), /1 MiB/);
   });
   await check('an unknown id is an error', async () => {
     fake = fakeMail();
