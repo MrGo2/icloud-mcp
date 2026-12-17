@@ -200,6 +200,19 @@ test('CLOUD HTML reads decode the MIME part and reject oversized messages before
   assert.deepEqual(state.searches[1], ['INBOX', [['UID', 7], ['LARGER', 1048576]]]);
   assert.equal(state.reads.length, 1);
   assert.equal(state.closed, 2);
+  state.raw = Buffer.from('Content-Type: text/plain\r\n\r\nplain only');
+  const plain = await cloud.readEmail('7', 'inbox', true);
+  assert.equal(plain.text, 'plain only');
+  assert.equal(plain.html, '');
+  await assert.rejects(cloud.parseMessageChunks([Buffer.alloc(1048577)], true), /1 MiB/);
+});
+
+test('HTML reads do not turn a separate plain-text footer into markup', async () => {
+  const source = ['Content-Type: multipart/mixed; boundary=x', '', '--x', 'Content-Type: text/html',
+    '', '<b>example</b>', '--x', 'Content-Type: text/plain', '', 'footer', '--x--', ''].join('\r\n');
+  const { html, text } = await cloud.parseMessageChunks([Buffer.from(source)], true);
+  assert.ok(html.includes('<b>example</b>') && !html.includes('footer'));
+  assert.ok(text.includes('footer'));
 });
 
 test('#60 literal folders survive alias collisions and omitted LIST parents', async t => {

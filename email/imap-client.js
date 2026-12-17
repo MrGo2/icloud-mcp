@@ -4,7 +4,7 @@
 
 const Imap = require('imap');
 const utf7 = require('utf7').imap;
-const { HTML_MAX_BYTES, HTML_SIZE_ERROR, parseMessage } = require('./mime');
+const { HTML_MAX_BYTES, HTML_SIZE_ERROR, parseMessage, messageBody } = require('./mime');
 const config = require('../config');
 const { getCredentials } = require('../auth');
 const { call, listPage, searchPage } = require('./imap-search');
@@ -154,13 +154,7 @@ async function readEmail(uid, folder = 'inbox', html = false) {
     cc: parsed.cc?.text || '',
     subject: parsed.subject || '(No subject)',
     date: parsed.date,
-    text: parsed.text || '',
-    html: parsed.html || '',
-    attachments: (parsed.attachments || []).map(a => ({
-      filename: a.filename,
-      contentType: a.contentType,
-      size: a.size
-    }))
+    ...messageBody(parsed)
   };
 }
 

@@ -12,10 +12,11 @@ test('#59 read-email pages text and HTML across a Unicode boundary', async t => 
   setMode('cloud');
   const body = 'a'.repeat(49999) + '🌍';
   const email = { uid: 1, date: new Date(), text: body + 'end', html: body + '<br>' };
-  t.mock.method(cloud, 'readEmail', async () => email);
+  const fetch = t.mock.method(cloud, 'readEmail', async () => email);
   const read = (format, offset) => call('read-email', { uid: '1', format, offset });
   for (const format of [undefined, 'html']) {
     assert.match((await read(format)).content[0].text, /Next offset: 49999$/);
+    assert.deepEqual(fetch.mock.calls.at(-1).arguments, ['1', 'inbox', format === 'html']);
     assert.ok((await read(format, 49999)).content[0].text.endsWith(format ? '🌍<br>' : '🌍end'));
     assert.equal((await read(format, 50000)).isError, true);
   }

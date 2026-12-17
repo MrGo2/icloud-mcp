@@ -95,17 +95,25 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
     Object.assign(fake.store[1], { source, size: Buffer.byteLength(source) });
     const text = await local.readEmail('499');
     assert(text.body === 'body' && !fake.state.sizes && !fake.state.sources);
-    const email = await local.readEmail('499', 'inbox', null, true);
-    assert(email.account === text.account && email.date === text.date && email.mailbox === 'Archive');
-    assert(email.html === '<img src="cid:photo">' && email.attachments[0].filename === 'photo.png');
+    const { handler } = require('../email').emailTools.find(tool => tool.name === 'read-email');
+    require('../mode').setMode('local');
+    const read = () => handler({ uid: '499', format: 'html' });
+    const html = (await read()).content[0].text;
+    assert(html.includes('Folder: Archive') && html.includes('Account: ' + text.account));
+    assert(html.includes('<img src="cid:photo">') && html.includes('1. photo.png'));
     assert(fake.state.sources === 1 && fake.state.bodies === 1);
+    fake.store[1].source = 'Content-Type: text/plain\r\n\r\njust text';
+    const fallback = (await read()).content[0].text;
+    assert(fallback.includes('No HTML part') && fallback.endsWith('just text'));
   });
   await check('HTML checks the whole message size before asking Mail for source', async () => {
     fake = fakeMail();
-    for (const size of [undefined, 0, 1048577]) {
+    for (const size of [undefined, 0]) {
       fake.store[0].size = size;
-      await rejects(local.readEmail('30372', 'inbox', null, true), /1 MiB/);
+      await rejects(local.readEmail('30372', 'inbox', null, true), /cannot verify/);
     }
+    fake.store[0].size = 1048577;
+    await rejects(local.readEmail('30372', 'inbox', null, true), /1 MiB/);
     assert(!fake.state.sources && !fake.state.bodies);
     Object.assign(fake.store[0], { size: 100, source: 'é'.repeat(524289) });
     await rejects(local.readEmail('30372', 'inbox', null, true), /1 MiB/);

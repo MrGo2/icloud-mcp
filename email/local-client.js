@@ -19,7 +19,7 @@
 
 const { runAppleScript, runJXA, escapeAppleScript, asInt, asBool } = require('../utils/applescript');
 const { localActions, READ_SOURCE } = require('./local-actions');
-const { HTML_MAX_BYTES, HTML_SIZE_ERROR, parseMessage } = require('./mime');
+const { HTML_MAX_BYTES, HTML_SIZE_ERROR, parseMessage, messageBody } = require('./mime');
 
 const BODY_SCAN = 20;
 const BODY_BUDGET_MS = 10000;
@@ -241,7 +241,8 @@ function buildReadScript(emailId, folder = 'inbox', account = null, html = false
     email.cc = m.ccRecipients.address();
     if (ARGS.maxBytes) {
       const size = m.messageSize();
-      if (!(size > 0 && size <= ARGS.maxBytes)) throw new Error(ARGS.sizeError);
+      if (!(size > 0)) throw new Error('Mail cannot verify the message size. Use format "text" instead.');
+      if (size > ARGS.maxBytes) throw new Error(ARGS.sizeError);
       ${READ_SOURCE}
       email.source = source;
     } else {
@@ -546,8 +547,7 @@ async function listEmails(folder = 'inbox', count = 25, account = null) {
 async function readEmail(emailId, folder = 'inbox', account = null, html = false) {
   const { source, ...email } = await runMailJSON(buildReadScript(emailId, folder, account, html));
   if (!html) return email;
-  const parsed = await parseMessage(source, true);
-  return { ...email, html: parsed.html, text: parsed.text, attachments: parsed.attachments };
+  return { ...email, ...messageBody(await parseMessage(source, true)) };
 }
 
 /**

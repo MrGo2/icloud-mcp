@@ -159,13 +159,14 @@ async function handleReadEmail(args) {
     attachmentInfo = '\n\nAttachments (' + files.length + '):\n' + files.map((a, i) =>
       (i + 1) + '. ' + (a.filename || 'Unnamed attachment') + (a.size ? ' (' + Math.round(a.size / 1024) + 'KB)' : '')).join('\n');
   }
+  const location = local && html && files.length ? `\nFolder: ${email.mailbox}` : '';
 
   return formatSuccess(
     `Subject: ${email.subject}
 From: ${email.from}${email.account ? `\nAccount: ${email.account}` : ''}
 To: ${email.to}${email.cc && email.cc.length ? `\nCC: ${email.cc}` : ''}
 Date: ${formatDate(email.date)}
-${local ? 'ID' : 'UID'}: ${email.uid || email.id}${notice}
+${local ? 'ID' : 'UID'}: ${email.uid || email.id}${location}${notice}
 
 ---
 
