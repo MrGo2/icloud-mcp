@@ -10,11 +10,11 @@
 
 ## Installation
 
-The [quick start](../README.md#quick-start) enables read-only mode. The examples below enable all tools, including sending mail and deleting data. To restrict them, set `READ_ONLY=true` in the server environment.
+The [quick start](../README.md#quick-start) enables read-only mode. The examples below enable the default tools, including sending mail and deleting data. To restrict them, set `READ_ONLY=true` in the server environment.
 
 ### Codex
 
-For the full set of tools on macOS, use the following command on a fresh setup. If you already followed the quick start, remove `READ_ONLY` from the icloud server environment and restart the client to enable writes.
+For the default tools on macOS, use the following command on a fresh setup. If you already followed the quick start, remove `READ_ONLY` from the icloud server environment and restart the client to enable writes.
 
 ```bash
 codex mcp add icloud -- npx -y mcp-icloud
@@ -92,6 +92,9 @@ Docs: https://github.com/MrGo2/icloud-mcp
 | `ICLOUD_LOCALE` | System locale | Date and relative-day formatting, e.g. `en-US` or `es-ES`. |
 | `USE_LOCAL_MODE` | `true` | `false` selects cloud mode |
 | `READ_ONLY` | `false` | Set to `true` and restart to expose only read-only tools and `set-mode` |
+| `ICLOUD_DRIVE_ENABLED` | `false` | Enable browsing and Spotlight search in LOCAL mode on macOS |
+| `ICLOUD_DRIVE_ALLOWED_PATHS` | (unset) | JSON array of 1–16 existing absolute subfolder paths inside iCloud Drive. Required for [Drive access](tools.md#icloud-drive-optional-local-only) |
+| `ICLOUD_DRIVE_READ_TEXT` | `false` | Allow the client to read current local UTF-8 TXT, Markdown and CSV files up to 256 KiB in every granted folder. Requires Drive and a working Swift reader |
 | `ICLOUD_FROM_ADDRESS` | Login address | Authorized sender address for cloud SMTP |
 | `ICLOUD_FROM_NAME` | (unset) | Display name for cloud SMTP |
 | `ICLOUD_SAVE_TO_SENT` | `true` | Set to `false` to skip the IMAP copy after SMTP acceptance |
@@ -109,7 +112,15 @@ LOCAL uses macOS permissions. CLOUD reads `ICLOUD_APP_PASSWORD` at startup for t
 
 ## Read-only mode
 
-Set `READ_ONLY=true` in the server environment or its `.env` file and restart the server. Only the exact lowercase value `true` enables this mode. At startup the server registers 28 tools, the 27 marked `readOnlyHint: true` and one exception, `set-mode`. Excluded tools such as `send-email` and `delete-event` are absent from `tools/list` and cannot be called by name.
+Set `READ_ONLY=true` in the server environment or its `.env` file and restart the server. Only the exact lowercase value `true` enables this mode. Excluded tools such as `send-email` and `delete-event` are absent from `tools/list` and cannot be called by name.
+
+| Registered tools on macOS | Standard | Read-only |
+|---|---:|---:|
+| Drive off (default) | 51 | 28 |
+| Drive browsing and indexed search | 55 | 32 |
+| Drive with the separate text reader available | 56 | 33 |
+
+Read-only mode still permits authorized file reads. Keep `ICLOUD_DRIVE_READ_TEXT` off to prevent the client from receiving file contents through Drive.
 
 `set-mode` switches between LOCAL and CLOUD without changing user data. The same read-only filter stays in effect across mode switches. Restart the server after changing `READ_ONLY`.
 

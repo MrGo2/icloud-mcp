@@ -15,9 +15,9 @@
 
 # iCloud MCP for Apple apps
 
-Connect your AI assistant to **seven Apple apps on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
+Connect your AI assistant to **seven Apple apps and optional iCloud Drive folders on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**51 tools by default** · **28 in read-only mode** · **No telemetry**
+**51 tools by default** · **28 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
 
 [Quick start](#quick-start) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
@@ -86,7 +86,9 @@ Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md
 <details>
 <summary>Claude Desktop on macOS</summary>
 
-For the desktop extension, download the `.mcpb` file from [Releases](https://github.com/MrGo2/icloud-mcp/releases) and open it. For a read-only setup with Node.js, add this server to `claude_desktop_config.json`.
+For the desktop extension, download the `.mcpb` file from [Releases](https://github.com/MrGo2/icloud-mcp/releases) and open it. Drive is off by default. To use it, enable **iCloud Drive metadata and Spotlight search** and specify the folders Claude may access. Leave **Allow reading local iCloud Drive text** off unless you want Claude to receive file contents.
+
+For a read-only setup with Node.js, add this server to `claude_desktop_config.json`.
 
 ```json
 {
@@ -105,7 +107,7 @@ For the desktop extension, download the `.mcpb` file from [Releases](https://git
 <details>
 <summary>VS Code and Cursor</summary>
 
-**These buttons enable all 51 tools**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
+**These buttons enable the 51 default tools**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
 
 [![Install with NPX in VS Code](https://img.shields.io/badge/VS_Code-NPM-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=icloud&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mcp-icloud%22%5D%7D)
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=icloud&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1jcC1pY2xvdWQiXX0=)
@@ -142,7 +144,7 @@ For other clients, use the same environment variables. See [installation and con
 
 ## Read-only mode
 
-Set `READ_ONLY=true` and restart the server to expose the default 27 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable.
+Set `READ_ONLY=true` and restart the server to expose the default 27 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
 
 To enable writes, remove `READ_ONLY` from the server environment and restart the client. Only the exact lowercase value `true` enables read-only mode.
 

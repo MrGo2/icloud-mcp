@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.MrGo2/icloud-mcp",
-  "description": "Apple Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari via AppleScript or iCloud",
+  "description": "Mail, Calendar, Contacts, Reminders, Notes, Messages, Safari and optional iCloud Drive on macOS",
   "version": "3.0.0",
   "repository": {
     "url": "https://github.com/MrGo2/icloud-mcp",
@@ -20,7 +20,7 @@
       "environmentVariables": [
         {
           "name": "USE_LOCAL_MODE",
-          "description": "true (default) drives the macOS apps via AppleScript; false uses the iCloud protocols",
+          "description": "Use macOS apps locally. Set false for iCloud Mail, Calendar and Contacts across platforms.",
           "isRequired": false,
           "isSecret": false,
           "default": "true"
@@ -36,6 +36,33 @@
           "description": "App-specific password from appleid.apple.com, required only for cloud mode",
           "isRequired": false,
           "isSecret": true
+        },
+        {
+          "name": "READ_ONLY",
+          "description": "Disable write tools. Separately authorized Drive text reading remains available.",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "false"
+        },
+        {
+          "name": "ICLOUD_DRIVE_ENABLED",
+          "description": "Enable browsing and Spotlight search in authorized iCloud Drive folders on macOS.",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "false"
+        },
+        {
+          "name": "ICLOUD_DRIVE_ALLOWED_PATHS",
+          "description": "JSON array of absolute paths to existing subfolders of iCloud Drive. Required for Drive.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "ICLOUD_DRIVE_READ_TEXT",
+          "description": "Allow reading current local UTF-8 text files up to 256 KiB in all granted folders. Requires Swift.",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "false"
         }
       ]
     }

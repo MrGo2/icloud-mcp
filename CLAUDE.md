@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 51 tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 51 tools* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 51 tools by default, up to 5 extra Drive tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 51 tools by default* | App-specific password |
 
-\* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, Contact account and group listing) return an error when called.
+\* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, optional iCloud Drive, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to the 27 tools with `readOnlyHint: true` plus `set-mode`. Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (28 by default, 32 with Drive metadata, 33 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -32,8 +32,9 @@ Use `set-mode` to switch between modes **without restarting**:
 | **Notes** | Notes.app (AppleScript) | 5 |
 | **Messages** | Messages.app + `imsg` CLI | 4 |
 | **Safari** | Safari.app (AppleScript) | 4 |
+| **iCloud Drive** (optional) | Folder grants, Spotlight, Foundation and optional Swift reader | 4 or 5 |
 
-All seven services now honour the mode. Email and Calendar route through
+All services honour the mode. Email and Calendar route through
 `local-client.js` in LOCAL mode and IMAP/SMTP/CalDAV in CLOUD mode.
 
 **Field differences between modes** (normalized where possible):
@@ -127,6 +128,7 @@ icloud-mcp/
 ├── messages/             # Messages (local only)
 │   ├── local-client.js
 │   └── index.js
+├── drive/                # Optional macOS metadata, search and text reader
 ├── safari/               # Safari (local only)
 │   ├── local-client.js
 │   └── index.js

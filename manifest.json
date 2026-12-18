@@ -3,8 +3,8 @@
   "name": "mcp-icloud",
   "display_name": "iCloud MCP",
   "version": "3.0.0",
-  "description": "Apple services for Claude: Email, Calendar, Contacts, Reminders, Notes, Messages and Safari, in local (AppleScript) or cloud (IMAP/CalDAV/CardDAV) mode.",
-  "long_description": "Gives Claude access to seven Apple services (51 tools by default, 28 in read-only mode) through a single MCP server.\n\nLOCAL mode (the default) drives the native macOS apps through frameworks and automation. It needs no server credentials, but requires macOS and the per-app Automation permissions the system prompts for on first use.\n\nCLOUD mode uses the iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) and works from any machine, but covers only Email, Calendar and Contacts and needs an app-specific password from appleid.apple.com.\n\nSwitch between them at runtime with the set-mode tool; no restart required.\n\nRead-only mode keeps set-mode available across backend switches. Restart after changing settings.",
+  "description": "Use Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari with Claude. Optional iCloud Drive search on macOS.",
+  "long_description": "Connect Claude to seven Apple apps on macOS. The server offers 51 tools by default, or 28 in read-only mode.\n\nOptional iCloud Drive access is off by default. In LOCAL mode, choose specific folders to browse files, check availability and search indexed text with Spotlight. These four tools can reveal filenames and search matches.\n\nReading file contents requires separate permission and a working Swift toolchain. This fifth tool shares the full text of current local UTF-8 files (.txt, .md and .csv) up to 256 KiB in any authorized folder, even in read-only mode.\n\nLOCAL mode uses macOS apps and frameworks without an Apple password. CLOUD mode works across platforms with an app-specific password and supports only iCloud Mail, Calendar and Contacts.\n\nUse set-mode to switch backends. Restart the server after changing folder permissions or read-only settings.",
   "author": {
     "name": "Carlos Lorenzo",
     "url": "https://github.com/MrGo2"
@@ -19,6 +19,8 @@
   "keywords": [
     "mcp",
     "icloud",
+    "icloud-drive",
+    "spotlight",
     "apple",
     "applescript",
     "email",
@@ -55,7 +57,7 @@
     "use_local_mode": {
       "type": "boolean",
       "title": "Use local mode (macOS apps)",
-      "description": "On: drive the native macOS apps with AppleScript - no credentials needed, all seven services. Off: use the iCloud protocols, which work from anywhere but cover only Email, Calendar and Contacts and require the app-specific password below.",
+      "description": "Use macOS apps and optional iCloud Drive access without an Apple password. Turn this off for CLOUD mode, which supports only Mail, Calendar and Contacts and requires an app-specific password.",
       "default": true,
       "required": false
     },
@@ -75,21 +77,21 @@
     "read_only": {
       "type": "boolean",
       "title": "Read-only mode",
-      "description": "Register only read-only tools and set-mode. Applies to both backends.",
+      "description": "Disable write tools in both modes. Separately authorized Drive text reading stays available.",
       "default": false,
       "required": false
     },
     "icloud_drive_enabled": {
       "type": "boolean",
       "title": "Enable iCloud Drive metadata and Spotlight search",
-      "description": "Optional on macOS. Requires specific folders below. Allows discovery in LOCAL mode, including in read-only mode.",
+      "description": "Browse approved folders and search indexed text with Spotlight in LOCAL mode. File contents require separate permission.",
       "default": false,
       "required": false
     },
     "icloud_drive_read_text": {
       "type": "boolean",
       "title": "Allow reading local iCloud Drive text",
-      "description": "Allow the connected client to receive the full text of current local TXT, Markdown and CSV files up to 256 KiB in every authorized folder. Requires Drive and the Swift toolchain.",
+      "description": "Share current local UTF-8 files (.txt, .md and .csv) up to 256 KiB with Claude in all approved folders, even in read-only mode. Requires Drive access and Swift.",
       "default": false,
       "required": false
     },
