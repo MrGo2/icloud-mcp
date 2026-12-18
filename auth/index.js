@@ -78,7 +78,7 @@ Services available:
 - Reminders (Reminders.app)
 - Notes (Notes.app)
 - Messages (Messages.app)
-- Safari (Safari.app)${driveTools.length ? '\n- iCloud Drive (metadata and indexed search)' : ''}`
+- Safari (Safari.app)${driveTools.length ? '\n- iCloud Drive (see get-drive-status for enabled capabilities)' : ''}`
     );
   }
 

@@ -9,7 +9,7 @@ async function start(t, flag, driveEnv = {}) {
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'index.js')], {
     env: {
       USE_LOCAL_MODE: 'false', ICLOUD_EMAIL: '', ICLOUD_APP_PASSWORD: '',
-      ICLOUD_DRIVE_ENABLED: 'false', ...driveEnv,
+      ICLOUD_DRIVE_ENABLED: 'false', ICLOUD_DRIVE_READ_TEXT: 'false', ...driveEnv,
       ...(flag === undefined ? {} : { READ_ONLY: flag })
     },
     timeout: driveEnv.ICLOUD_DRIVE_ENABLED ? 90000 : 20000
@@ -144,4 +144,62 @@ test('Drive over stdio with a real grant, mode change, pagination and search', {
   assert.ok(info.path === pdf.path && info.size === pdf.size);
   const content = await call('search-drive-files', { root, field: 'content', query: 'documento' });
   assert.ok(content.warning && Array.isArray(content.items));
+});
+
+test('Drive detects directory and symlink replacements between grant checks', async t => {
+  const fs = require('node:fs');
+  const { verify } = require('../drive/scope');
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'drive-scope-')));
+  const root = path.join(scratch, 'grant');
+  const moved = path.join(scratch, 'moved');
+  fs.mkdirSync(root);
+  fs.copyFileSync(path.join(__dirname, '..', 'README.md'), path.join(root, 'README.md'));
+  const fd = fs.openSync(root, fs.constants.O_RDONLY);
+  t.after(() => {
+    fs.closeSync(fd);
+    fs.rmSync(scratch, { recursive: true });
+  });
+  const grant = { root, fd };
+  const pinned = verify(grant);
+  fs.renameSync(root, moved);
+  fs.mkdirSync(root);
+  assert.throws(() => verify(grant));
+  fs.rmdirSync(root);
+  fs.symlinkSync(moved, root, 'dir');
+  assert.throws(() => verify(grant));
+  fs.unlinkSync(root);
+  fs.renameSync(moved, root);
+  assert.deepEqual(verify(grant), pinned);
+});
+
+test('Drive reads only current text and refuses remote files and traversal over stdio', {
+  skip: process.platform !== 'darwin' || !process.env.DRIVE_TEST_LOCAL || !process.env.DRIVE_TEST_REMOTE
+}, async t => {
+  const files = [process.env.DRIVE_TEST_LOCAL, process.env.DRIVE_TEST_REMOTE];
+  const roots = [...new Set(files.map(file => path.dirname(file)))];
+  const args = file => ({ root: 'drive-' + (roots.indexOf(path.dirname(file)) + 1), path: path.basename(file) });
+  const server = await start(t, 'true', {
+    HOME: require('node:os').homedir(), PATH: '/usr/bin:/bin',
+    ICLOUD_DRIVE_ENABLED: 'true', ICLOUD_DRIVE_READ_TEXT: 'true',
+    ICLOUD_DRIVE_ALLOWED_PATHS: JSON.stringify(roots)
+  });
+  const tool = (await server.list()).find(t => t.name === 'read-drive-file');
+  assert.equal(tool?.annotations.readOnlyHint, true);
+  const read = async input => (await server.call('read-drive-file', input)).result;
+  assert.ok((await read(args(files[0]))).isError);
+  assert.ok(!(await server.call('set-mode', { mode: 'local' })).result.isError);
+  const state = async file => (await server.call('get-drive-file-info', args(file))).result.structuredContent;
+  const info = await state(files[0]);
+  assert.equal(info.availability, 'current');
+  assert.equal((await state(files[1])).availability, 'remote');
+  const local = await read(args(files[0]));
+  assert.ok(!local.isError);
+  assert.equal(Buffer.byteLength(local.structuredContent.text), info.size);
+  const remote = await read(args(files[1]));
+  assert.ok(remote.isError && remote.content[0].text.startsWith('NOT_LOCAL:'));
+  assert.equal((await state(files[1])).availability, 'remote');
+  for (const relative of [files[0], '../' + path.basename(files[0])]) {
+    const denied = await read({ root: 'drive-1', path: relative });
+    assert.ok(denied.isError && denied.content[0].text.startsWith('DENIED:'));
+  }
 });

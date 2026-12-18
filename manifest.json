@@ -43,6 +43,7 @@
         "ICLOUD_APP_PASSWORD": "${user_config.app_password}",
         "READ_ONLY": "${user_config.read_only}",
         "ICLOUD_DRIVE_ENABLED": "${user_config.icloud_drive_enabled}",
+        "ICLOUD_DRIVE_READ_TEXT": "${user_config.icloud_drive_read_text}",
         "ICLOUD_DRIVE_ALLOWED_PATHS": "${user_config.icloud_drive_allowed_paths}",
         "ICLOUD_FROM_ADDRESS": "${user_config.icloud_from_address}",
         "ICLOUD_FROM_NAME": "${user_config.icloud_from_name}",
@@ -82,6 +83,13 @@
       "type": "boolean",
       "title": "Enable iCloud Drive metadata and Spotlight search",
       "description": "Optional on macOS. Requires specific folders below. Allows discovery in LOCAL mode, including in read-only mode.",
+      "default": false,
+      "required": false
+    },
+    "icloud_drive_read_text": {
+      "type": "boolean",
+      "title": "Allow reading local iCloud Drive text",
+      "description": "Allow the connected client to receive the full text of current local TXT, Markdown and CSV files up to 256 KiB in every authorized folder. Requires Drive and the Swift toolchain.",
       "default": false,
       "required": false
     },

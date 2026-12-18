@@ -11,7 +11,7 @@ never receives anything.
 
 ## What the software touches, and where it goes
 
-If you explicitly enable iCloud Drive on macOS, the client can receive relative filenames, folder names, sizes, modification dates, availability and search matches from granted folders. Spotlight matches can reveal whether a document contains a term. Search terms and the scoped directory are passed to the local mdfind process and can be visible in its arguments. The Drive tools do not return document bodies.
+If you explicitly enable iCloud Drive on macOS, the client can receive relative filenames, folder names, sizes, modification dates, availability and search matches from granted folders. Spotlight matches can reveal whether a document contains a term. Search terms and the scoped directory are passed to the local mdfind process and can be visible in its arguments. Document bodies are excluded by default. Enabling ICLOUD_DRIVE_READ_TEXT separately allows the client to receive the entire text of supported local files in every granted folder, including in read-only mode. The Swift reader uses local pipes and does not write document copies to disk.
 
 When a connected AI client (Claude Desktop, for example) calls a tool, the
 server reads or writes data in your Apple services: mail, calendar events,
