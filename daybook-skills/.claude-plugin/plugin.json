@@ -1,7 +1,7 @@
 {
-  "name": "daybook-by-mrgo2",
+  "name": "daybook-skills-by-mrgo2",
   "version": "1.1.0",
-  "description": "Review incoming mail, track unanswered requests and plan your day with read-only access to Mail, Calendar and Reminders on macOS.",
+  "description": "Five skills for an existing local iCloud MCP connection on macOS. Plan meetings, review reminders, prioritize incoming mail and track requests awaiting a reply.",
   "author": {
     "name": "Carlos Lorenzo",
     "url": "https://github.com/MrGo2"

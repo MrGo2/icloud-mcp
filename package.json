@@ -1,7 +1,0 @@
-{
-  "name": "daybook-by-mrgo2",
-  "private": true,
-  "dependencies": {
-    "mcp-icloud": "3.1.0"
-  }
-}
