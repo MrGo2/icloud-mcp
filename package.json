@@ -1,7 +1,7 @@
 {
   "name": "mcp-icloud",
   "mcpName": "io.github.MrGo2/icloud-mcp",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "MCP server for Mail, Calendar, Contacts, Reminders, Notes, Messages, Safari and optional iCloud Drive on macOS. Access iCloud Mail, Calendar and Contacts across platforms.",
   "main": "index.js",
   "bin": {
@@ -86,5 +86,8 @@
   },
   "contentPolicy": {
     "class": "dual-use"
+  },
+  "overrides": {
+    "semver@<5.7.3": "^5.7.3"
   }
 }
