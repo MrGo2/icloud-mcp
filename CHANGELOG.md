@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## [3.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.0) — Optional iCloud Drive access on macOS
 
 - On macOS, optionally browse authorized iCloud Drive folders, check file availability and search filenames or indexed text with Spotlight. Results may be incomplete, especially for scans.
 - A separate setting allows clients to read current local UTF-8 TXT, Markdown and CSV files up to 256 KiB. This requires a working Swift toolchain and applies even in read-only mode. Both Drive settings are off by default.
+- Existing configurations keep the same 51 tools, or 28 in read-only mode. [Configure Drive](https://github.com/MrGo2/icloud-mcp/blob/v3.1.0/docs/tools.md#icloud-drive-optional-local-only) to add four discovery tools and an optional text reader.
 
 ## [3.0.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.0.0) — Node.js 24 required
 

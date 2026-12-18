@@ -43,9 +43,11 @@ Ask this in a new session.
 
 On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Calendar access when macOS prompts you.
 
-## Upgrading to 3.0
+## Upgrading to 3.1
 
-**Version 3.0 requires Node.js 24 or newer** for both the npm package and the desktop extension. Check the runtime your MCP client uses with `node --version`. The 51 tools and their arguments are unchanged from 2.5.0.
+**Version 3.1 adds optional iCloud Drive access on macOS.** Existing configurations keep the same tools and permissions. To enable browsing and Spotlight search, [choose the folders your client can access](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#icloud-drive-optional-local-only). Reading file contents requires a separate setting.
+
+**Node.js 24 or newer is required** for both the npm package and the desktop extension, as in version 3.0. Check the runtime your MCP client uses with `node --version`.
 
 If you still use Node.js 20 or 22, pin the npm package to `mcp-icloud@2.5.0` in your client configuration or use the [2.5.0 desktop extension](https://github.com/MrGo2/icloud-mcp/releases/download/v2.5.0/icloud-mcp.mcpb) until you upgrade. After switching to Node.js 24 or newer, remove the pin and restart your client.
 
