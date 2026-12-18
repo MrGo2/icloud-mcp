@@ -145,7 +145,7 @@ const local = require(path.join(__dirname, '..', 'email', 'local-client'));
 
   await check('CLOUD list and search keep a split UTF-8 header intact (#53)', async () => {
     const { EventEmitter } = require('node:events');
-    const Imap = require('imap');
+    const Imap = require('aa-imap');
     const config = require('../config');
     const { listEmails, searchEmails } = require('../email/imap-client');
     const { ICLOUD_EMAIL, ICLOUD_APP_PASSWORD } = config;

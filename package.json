@@ -77,8 +77,8 @@
     "@modelcontextprotocol/server": "2.5.0",
     "dotenv": "^16.4.5",
     "ical.js": "^2.1.0",
-    "imap": "0.8.19",
-    "utf7": "1.0.2",
+    "aa-imap": "0.8.21",
+    "safe-utf7": "1.0.6",
     "mailparser": "^3.15.5",
     "nodemailer": "^10.6.7",
     "tsdav": "^2.1.1",
@@ -86,8 +86,5 @@
   },
   "contentPolicy": {
     "class": "dual-use"
-  },
-  "overrides": {
-    "semver@<5.7.3": "^5.7.3"
   }
 }

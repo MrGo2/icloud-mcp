@@ -1,5 +1,5 @@
 // Read-only IMAP pagination. UIDs are scoped to a mailbox, never an account.
-const Imap = require('imap');
+const Imap = require('aa-imap');
 const { promisify } = require('node:util');
 
 function call(imap, method, ...args) {
