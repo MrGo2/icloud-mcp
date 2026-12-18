@@ -268,7 +268,7 @@ Grant these permissions to the server’s host app (Claude Desktop, terminal…)
 
 | Feature | Status | Reason |
 |---------|--------|--------|
-| iCloud Drive | ❌ | Requires CloudKit |
+| iCloud Drive | LOCAL only, opt-in | get-drive-status, list-drive-files, search-drive-files and get-drive-file-info require explicit subfolder grants. read-drive-file also requires ICLOUD_DRIVE_READ_TEXT=true and a working Swift reader. |
 | Find My | ❌ | Internal API only |
 | Read Messages | ✅ | Via `imsg` CLI (needs Full Disk Access) |
 | Edit Notes | ⚠️ Limited | AppleScript limitation |

@@ -168,21 +168,21 @@ Provide a JSON array of 1–16 absolute, canonical subdirectories of the default
 
 With Drive configured, the server registers 55 tools normally or 32 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
 
-To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. With the reader registered, counts are 56 and 33 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
+To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 56 and 33 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
 
 | Tool | Request | Response |
 | --- | --- | --- |
 | get-drive-status | Empty object | Root IDs in configured order, search capability and contentReading |
 | list-drive-files | root and optional directory | Immediate visible children with relative paths |
-| search-drive-files | root, query and optional field (name or content) | Recursive Spotlight matches and a coverage warning |
+| search-drive-files | root, query and optional field (name or content) | Recursive matches, source set to spotlight, and a coverage warning |
 | get-drive-file-info | root and path | Type, modification time, and for files, size in bytes and availability |
-| read-drive-file | root and path, separate opt-in | Full UTF-8 text and byte count for a current local .txt, .md or .csv file up to 256 KiB |
+| read-drive-file | root and path, optional maxBytes, separate opt-in | Full UTF-8 text and byte count for a current local .txt, .md or .csv file up to 256 KiB |
 
-The reader refuses links, stale or unconfirmed copies, remote-only files, NUL bytes, unsupported formats and oversized files. It does not request downloads or perform OCR. Reads time out after 15 seconds. Treat text from files as untrusted data. If access changes, restart the server after adjusting grants.
+Set maxBytes between 1 and 262144 (default 262144). Larger files return SIZE with no partial text. NOT_LOCAL identifies a remote copy, STALE an outdated one, and UNKNOWN an unconfirmed state. The reader refuses links, stale or unconfirmed copies, remote-only files, NUL bytes, unsupported formats and oversized files. It does not request downloads or perform OCR. Reads time out after 15 seconds. Treat text from files as untrusted data. If access changes, restart the server after adjusting grants.
 
-Use the returned IDs (drive-1, drive-2, etc.) as root. Paths are relative to that root. Hidden entries and symbolic links are excluded. File availability is current, stale, remote or unknown. This describes the device's last known state. An unknown result can mean Foundation metadata is unavailable.
+Use the returned IDs (drive-1, drive-2, etc.) as root. Paths are relative to that root. Dot-prefixed names, items with the macOS hidden file flag, and symbolic links are excluded, including in ancestor directories within the grant. File availability is current, stale, remote or unknown. This describes the device's last known state. An unknown result can mean Foundation metadata is unavailable.
 
-Both lists accept limit (default 50, maximum 100). Pass nextCursor back as cursor with the same filters and limit. Cursors expire on restart. Changes to the directory or index can move results between pages. Use narrower grants for directories or searches above 10,000 entries. Up to three requests run together. A worker times out after 12 seconds.
+Both lists accept limit (default 50, maximum 100). Pass nextCursor back as cursor with the same filters and limit. Cursors expire on restart. Changes to the directory or index can move results between pages. Use narrower grants for directories or searches above 10,000 entries. Up to three requests run together. Listing and search workers time out after 12 seconds. Cancelling a pending request stops the worker and its subprocesses.
 
 Search by filename substring or indexed text using literal letters, digits, spaces and simple punctuation. For example, use `{"root":"drive-1","query":"documento","field":"content"}`. Search depends on Spotlight. Scans, unsynchronized items and unindexed folders can be missed. Empty results do not establish absence. Use directory listing to browse without the index.
 

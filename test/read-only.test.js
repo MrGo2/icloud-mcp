@@ -37,6 +37,12 @@ async function start(t, flag, driveEnv = {}) {
   send({ method: 'notifications/initialized' });
   assert.equal(result.instructions.includes('READ_ONLY=true'), flag === 'true');
   return {
+    pid: child.pid,
+    beginSearch: args => {
+      const requestId = ++id;
+      send({ id: requestId, method: 'tools/call', params: { name: 'search-drive-files', arguments: args } });
+      return () => send({ method: 'notifications/cancelled', params: { requestId } });
+    },
     list: async () => (await request('tools/list', {})).result.tools,
     call: (name, args = {}) => request('tools/call', { name, arguments: args })
   };
@@ -116,7 +122,7 @@ test('Drive over stdio with a real grant, mode change, pagination and search', {
   });
   const tools = (await server.list()).filter(tool => tool.name.includes('-drive-'));
   assert.equal(tools.length, 4);
-  assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+  assert.ok(tools.every(tool => tool.annotations.readOnlyHint && tool.annotations.destructiveHint === false));
   assert.ok((await server.call('get-drive-status')).result.isError);
   assert.ok(!(await server.call('set-mode', { mode: 'local' })).result.isError);
   async function call(name, args) {
@@ -138,6 +144,7 @@ test('Drive over stdio with a real grant, mode change, pagination and search', {
     assert.ok((await server.call('list-drive-files', { root, directory })).result.isError);
   }
   const hits = await call('search-drive-files', { root, query: '.pdf', limit: 10 });
+  assert.equal(hits.source, 'spotlight');
   const pdf = hits.items.find(item => item.type === 'file' && /\.pdf$/i.test(item.path));
   assert.ok(pdf && pdf.availability !== 'unknown');
   const info = await call('get-drive-file-info', { root, path: pdf.path });
@@ -185,6 +192,7 @@ test('Drive reads only current text and refuses remote files and traversal over 
   });
   const tool = (await server.list()).find(t => t.name === 'read-drive-file');
   assert.equal(tool?.annotations.readOnlyHint, true);
+  assert.equal(tool.annotations.destructiveHint, false);
   const read = async input => (await server.call('read-drive-file', input)).result;
   assert.ok((await read(args(files[0]))).isError);
   assert.ok(!(await server.call('set-mode', { mode: 'local' })).result.isError);
@@ -195,6 +203,12 @@ test('Drive reads only current text and refuses remote files and traversal over 
   const local = await read(args(files[0]));
   assert.ok(!local.isError);
   assert.equal(Buffer.byteLength(local.structuredContent.text), info.size);
+  if (info.size > 1) {
+    const limited = await read({ ...args(files[0]), maxBytes: info.size - 1 });
+    assert.ok(limited.isError && limited.content[0].text.startsWith('SIZE:'));
+    assert.ok(!limited.structuredContent);
+    assert.ok(!(await read({ ...args(files[0]), maxBytes: info.size })).isError);
+  }
   const remote = await read(args(files[1]));
   assert.ok(remote.isError && remote.content[0].text.startsWith('NOT_LOCAL:'));
   assert.equal((await state(files[1])).availability, 'remote');
@@ -202,4 +216,153 @@ test('Drive reads only current text and refuses remote files and traversal over 
     const denied = await read({ root: 'drive-1', path: relative });
     assert.ok(denied.isError && denied.content[0].text.startsWith('DENIED:'));
   }
+});
+
+test('Drive excludes macOS hidden files and ancestors from directory results', {
+  skip: process.platform !== 'darwin'
+}, async t => {
+  const fs = require('node:fs');
+  const { execFileSync } = require('node:child_process');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'drive-hidden-')));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const { dev, ino } = fs.statSync(root, { bigint: true });
+  const identity = { dev: String(dev), ino: String(ino) };
+  const list = directory => JSON.parse(execFileSync(process.execPath, [require.resolve('../drive/query')], {
+    cwd: root, input: JSON.stringify({ root, identity, op: 'list', args: { directory }, offset: 0 })
+  }));
+  fs.mkdirSync(path.join(root, 'docs'));
+  const file = path.join(root, 'docs', 'README.md');
+  fs.copyFileSync(path.join(__dirname, '..', 'README.md'), file);
+  assert.equal(list('docs').items.length, 1);
+  execFileSync('/usr/bin/chflags', ['hidden', file]);
+  assert.equal(list('docs').items.length, 0);
+  execFileSync('/usr/bin/chflags', ['nohidden', file]);
+  execFileSync('/usr/bin/chflags', ['hidden', path.dirname(file)]);
+  assert.equal(list('').items.length, 0);
+  assert.equal(list('docs').error, 'DENIED');
+});
+
+test('Drive experiments report errors without emitting a local path', () => {
+  const { spawnSync } = require('node:child_process');
+  for (const file of ['coverage.mjs', 'probe.mjs']) {
+    const result = spawnSync(process.execPath, [path.resolve(__dirname, '../docs/experiments/drive', file), process.execPath],
+      { env: { HOME: __dirname }, encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes('Drive experiment failed'));
+    assert.ok(!result.stderr.includes(__dirname));
+  }
+});
+
+test('Drive detects a changed subfolder after metadata lookup, before returning results', {
+  skip: process.platform !== 'darwin'
+}, t => {
+  const fs = require('node:fs');
+  const { snapshot } = require('../drive/identity');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'drive-meta-'));
+  const cwd = process.cwd();
+  const scope = snapshot();
+  t.after(() => {
+    scope.close();
+    process.chdir(cwd);
+    fs.rmSync(tmp, { recursive: true });
+  });
+  process.chdir(tmp);
+  fs.mkdirSync('docs');
+  fs.copyFileSync(path.join(__dirname, '..', 'README.md'), 'docs/README.md');
+  assert.ok(scope.inspect('docs/README.md').stat.isFile());
+  scope.verify();
+  fs.renameSync('docs', 'original');
+  fs.mkdirSync('docs');
+  fs.copyFileSync('original/README.md', 'docs/README.md');
+  assert.throws(() => scope.verify());
+});
+
+test('Drive cancels a pending index query through the MCP request signal', {
+  skip: process.platform !== 'darwin' || !process.env.DRIVE_TEST_ROOT
+}, async () => {
+  const { execFileSync } = require('node:child_process');
+  const output = execFileSync(process.execPath, ['-e', `
+    const tools = require('./drive').driveTools;
+    const find = tools.find(t => t.name === 'search-drive-files');
+    const controller = new AbortController();
+    const pending = find.handler({ root: 'drive-1', query: '.pdf', field: 'name', limit: 1 },
+      { mcpReq: { signal: controller.signal } });
+    controller.abort();
+    pending.then(r => console.log(r.isError && r.content[0].text.startsWith('CANCELLED:')));
+  `], {
+    cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 15000,
+    env: { PATH: '/usr/bin:/bin', HOME: require('node:os').homedir(), USE_LOCAL_MODE: 'true',
+      ICLOUD_DRIVE_ENABLED: 'true', ICLOUD_DRIVE_READ_TEXT: 'false',
+      ICLOUD_DRIVE_ALLOWED_PATHS: JSON.stringify([process.env.DRIVE_TEST_ROOT]) }
+  });
+  assert.equal(output.trim(), 'true');
+});
+
+test('Drive keeps metadata but disables text if the reader source is missing', {
+  skip: process.platform !== 'darwin' || !process.env.DRIVE_TEST_ROOT
+}, t => {
+  const fs = require('node:fs');
+  const { execFileSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'drive-package-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const project = path.join(__dirname, '..');
+  fs.cpSync(path.join(project, 'drive'), path.join(dir, 'drive'), {
+    recursive: true, filter: name => !name.endsWith('.swift')
+  });
+  for (const name of ['node_modules', 'mode.js', 'config.js']) {
+    fs.symlinkSync(path.join(project, name), path.join(dir, name));
+  }
+  const out = execFileSync(process.execPath, ['-e', `
+    const tools = require('./drive').driveTools;
+    const status = tools.find(t => t.name === 'get-drive-status');
+    status.handler({}).then(r => console.log(tools.length, r.structuredContent.contentReading));
+  `], {
+    cwd: dir, encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'],
+    env: { PATH: '/usr/bin:/bin', HOME: require('node:os').homedir(), USE_LOCAL_MODE: 'true',
+      ICLOUD_DRIVE_ENABLED: 'true', ICLOUD_DRIVE_READ_TEXT: 'true',
+      ICLOUD_DRIVE_ALLOWED_PATHS: JSON.stringify([process.env.DRIVE_TEST_ROOT]) }
+  });
+  assert.equal(out.trim(), '4 false');
+});
+
+test('Drive stdio cancellation terminates a running Spotlight worker and its process group', {
+  skip: process.platform !== 'darwin' || !process.env.DRIVE_TEST_ROOT
+}, async t => {
+  const { spawnSync } = require('node:child_process');
+  const { setTimeout: delay } = require('node:timers/promises');
+  const server = await start(t, 'true', {
+    HOME: require('node:os').homedir(), PATH: '/usr/bin:/bin', USE_LOCAL_MODE: 'true',
+    ICLOUD_DRIVE_ENABLED: 'true', ICLOUD_DRIVE_ALLOWED_PATHS: JSON.stringify([process.env.DRIVE_TEST_ROOT])
+  });
+  const childOf = (pid, ...filter) => {
+    const result = spawnSync('/usr/bin/pgrep', ['-P', String(pid), ...filter], { encoding: 'utf8' });
+    return result.status === 0 ? Number(result.stdout.trim().split(/\s+/)[0]) : undefined;
+  };
+  const cancel = server.beginSearch({ root: 'drive-1', query: '.pdf', limit: 100 });
+  let worker, descendant;
+  for (let i = 0; i < 150 && !descendant; i++) {
+    await delay(5);
+    worker ??= childOf(server.pid);
+    if (worker) descendant = childOf(worker, '-x', 'osascript');
+  }
+  assert.ok(worker && descendant, 'expected an active search with a subprocess');
+  // Freeze the metadata subprocess as well so it cannot finish on its own.
+  const alive = pid => {
+    try { process.kill(pid, 0); return true; }
+    catch (err) { if (err.code === 'ESRCH') return false; throw err; }
+  };
+  try {
+    process.kill(descendant, 'SIGSTOP');
+    process.kill(worker, 'SIGSTOP');
+    const stopped = spawnSync('/bin/ps', ['-o', 'state=', '-p', worker + ',' + descendant],
+      { encoding: 'utf8' }).stdout.trim().split(/\s+/);
+    assert.ok(stopped.length === 2 && stopped.every(state => state.startsWith('T')));
+    cancel();
+    for (let i = 0; i < 100 && (alive(worker) || alive(descendant)); i++) await delay(20);
+    assert.ok(!alive(worker) && !alive(descendant), 'cancellation did not stop the search');
+  } finally {
+    if (alive(worker)) process.kill(worker, 'SIGCONT');
+    if (alive(descendant)) process.kill(descendant, 'SIGCONT');
+  }
+  assert.ok((await server.list()).some(tool => tool.name === 'search-drive-files'));
 });

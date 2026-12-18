@@ -1,8 +1,9 @@
 // A short-lived process bounds filesystem work even when a cloud provider stalls.
 const fs = require('node:fs');
 const path = require('node:path');
+const { snapshot } = require('./identity');
 const { execFileSync } = require('node:child_process');
-const { visible } = require('./scope');
+const { visible, checkParents } = require('./scope');
 const { availability } = require('./availability');
 
 const maximum = 10000;
@@ -13,23 +14,10 @@ function checkRoot(identity) {
   if (String(here.dev) !== identity.dev || String(here.ino) !== identity.ino) fail('DENIED');
 }
 
-function inspect(name) {
-  if (name === '') return fs.statSync('.');
-  const parts = name.split('/');
-  if (!parts.every(visible) || parts.length > 64) fail('DENIED');
-  let current = '.';
-  let stat;
-  for (const part of parts) {
-    current = path.join(current, part);
-    stat = fs.lstatSync(current);
-    if (!stat.isDirectory() && !stat.isFile()) fail('DENIED');
-  }
-  return stat;
-}
-
-function list(directory) {
-  if (!inspect(directory).isDirectory()) fail('DENIED');
-  const dir = fs.opendirSync(directory || '.');
+function list(directory, scope) {
+  const entry = scope.inspect(directory);
+  if (!entry.stat.isDirectory()) fail('DENIED');
+  const dir = fs.opendirSync(entry.ref);
   const items = [];
   try {
     for (let entry; (entry = dir.readSync());) {
@@ -65,41 +53,49 @@ function search(root, { query, field }) {
   return [...items];
 }
 
-async function query({ root, identity, op, args, offset }) {
+async function query({ root, identity, op, args, offset }, scope) {
   checkRoot(identity);
-  const names = op === 'info' ? [args.path] : op === 'list' ? list(args.directory) : search(root, args);
+  checkParents(root);
+  scope.inspect('');
+  const names = op === 'info' ? [args.path] : op === 'list' ? list(args.directory, scope) : search(root, args);
   names.sort();
   const items = [];
+  const paths = [];
   let next = offset;
   while (next < names.length && items.length < (args.limit ?? 1)) {
     const name = names[next++];
     let stat;
-    try { stat = inspect(name); }
+    try {
+      const entry = scope.inspect(name);
+      stat = entry.stat;
+      if (stat.isFile()) paths.push(entry.ref);
+    }
     catch {
       if (op !== 'info') continue; // Stale index entries, links and inaccessible paths.
       fail('DENIED');
     }
     const entry = { path: name, type: stat.isDirectory() ? 'directory' : 'file',
       modified: stat.mtime.toISOString() };
-    if (stat.isFile()) entry.size = stat.size;
+    if (stat.isFile()) entry.size = Number(stat.size);
     items.push(entry);
   }
   const files = items.filter(item => item.type === 'file');
-  const paths = files.map(item => path.join(root, item.path));
   const states = await availability(paths).catch(() => paths.map(() => 'unknown'));
   files.forEach((item, i) => { item.availability = states[i]; });
-  for (const item of items) inspect(item.path);
+  checkParents(root);
+  scope.verify();
   checkRoot(identity);
   return { items, next: next < names.length ? next : null };
 }
 
 async function main() {
+  const scope = snapshot();
   try {
     const request = JSON.parse(fs.readFileSync(0, 'utf8'));
-    process.stdout.write(JSON.stringify(await query(request)));
+    process.stdout.write(JSON.stringify(await query(request, scope)));
   } catch (error) {
     const known = ['TIMEOUT', 'INDEX', 'TOO_MANY', 'QUERY'];
     process.stdout.write(JSON.stringify({ error: known.includes(error.message) ? error.message : 'DENIED' }));
-  }
+  } finally { scope.close(); }
 }
 main();

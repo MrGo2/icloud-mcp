@@ -4,6 +4,12 @@ import { readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+// CLI boundary: child-process exceptions can include the query, paths and stdout.
+process.once('uncaughtException', () => {
+  console.error('Drive experiment failed (probe). Check local permissions and prerequisites.');
+  process.exitCode = 1;
+});
+
 const root = join(homedir(), 'Library/Mobile Documents/com~apple~CloudDocs');
 if (process.platform !== 'darwin' || !process.argv[2] || realpathSync(root) !== root) {
   throw Error('Expected macOS, a compiled status helper and a local iCloud Drive root');

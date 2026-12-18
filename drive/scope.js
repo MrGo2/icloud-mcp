@@ -1,11 +1,17 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { homedir } = require('node:os');
+const { checkVisible, O_NOFOLLOW_ANY, visible } = require('./identity');
 
 const base = path.join(homedir(), 'Library/Mobile Documents/com~apple~CloudDocs');
 
-function visible(name) {
-  return name && !name.startsWith('.') && !/[\x00-\x1f\x7f]/.test(name);
+function checkParents(root) {
+  let dir = path.dirname(root);
+  while (dir.startsWith(base + '/')) {
+    const fd = fs.openSync(dir, fs.constants.O_DIRECTORY | O_NOFOLLOW_ANY);
+    try { checkVisible(fd); } finally { fs.closeSync(fd); }
+    dir = path.dirname(dir);
+  }
 }
 
 function grants() {
@@ -18,8 +24,10 @@ function grants() {
       if (typeof root !== 'string' || !root.startsWith(base + '/') ||
           !root.slice(base.length + 1).split('/').every(visible) ||
           fs.realpathSync.native(root) !== root) throw Error();
-      const fd = fs.openSync(root, fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+      checkParents(root);
+      const fd = fs.openSync(root, fs.constants.O_DIRECTORY | O_NOFOLLOW_ANY);
       pinned.push({ root, fd, id: 'drive-' + (pinned.length + 1) });
+      checkVisible(fd);
     }
     return pinned;
   } catch {
@@ -37,4 +45,4 @@ function verify({ root, fd }) {
   return { dev: String(pinned.dev), ino: String(pinned.ino) };
 }
 
-module.exports = { grants, verify, visible };
+module.exports = { grants, verify, checkParents, visible };

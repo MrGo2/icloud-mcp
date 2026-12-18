@@ -5,6 +5,12 @@ import { homedir } from 'node:os';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import assert from 'node:assert/strict';
 
+// CLI boundary: child-process exceptions can include the query, paths and stdout.
+process.once('uncaughtException', () => {
+  console.error('Drive experiment failed (coverage). Check local permissions and prerequisites.');
+  process.exitCode = 1;
+});
+
 const base = join(homedir(), 'Library/Mobile Documents/com~apple~CloudDocs');
 const helper = resolve(process.argv[2]);
 const folder = process.env.DRIVE_SUBDIR ?? '';
