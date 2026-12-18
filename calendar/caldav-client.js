@@ -56,12 +56,20 @@ function clearClient() {
 // and "0" or "False" into values that only look like a missing name.
 const calendarLabel = cal => String(cal.displayName ?? '') || 'Unnamed Calendar';
 
+// RFC 4791 §5.2.3 allows all components when the set is absent.
+// tsdav represents that case as an empty array.
+function supportsEvents({ components }) {
+  return components == null || (Array.isArray(components) &&
+    (components.length === 0 || components.includes('VEVENT')));
+}
+
 async function getCalendars() {
   const client = await getClient();
   const calendars = await client.fetchCalendars();
   return calendars.map(cal => ({
     url: cal.url,
     displayName: calendarLabel(cal),
+    supportsEvents: supportsEvents(cal),
     ctag: cal.ctag,
     syncToken: cal.syncToken
   }));
@@ -332,20 +340,17 @@ async function createEvent({ summary, start, end, description, location, calenda
   checkUntilType(rule, allDay === true);
   const client = await getClient();
 
-  // Get calendars if URL not provided
+  // iCloud can return VTODO-only Reminders lists before event calendars (#73).
+  const eventCalendars = (await client.fetchCalendars()).filter(supportsEvents);
   let targetCalendar;
-  if (calendarUrl) {
-    const calendars = await client.fetchCalendars();
-    targetCalendar = calendars.find(c => c.url === calendarUrl);
-  }
-
-  if (!targetCalendar) {
-    const calendars = await client.fetchCalendars();
-    targetCalendar = calendars[0]; // Use first calendar
-  }
-
-  if (!targetCalendar) {
-    throw new Error('No calendar found');
+  if (calendarUrl !== undefined) {
+    targetCalendar = eventCalendars.find(c => c.url && c.url === calendarUrl);
+    if (!targetCalendar) {
+      throw new Error('No matching event calendar. Use list-calendars to find one.');
+    }
+  } else {
+    targetCalendar = eventCalendars[0];
+    if (!targetCalendar) throw new Error('No event calendar found');
   }
 
   // Create iCalendar data

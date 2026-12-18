@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services, 51 tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 51 tools* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 51 tools by default, up to 5 extra Drive tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 51 tools by default* | App-specific password |
 
-\* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, Contact account and group listing) return an error when called.
+\* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, optional iCloud Drive, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to the 27 tools with `readOnlyHint: true` plus `set-mode`. Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (28 by default, 32 with Drive metadata, 33 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -32,8 +32,9 @@ Use `set-mode` to switch between modes **without restarting**:
 | **Notes** | Notes.app (AppleScript) | 5 |
 | **Messages** | Messages.app + `imsg` CLI | 4 |
 | **Safari** | Safari.app (AppleScript) | 4 |
+| **iCloud Drive** (optional) | Folder grants, Spotlight, Foundation and optional Swift reader | 4 or 5 |
 
-All seven services now honour the mode. Email and Calendar route through
+All services honour the mode. Email and Calendar route through
 `local-client.js` in LOCAL mode and IMAP/SMTP/CalDAV in CLOUD mode.
 
 **Field differences between modes** (normalized where possible):
@@ -127,6 +128,7 @@ icloud-mcp/
 ├── messages/             # Messages (local only)
 │   ├── local-client.js
 │   └── index.js
+├── drive/                # Optional macOS metadata, search and text reader
 ├── safari/               # Safari (local only)
 │   ├── local-client.js
 │   └── index.js
@@ -181,7 +183,7 @@ LOCAL sends plain text via Mail.app. CLOUD submits once using the login address 
   Split the window and restart at zero. CalDAV raises an expansion error after 100,000
   discarded candidates per series per request. Included occurrences do not count toward that limit.
 - `list-calendars` - List calendars
-- `create-event` - Create event
+- `create-event` - Create event. CLOUD writes only to calendars that hold events (VEVENT, or no declared component set): the first one without `calendarUrl`. A `calendarUrl` that names no event calendar is refused.
 - `update-event` - Pass `ref` as `eventUrl`. In CLOUD, use the original `recurrenceId` as `occurrence` to edit one instance.
 - `delete-event` - In CLOUD, pass `occurrence` for one instance or `deleteSeries: true` to remove the entire series. LOCAL series deletion requires full EventKit Calendars access. The Calendar.app
   fallback only deletes nonrecurring events. Never repeat an unconfirmed EventKit deletion
@@ -268,7 +270,7 @@ Grant these permissions to the server’s host app (Claude Desktop, terminal…)
 
 | Feature | Status | Reason |
 |---------|--------|--------|
-| iCloud Drive | ❌ | Requires CloudKit |
+| iCloud Drive | LOCAL only, opt-in | get-drive-status, list-drive-files, search-drive-files and get-drive-file-info require explicit subfolder grants. read-drive-file also requires ICLOUD_DRIVE_READ_TEXT=true and a working Swift reader. |
 | Find My | ❌ | Internal API only |
 | Read Messages | ✅ | Via `imsg` CLI (needs Full Disk Access) |
 | Edit Notes | ⚠️ Limited | AppleScript limitation |
@@ -302,10 +304,12 @@ committed lockfile).
 
 ## Distribution
 
+For Daybook releases and Claude directory submissions, read [Daybook distribution status](docs/daybook-status.md) first. Update it after each portal check or release.
+
 | Fact | Value |
 |---|---|
 | npm package | `mcp-icloud` |
-| MCP registry name | `io.github.mrgo2/icloud-mcp` (`mcpName` in package.json, `server.json` at the repo root) |
+| MCP registry name | `io.github.MrGo2/icloud-mcp` (`mcpName` in package.json, `server.json` at the repo root) |
 | MCP server name (wire) | `icloud-mcp` — reported in `initialize`, unchanged by the npm rename |
 | Desktop bundle | `mcpb pack` produces `icloud-mcp.mcpb`; `.mcpbignore` keeps `test/`, `docs/`, `.claude/` and `.remember/` out of it |
 | CI | `.github/workflows/ci.yml` — pnpm, Node 24 tests on macOS and MCP Inspector on Linux. Releases: `release.yml` stages on npm; a maintainer approves with 2FA |

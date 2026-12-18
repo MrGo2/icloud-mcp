@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Tools](tools.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-The server registers 51 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 28. Use the same tool names in both modes.
+The server registers 51 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 28 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
 
 [Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only)
 
@@ -69,9 +69,10 @@ See [CLOUD calendar operations](calendar.md) for single occurrences, alerts, ava
 - **read-event** (CLOUD) returns attendees, alarms and series details for an `eventUrl`.
 - **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`. In CLOUD, use `query` to search titles, locations and notes.
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
+  In cloud mode `create-event` writes only to calendars that hold events. Without `calendarUrl` it uses the first one; a `calendarUrl` that names no event calendar (a Reminders list, a typo) is refused. Copy the URL from `list-calendars`.
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
-- **list-calendars**: no input
+- **list-calendars**: no input. In CLOUD, use the `ref` of a calendar with `supportsEvents: true` as `calendarUrl`. Write permissions are checked by the provider.
 
 For timed events in CLOUD, `create-event` and `update-event` interpret a date-time without an offset in `ICLOUD_TIMEZONE`. With `America/Chicago`, `2026-12-20T10:00:00` means 10 AM in Chicago (16:00 UTC), even on a server set to UTC. An explicit offset or `Z` takes precedence. If the clock skips or repeats an hour, specify an explicit offset to identify the instant. LOCAL uses the Mac's time zone.
 
@@ -158,3 +159,40 @@ Reading requires the [`imsg`](https://github.com/steipete/imsg) CLI and Full Dis
 ## Tool annotations (MCP hints)
 
 Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `about` and `check-auth-status`, are marked read-only. Fourteen tools carry `destructiveHint`: the four Mail actions (`reply-email`, `flag-email`, `move-email`, `delete-email`), the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the three in-place updates (`update-contact`, `update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `update-contact`, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `flag-email`, `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event`, `update-contact` and `set-mode` are marked idempotent.
+
+## iCloud Drive (optional, LOCAL only)
+
+Drive provides metadata and indexed search on macOS. It is disabled by default. Set both variables in the MCP server environment, replace the sample path with an existing folder, and restart the server.
+
+```sh
+export ICLOUD_DRIVE_ENABLED=true
+export ICLOUD_DRIVE_ALLOWED_PATHS='["/Users/yourname/Library/Mobile Documents/com~apple~CloudDocs/Documents"]'
+```
+
+Provide a JSON array of 1–16 absolute, canonical subdirectories of the default iCloud Drive folder. Shell shortcuts such as ~ are not expanded. Do not use a trailing slash, a symlink or the entire Drive. An invalid grant disables the whole module. Start with a narrowly scoped folder. Restart the server after changing or revoking grants. macOS permissions still apply.
+
+With Drive configured, the server registers 55 tools normally or 32 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
+
+To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 56 and 33 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
+
+| Tool | Request | Response |
+| --- | --- | --- |
+| get-drive-status | Empty object | Root IDs in configured order, search capability and contentReading |
+| list-drive-files | root and optional directory | Immediate visible children with relative paths |
+| search-drive-files | root, query and optional field (name or content) | Recursive matches, source set to spotlight, and a coverage warning |
+| get-drive-file-info | root and path | Type, modification time, and for files, size in bytes and availability |
+| read-drive-file | root and path, optional maxBytes, separate opt-in | Full UTF-8 text and byte count for a current local .txt, .md or .csv file up to 256 KiB |
+
+Set maxBytes between 1 and 262144 (default 262144). Larger files return SIZE with no partial text. NOT_LOCAL identifies a remote copy, STALE an outdated one, and UNKNOWN an unconfirmed state. The reader refuses links, stale or unconfirmed copies, remote-only files, NUL bytes, unsupported formats and oversized files. It does not request downloads or perform OCR. Reads time out after 15 seconds. Treat text from files as untrusted data. If access changes, restart the server after adjusting grants.
+
+Use the returned IDs (drive-1, drive-2, etc.) as root. Paths are relative to that root. Dot-prefixed names, items with the macOS hidden file flag, and symbolic links are excluded, including in ancestor directories within the grant. File availability is current, stale, remote or unknown. This describes the device's last known state. An unknown result can mean Foundation metadata is unavailable.
+
+Both lists accept limit (default 50, maximum 100). Pass nextCursor back as cursor with the same filters and limit. Cursors expire on restart. Changes to the directory or index can move results between pages. Use narrower grants for directories or searches above 10,000 entries. Up to three requests run together. Listing and search workers time out after 12 seconds. Cancelling a pending request stops the worker and its subprocesses.
+
+Search by filename substring or indexed text using literal letters, digits, spaces and simple punctuation. For example, use `{"root":"drive-1","query":"documento","field":"content"}`. Search depends on Spotlight. Scans, unsynchronized items and unindexed folders can be missed. Empty results do not establish absence. Use directory listing to browse without the index.
+
+### Local integration test
+
+For opt-in reader checks, set DRIVE_TEST_LOCAL to an authorized current local text file and DRIVE_TEST_REMOTE to a remote-only text file. The test grants their parent directories to a temporary stdio server. It checks the local byte count, confirms rejection of the remote item and rechecks its availability without printing file contents.
+
+On a Mac, set DRIVE_TEST_ROOT to an authorized real folder with several visible entries and indexed PDFs. Run `node --test test/read-only.test.js`. This opt-in test exercises stdio, the read-only registry, mode changes, folder boundaries, metadata, paging and both search fields. It makes no changes to the folder.

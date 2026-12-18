@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.1) — CLOUD calendar selection and dependency fixes
+
+- CLOUD `create-event` selects the first calendar that supports events when `calendarUrl` is omitted. An empty, unknown or incompatible URL now fails before any write, without echoing the URL (#73).
+- CLOUD `list-calendars` marks collections that cannot hold events.
+- Require Zod 4.6.6 or later within 4.x (#75). Switch CLOUD Mail to aa-imap and safe-utf7 to remove the vulnerable semver dependency from npm installs and Claude Desktop bundles.
+
+## [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) — Optional macOS skills
+
+- Review incoming mail and track requests awaiting replies alongside daily briefings, meeting preparation and reminder reviews.
+- A separate ChatGPT download works with authorized connected apps or user-provided data.
+- Install the five skills with an existing local iCloud MCP server or use the read-only Claude Code plugin. The server stays at 3.1.0.
+
+## [3.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.0) — Optional iCloud Drive access on macOS
+
+- On macOS, optionally browse authorized iCloud Drive folders, check file availability and search filenames or indexed text with Spotlight. Results may be incomplete, especially for scans.
+- A separate setting allows clients to read current local UTF-8 TXT, Markdown and CSV files up to 256 KiB. This requires a working Swift toolchain and applies even in read-only mode. Both Drive settings are off by default.
+- Existing configurations keep the same 51 tools, or 28 in read-only mode. [Configure Drive](https://github.com/MrGo2/icloud-mcp/blob/v3.1.0/docs/tools.md#icloud-drive-optional-local-only) to add four discovery tools and an optional text reader.
+
 ## [3.0.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.0.0) — Node.js 24 required
 
 - **Breaking change** — The npm package and desktop extension require Node.js 24 or newer. Upgrade Node.js before updating from the 2.x series.

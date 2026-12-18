@@ -31,3 +31,6 @@ server.json
 
 # OS noise
 .DS_Store
+
+# Separate Claude plugin distribution
+plugins/
