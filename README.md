@@ -184,6 +184,8 @@ When attaching files through Mail.app, the server writes private temporary files
 
 ## Development
 
+Maintainers can track [Daybook releases and Claude directory submissions](https://github.com/MrGo2/icloud-mcp/blob/main/docs/daybook-status.md).
+
 Use `pnpm` with the committed `pnpm-lock.yaml` lockfile.
 
 ```bash

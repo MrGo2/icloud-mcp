@@ -304,10 +304,12 @@ committed lockfile).
 
 ## Distribution
 
+For Daybook releases and Claude directory submissions, read [Daybook distribution status](docs/daybook-status.md) first. Update it after each portal check or release.
+
 | Fact | Value |
 |---|---|
 | npm package | `mcp-icloud` |
-| MCP registry name | `io.github.mrgo2/icloud-mcp` (`mcpName` in package.json, `server.json` at the repo root) |
+| MCP registry name | `io.github.MrGo2/icloud-mcp` (`mcpName` in package.json, `server.json` at the repo root) |
 | MCP server name (wire) | `icloud-mcp` — reported in `initialize`, unchanged by the npm rename |
 | Desktop bundle | `mcpb pack` produces `icloud-mcp.mcpb`; `.mcpbignore` keeps `test/`, `docs/`, `.claude/` and `.remember/` out of it |
 | CI | `.github/workflows/ci.yml` — pnpm, Node 24 tests on macOS and MCP Inspector on Linux. Releases: `release.yml` stages on npm; a maintainer approves with 2FA |
