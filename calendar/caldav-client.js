@@ -56,12 +56,20 @@ function clearClient() {
 // and "0" or "False" into values that only look like a missing name.
 const calendarLabel = cal => String(cal.displayName ?? '') || 'Unnamed Calendar';
 
+// RFC 4791 §5.2.3 allows all components when the set is absent.
+// tsdav represents that case as an empty array.
+function supportsEvents({ components }) {
+  return components == null || (Array.isArray(components) &&
+    (components.length === 0 || components.includes('VEVENT')));
+}
+
 async function getCalendars() {
   const client = await getClient();
   const calendars = await client.fetchCalendars();
   return calendars.map(cal => ({
     url: cal.url,
     displayName: calendarLabel(cal),
+    supportsEvents: supportsEvents(cal),
     ctag: cal.ctag,
     syncToken: cal.syncToken
   }));
@@ -332,16 +340,13 @@ async function createEvent({ summary, start, end, description, location, calenda
   checkUntilType(rule, allDay === true);
   const client = await getClient();
 
-  // Only calendars that hold events: iCloud lists Reminders collections
-  // (VTODO only) among them, sometimes first (#73). A calendar that declares
-  // no component set may hold any component (RFC 4791 §5.2.3), as tsdav assumes.
-  const eventCalendars = (await client.fetchCalendars()).filter(c =>
-    !Array.isArray(c.components) || c.components.length === 0 || c.components.includes('VEVENT'));
+  // iCloud can return VTODO-only Reminders lists before event calendars (#73).
+  const eventCalendars = (await client.fetchCalendars()).filter(supportsEvents);
   let targetCalendar;
-  if (calendarUrl) {
-    targetCalendar = eventCalendars.find(c => c.url === calendarUrl);
+  if (calendarUrl !== undefined) {
+    targetCalendar = eventCalendars.find(c => c.url && c.url === calendarUrl);
     if (!targetCalendar) {
-      throw new Error(`No event calendar has the URL ${calendarUrl}. Use list-calendars to find one.`);
+      throw new Error('No matching event calendar. Use list-calendars to find one.');
     }
   } else {
     targetCalendar = eventCalendars[0];

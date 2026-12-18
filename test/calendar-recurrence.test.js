@@ -464,8 +464,9 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     davCalendars = [REMINDERS, HOME];
     try {
       const sent = icsSent.length;
-      await rejects(() => cloud.createEvent({ ...ONCE, calendarUrl: 'https://caldav.example/typo/' }), /No event calendar has the URL/);
-      await rejects(() => cloud.createEvent({ ...ONCE, calendarUrl: REMINDERS.url }), /No event calendar has the URL/);
+      for (const calendarUrl of ['', ' ', 'https://caldav.example/typo/', REMINDERS.url]) {
+        await rejects(() => cloud.createEvent({ ...ONCE, calendarUrl }), /^No matching event calendar\. Use list-calendars to find one\.$/);
+      }
       assert(icsSent.length === sent, 'ICS was sent');
     } finally { davCalendars = [TEST_CALENDAR]; }
   });
@@ -756,6 +757,18 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
 
   const originalMode = mode.getMode();
   mode.setMode('cloud');
+
+  await check('#73 CLOUD list-calendars identifies valid event destinations without hiding reminders', async () => {
+    davCalendars = [REMINDERS, HOME, WORK, TEST_CALENDAR];
+    try {
+      const result = await tool('list-calendars').handler({});
+      const items = result.structuredContent.items;
+      assert(items.length === 4 && items[0].ref === REMINDERS.url);
+      assert(items[0].supportsEvents === false && !items[0].writable);
+      assert(items.slice(1).every(c => c.supportsEvents === true));
+      assert(result.content[0].text.includes('Reminders (no events)'));
+    } finally { davCalendars = [TEST_CALENDAR]; }
+  });
 
   await check('#54 CLOUD create and update use Chicago time on a host in another zone', async () => {
     const result = await tool('create-event').handler({

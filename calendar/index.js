@@ -42,7 +42,10 @@ function normalizeEvent(event, local) {
  * Normalize a calendar entry to one shape regardless of mode.
  */
 function normalizeCalendar(calendar, local) {
-  if (!local) return { displayName: calendar.displayName, ref: calendar.url, writable: true };
+  if (!local) return {
+    displayName: calendar.displayName, ref: calendar.url,
+    writable: calendar.supportsEvents, supportsEvents: calendar.supportsEvents
+  };
   return { displayName: calendar.name, ref: calendar.id, writable: calendar.writable };
 }
 
@@ -276,7 +279,7 @@ async function handleListCalendars() {
   }
 
   const lines = calendars.map((cal, i) =>
-    `${i + 1}. ${cal.displayName}\n   ${local ? 'ID' : 'URL'}: ${cal.ref}`
+    `${i + 1}. ${cal.displayName}${cal.supportsEvents === false ? ' (no events)' : ''}\n   ${local ? 'ID' : 'URL'}: ${cal.ref}`
   );
 
   return formatSuccess(`Calendars (${calendars.length}):\n\n${lines.join('\n\n')}`, listResult(calendars));
@@ -377,7 +380,7 @@ const calendarTools = [
     name: 'list-calendars',
     outputSchema: listOutput('Calendars'),
     title: 'List Calendars',
-    description: 'Lists all available calendars',
+    description: 'Lists calendars. In CLOUD mode, supportsEvents identifies calendars that accept event components. Server permissions still apply.',
     inputSchema: {},
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleListCalendars, 'list-calendars')

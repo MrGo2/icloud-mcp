@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- CLOUD `create-event` no longer writes to a Reminders list. Without `calendarUrl` it uses the first calendar that holds events, and a `calendarUrl` that names no event calendar is refused instead of falling back to the first calendar (#73).
+- CLOUD `create-event` selects the first calendar that supports events when `calendarUrl` is omitted. An empty, unknown or incompatible URL now fails before any write, without echoing the URL (#73).
+- CLOUD `list-calendars` marks collections that cannot hold events.
 
 ## [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) — Optional macOS skills
 
