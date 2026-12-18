@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.1 (unreleased)
+## [3.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.1) — CLOUD calendar selection and dependency fixes
 
 - CLOUD `create-event` selects the first calendar that supports events when `calendarUrl` is omitted. An empty, unknown or incompatible URL now fails before any write, without echoing the URL (#73).
 - CLOUD `list-calendars` marks collections that cannot hold events.
