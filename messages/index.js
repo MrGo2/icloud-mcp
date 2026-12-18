@@ -180,7 +180,7 @@ const messagesTools = [
   {
     name: 'search-messages',
     title: 'Search Messages',
-    description: 'Search across LOCAL conversations. mayHaveMore means the page was full, not that another match exists.',
+    description: 'Search iMessage and SMS message text across conversations in LOCAL mode. mayHaveMore means the page was full, not that another match exists.',
     inputSchema: z.strictObject({
       query: z.string().min(1).refine(s => s.isWellFormed() && !s.includes('\0'), 'Expected Unicode text without NUL')
         // JavaScript whitespace includes FEFF but not NEXT LINE.
@@ -202,11 +202,12 @@ const messagesTools = [
         reply = searchReply.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(stdout)));
       } catch (error) {
         if (signal?.aborted) return formatError(new Error('Messages search cancelled.'));
-        if (error.code === 'ENOENT') return formatError(new Error('Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
+        if (error.code === 'ENOENT') return formatError(new Error('The imsg CLI was not found. Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
         if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
           return formatError(new Error('imsg exceeded the 4 MiB output limit. Try a smaller limit.'));
         }
         if (error.killed) return formatError(new Error('imsg search timed out after 30 seconds.'));
+        if (typeof error.code === 'number') return formatError(new Error('imsg exited unsuccessfully. Check that it supports RPC.'));
         return formatError(new Error('imsg search failed or returned an invalid response.'));
       }
       if (reply.error) {

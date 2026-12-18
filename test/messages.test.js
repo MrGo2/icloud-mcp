@@ -146,11 +146,11 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   await check('search fails closed on invalid replies and never forwards diagnostics', async () => {
     const result = { messages: [] };
     for (const [stdout, expected] of [
-      ['private', /failed/], [reply({ id: 2, result }), /invalid/], [reply({ jsonrpc: '1.0', result }), /invalid/],
+      ['private', /invalid/], [reply({ id: 2, result }), /invalid/], [reply({ jsonrpc: '1.0', result }), /invalid/],
       [reply({ result, error: { code: -32601, message: 'private' } }), /invalid/],
       [reply({ result: { messages: [{ ...row, text: null }] } }), /invalid/],
       [reply({ result: { messages: rows } }), /limit/],
-      ...[[-32601, /support/], [-32602, /parameters/], [-32002, /Full Disk Access/], [-32603, /failed/]]
+      ...[[-32601, /support/], [-32602, /parameters/], [-32002, /Full Disk Access/], [-32603, /imsg search failed\.$/]]
         .map(([code, re]) => [reply({ error: { code, message: 'private', data: 'private' } }), re])
     ]) {
       respond(stdout);
@@ -167,7 +167,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     };
     const missing = await call({ query: 'private' });
     assert(missing.isError && !JSON.stringify(missing).includes('private'));
-    match(missing.content[0].text, /ICLOUD_MCP_IMSG_PATH/);
+    match(missing.content[0].text, /not found.*ICLOUD_MCP_IMSG_PATH/);
     for (const stream of ['stdout', 'stderr', null]) {
       let child;
       rpc = (opts, cb) => {
@@ -185,6 +185,8 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   });
 
   await check('search survives early stdin closure, cancellation and a subsequent request', async () => {
+    rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.stdin.resume(); process.exitCode = 1'], opts, cb);
+    match((await call({ query: 'hello' })).content[0].text, /exited unsuccessfully/);
     rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb);
     assert((await call({ query: 'x'.repeat(1024 * 1024) })).isError);
     const controller = new AbortController();
