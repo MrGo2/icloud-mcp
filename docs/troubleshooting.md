@@ -43,7 +43,9 @@ ID with `search-contacts`.
 
 ## Full Disk Access (reading messages)
 
-`list-chats` and `read-messages` read the Messages database through the `imsg` CLI, which is gated by Full Disk Access, not Automation. Grant it to the program that launches the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. Without it, those tools report that Full Disk Access is required.
+`list-chats`, `read-messages` and `search-messages` read the Messages database through the `imsg` CLI, which is gated by Full Disk Access, not Automation. If search reports that the database is unavailable, check that it exists and that the program launching the server (Claude Desktop, your terminal, or your editor) has **System Settings → Privacy & Security → Full Disk Access**.
+
+If `messages.search` is unsupported, update `imsg`. The RPC is present in the source for [v0.21.2](https://github.com/openclaw/imsg/blob/v0.21.2/docs/rpc.md#messagessearch) and [v0.22.0](https://github.com/openclaw/imsg/blob/v0.22.0/docs/rpc.md#messagessearch). A failed search is not an empty result.
 
 If `imsg` is installed somewhere unusual, point at it explicitly:
 

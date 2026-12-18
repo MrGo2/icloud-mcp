@@ -86,6 +86,46 @@ async function runImsg(args) {
   }
 }
 
+const searchResults = z.object({
+  messages: z.array(z.object({
+    id: z.int().positive(),
+    chat_id: z.int().nonnegative(),
+    created_at: z.iso.datetime({ offset: true }),
+    sender: z.string(),
+    is_from_me: z.boolean(),
+    text: z.string()
+  })).max(100)
+});
+const searchReply = z.object({
+  jsonrpc: z.literal('2.0'),
+  id: z.literal(1),
+  result: searchResults.optional(),
+  error: z.object({ code: z.int(), message: z.string() }).optional()
+}).refine(reply => !!reply.result !== !!reply.error);
+
+function searchImsg({ query, match, limit }, signal) {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const child = execFile(resolveImsg(), ['rpc'], {
+      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      timeout: 30000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, encoding: 'buffer'
+    }, (error, stdout) => {
+      signal?.removeEventListener('abort', stop);
+      if (error) reject(error);
+      else resolve(stdout);
+    });
+    const stop = () => child.kill('SIGKILL');
+    if (!child.pid) return; // Spawn failure is reported by the execFile callback.
+    signal?.addEventListener('abort', stop, { once: true });
+    child.stdin.on('error', error => {
+      stop();
+      reject(error);
+    });
+    const request = { jsonrpc: '2.0', id: 1, method: 'messages.search', params: { query, match, limit } };
+    child.stdin.end(JSON.stringify(request) + '\n');
+  });
+}
+
 const messagesTools = [
   {
     name: 'list-chats',
@@ -136,6 +176,46 @@ const messagesTools = [
       const result = await runImsg(args);
       return formatSuccess(JSON.stringify(result, null, 2));
     }, 'read-messages')
+  },
+  {
+    name: 'search-messages',
+    title: 'Search Messages',
+    description: 'Search across LOCAL conversations for literal text, case-insensitively. Exact matches the whole message. mayHaveMore means the page was full, not that another match exists.',
+    inputSchema: z.strictObject({
+      query: z.string().min(1).refine(s => s.isWellFormed() && !s.includes('\0'), 'Expected Unicode text without NUL')
+        // JavaScript whitespace includes FEFF but not NEXT LINE.
+        .transform(s => s.match(/[^\s\u0085](?:.*[^\s\u0085])?/su)?.[0] ?? '')
+        .pipe(z.string().min(1, 'Enter a nonblank query')),
+      match: z.enum(['contains', 'exact']).default('contains'),
+      limit: z.int().min(1).max(100).default(50)
+    }),
+    outputSchema: { ...searchResults.shape, mayHaveMore: z.boolean() },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    handler: async (args, ctx) => {
+      const modeError = requireLocalMode('search-messages');
+      if (modeError) return modeError;
+      const signal = ctx?.mcpReq?.signal ?? ctx?.signal;
+      let reply;
+      try {
+        const stdout = await searchImsg(args, signal);
+        reply = searchReply.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(stdout)));
+      } catch (error) {
+        if (error.code === 'ENOENT') return formatError(new Error('Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
+        return formatError(new Error('imsg search failed or returned an invalid response.'));
+      }
+      if (reply.error) {
+        const errors = {
+          [-32601]: 'This imsg version does not support messages.search. Update imsg.',
+          [-32602]: 'imsg rejected the search parameters.',
+          [-32002]: 'Messages database unavailable. Check Full Disk Access for the server host.'
+        };
+        return formatError(new Error(errors[reply.error.code] ?? 'imsg search failed.'));
+      }
+      const { messages } = reply.result;
+      if (messages.length > args.limit) return formatError(new Error('imsg exceeded the search limit.'));
+      const result = { messages, mayHaveMore: messages.length === args.limit };
+      return formatSuccess(JSON.stringify(result), result);
+    }
   },
   {
     name: 'send-message',

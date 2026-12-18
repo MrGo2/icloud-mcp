@@ -17,7 +17,7 @@
 
 Connect your AI assistant to **seven Apple apps and optional iCloud Drive folders on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**51 tools by default** · **28 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
+**52 tools by default** · **29 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
 
 [Quick start](#quick-start) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
@@ -84,7 +84,7 @@ In LOCAL mode, list or search Mail across folders with `allFolders` and narrow r
 | [Contacts](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#contacts) | macOS Contacts | iCloud Contacts | 9 |
 | [Reminders](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#reminders-local-only) | Yes | — | 7 |
 | [Notes](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#notes-local-only) | Yes | — | 5 |
-| [Messages](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#messages-local-only) | [Setup for reading](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages) | — | 4 |
+| [Messages](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#messages-local-only) | [Setup for reading and search](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages) | — | 5 |
 | [Safari](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#safari-local-only) | Yes | — | 4 |
 
 Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#authentication) complete the set. Use `about` to check the mode, `check-auth-status` to verify access and `set-mode` to switch backends on a configured Mac.
@@ -127,7 +127,7 @@ For a read-only setup with Node.js, add this server to `claude_desktop_config.js
 <details>
 <summary>VS Code and Cursor</summary>
 
-**These buttons enable the 51 default tools**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
+**These buttons enable the 52 default tools**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
 
 [![Install with NPX in VS Code](https://img.shields.io/badge/VS_Code-NPM-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=icloud&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mcp-icloud%22%5D%7D)
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=icloud&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1jcC1pY2xvdWQiXX0=)
@@ -164,7 +164,7 @@ For other clients, use the same environment variables. See [installation and con
 
 ## Read-only mode
 
-Set `READ_ONLY=true` and restart the server to expose the default 27 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
+Set `READ_ONLY=true` and restart the server to expose the default 28 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. In LOCAL mode, `search-messages` can return matching text across conversations without a chat ID. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
 
 To enable writes, remove `READ_ONLY` from the server environment and restart the client. Only the exact lowercase value `true` enables read-only mode.
 
@@ -178,7 +178,7 @@ When attaching files through Mail.app, the server writes private temporary files
 
 ## Tools
 
-- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for the 51 default tools and optional Drive tools.
+- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for the 52 default tools and optional Drive tools.
 - [Configuration](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md) — client setup and environment variables.
 - [Permissions and troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md) — macOS access, Mail performance and iCloud sign-in.
 
