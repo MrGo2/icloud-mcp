@@ -1,6 +1,6 @@
 # Daybook by MrGo2
 
-Plan your day with Calendar and Reminders on your Mac. Daybook uses the independent [iCloud MCP](https://github.com/MrGo2/icloud-mcp) project by Carlos Lorenzo. Apple does not sponsor or endorse it.
+Prioritize email and plan your day with Mail, Calendar and Reminders on your Mac. Daybook uses the independent [iCloud MCP](https://github.com/MrGo2/icloud-mcp) project by Carlos Lorenzo. Apple does not sponsor or endorse it.
 
 ## Getting started
 
@@ -8,13 +8,15 @@ Use Claude Code on macOS with Node.js 24 or newer and npm on your PATH. The firs
 
 ## Try it
 
+- **Inbox triage** — “Which incoming emails need my attention?”
+- **Waiting for** — “Who still owes me a reply?”
 - **Daily briefing** — “Show today's meetings and reminders due today. Flag overlaps.”
 - **Meeting prep** — “What do I need for my next meeting? Use only the invitation.”
 - **Review reminders** — “Which open items in my Work list are overdue?”
 
 ## Access and privacy
 
-The skills use Calendar and Reminders. The server also exposes read tools for Mail, Contacts, Notes, Messages and Safari, subject to macOS permissions. Local accounts can include data outside iCloud. The server starts in local mode with writes disabled. It retains a backend switch, but the plugin supplies no cloud credentials. Drive access is disabled.
+The mail skills inspect message headers and may read bodies to establish who needs to act. Ask for headers only to skip body reads. They leave attachments unopened and never send mail. A missing reply in the folders checked is inconclusive. The other skills use Calendar and Reminders. The server also exposes read tools for Contacts, Notes, Messages and Safari, subject to macOS permissions. Local accounts can include data outside iCloud. The server starts in local mode with writes disabled. It retains a backend switch, but the plugin supplies no cloud credentials. Drive access is disabled.
 
 The server runs on your Mac. Tool results become part of your Claude conversation and can include personal information. Review requests before granting permission. To stop access, disable the plugin and revoke any macOS permissions you no longer need.
 
