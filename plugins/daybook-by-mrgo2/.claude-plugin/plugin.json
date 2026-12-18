@@ -14,10 +14,5 @@
     "reminders",
     "macos",
     "icloud"
-  ],
-  "network": {
-    "hosts": [
-      "registry.npmjs.org"
-    ]
-  }
+  ]
 }
