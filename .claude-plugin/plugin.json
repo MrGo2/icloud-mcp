@@ -1,0 +1,23 @@
+{
+  "name": "daybook-by-mrgo2",
+  "version": "1.0.0",
+  "description": "Plan your day on macOS with a read-only agenda, meeting briefs and a review of open reminders from iCloud MCP.",
+  "author": {
+    "name": "Carlos Lorenzo",
+    "url": "https://github.com/MrGo2"
+  },
+  "homepage": "https://github.com/MrGo2/icloud-mcp",
+  "repository": "https://github.com/MrGo2/icloud-mcp",
+  "license": "MIT",
+  "keywords": [
+    "calendar",
+    "reminders",
+    "macos",
+    "icloud"
+  ],
+  "network": {
+    "hosts": [
+      "registry.npmjs.org"
+    ]
+  }
+}
