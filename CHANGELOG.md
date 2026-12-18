@@ -3,6 +3,7 @@
 ## [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) — Optional macOS skills
 
 - Review incoming mail and track requests awaiting replies alongside daily briefings, meeting preparation and reminder reviews.
+- A separate ChatGPT download works with authorized connected apps or user-provided data.
 - Install the five skills with an existing local iCloud MCP server or use the read-only Claude Code plugin. The server stays at 3.1.0.
 
 ## [3.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.0) — Optional iCloud Drive access on macOS

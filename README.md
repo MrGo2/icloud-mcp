@@ -45,6 +45,8 @@ On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Cale
 
 ## Optional skills for macOS
 
+**ChatGPT users** can [download the separate ChatGPT edition](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/daybook-chatgpt-1.1.0.zip). These [five skills](https://github.com/MrGo2/icloud-mcp/tree/main/plugins/daybook-chatgpt) use authorized connected apps or information you provide in chat. They do not start the local server. Availability depends on your plan and workspace.
+
 Already using iCloud MCP in LOCAL mode? [Download five skills](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/icloud-mcp-skills-1.1.0.zip) and unzip them. Copy the individual folders you want from `skills/` into [Claude Code](https://code.claude.com/docs/en/skills) (`~/.claude/skills/`) or [Codex](https://developers.openai.com/codex/skills/) (`~/.agents/skills/`). Check for existing folders with the same names first. Start a new session with your existing MCP configuration.
 
 | Skill | Try asking |
