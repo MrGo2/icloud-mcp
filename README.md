@@ -43,6 +43,22 @@ Ask this in a new session.
 
 On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Calendar access when macOS prompts you.
 
+## Optional skills for macOS
+
+Already using iCloud MCP in LOCAL mode? [Download five skills](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/icloud-mcp-skills-1.1.0.zip) and unzip them. Copy the individual folders you want from `skills/` into [Claude Code](https://code.claude.com/docs/en/skills) (`~/.claude/skills/`) or [Codex](https://developers.openai.com/codex/skills/) (`~/.agents/skills/`). Check for existing folders with the same names first. Start a new session with your existing MCP configuration.
+
+| Skill | Try asking |
+| --- | --- |
+| `daily-briefing` | What meetings overlap today and which reminders are due? |
+| `meeting-prep` | Brief me on my next meeting using the invitation. |
+| `review-reminders` | Which tasks are overdue? |
+| `inbox-triage` | Which incoming messages need my attention? |
+| `waiting-for` | Which requests I sent this week still seem unanswered? |
+
+The mail skills may read message bodies. Ask for headers only to limit the review. Skills guide the assistant and leave server permissions unchanged. Use `READ_ONLY=true` for enforced read-only access.
+
+For a separate Claude Code setup, [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
+
 ## Upgrading to 3.1
 
 **Version 3.1 adds optional iCloud Drive access on macOS.** Existing configurations keep the same tools and permissions. To enable browsing and Spotlight search, [choose the folders your client can access](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#icloud-drive-optional-local-only). Reading file contents requires a separate setting.
