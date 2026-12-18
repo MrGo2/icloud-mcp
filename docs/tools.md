@@ -137,7 +137,7 @@ CLOUD `update-contact` is experimental. Tests use a simulated CardDAV transport.
 
 ## Messages (local only)
 
-Reading requires the [`imsg`](https://github.com/steipete/imsg) CLI and Full Disk Access.
+Reading requires the [`imsg`](https://github.com/openclaw/imsg) CLI and Full Disk Access.
 
 - **list-chats**: `limit` (number, optional, max 1000), `since` (ISO 8601, optional — only chats active since that date, e.g. a weekly review)
 - **read-messages**: `chatId` (number); `limit` (number, optional); `start`, `end` (ISO 8601, optional); `attachments` (boolean, optional)
