@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * list-chats / read-messages in LOCAL mode (issue #17).
+ * Messages reads and cross-conversation search.
  *
  * The imsg CLI is stubbed at child_process.execFile: no chat.db is read.
  */
@@ -53,7 +53,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
 
 (async () => {
   mode.setMode('local');
-  console.log('\nLOCAL list-chats / read-messages');
+  console.log('\nMessages reads and search');
 
   await check('list-chats without since keeps the old behaviour', async () => {
     calls = [];
@@ -105,6 +105,8 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     mode.setMode('cloud');
     match((await call({ query: 'hello' })).content[0].text, /LOCAL/);
     mode.setMode('local');
+    const cancelled = await call({ query: 'hello' }, { mcpReq: { signal: AbortSignal.abort() } });
+    match(cancelled.content[0].text, /cancelled/);
     deepStrictEqual(calls, []);
   });
 
@@ -145,12 +147,17 @@ const tool = (name) => messagesTools.find(t => t.name === name);
 
   await check('search fails closed on invalid replies and never forwards diagnostics', async () => {
     const result = { messages: [] };
+    const badUtf8 = Buffer.from(reply({ result: { messages: [row] } }));
+    badUtf8[badUtf8.indexOf('Hello')] = 0xff;
+    const data = { path: 'private', detail: 'private', retryable: true };
     for (const [stdout, expected] of [
+      [badUtf8, /invalid/],
       ['private', /invalid/], [reply({ id: 2, result }), /invalid/], [reply({ jsonrpc: '1.0', result }), /invalid/],
       [reply({ result, error: { code: -32601, message: 'private' } }), /invalid/],
       [reply({ result: { messages: [{ ...row, text: null }] } }), /invalid/],
       [reply({ result: { messages: rows } }), /limit/],
-      ...[[-32601, /support/], [-32602, /parameters/], [-32002, /Full Disk Access/], [-32603, /imsg search failed\.$/]]
+      [reply({ error: { code: -32002, message: 'Database unavailable', data } }), /Full Disk Access/],
+      ...[[-32601, /support/], [-32602, /parameters/], [-32603, /imsg search failed\.$/]]
         .map(([code, re]) => [reply({ error: { code, message: 'private', data: 'private' } }), re])
     ]) {
       respond(stdout);

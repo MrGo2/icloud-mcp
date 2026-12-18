@@ -75,7 +75,7 @@ test('#47 read-only registration survives set-mode', async t => {
   async function checkRegistry(mode) {
     const listed = names(await server.list());
     assert.deepEqual(listed, expected);
-    for (const read of ['get-attachment', 'read-event', 'get-photo']) {
+    for (const read of ['get-attachment', 'read-event', 'get-photo', 'search-messages']) {
       assert.ok(listed.includes(read), read);
     }
     for (const write of ['reply-email','save-draft','move-email','delete-email','flag-email','create-folder']) {
@@ -94,6 +94,11 @@ test('#47 read-only registration survives set-mode', async t => {
   }
 
   await checkRegistry('CLOUD');
+  const search = all.find(tool => tool.name === 'search-messages');
+  assert.deepEqual(search.inputSchema.required, ['query']);
+  assert.equal(search.inputSchema.additionalProperties, false);
+  const invalid = await server.call('search-messages', { query: 'hello', chatId: 1 });
+  assert.match(invalid.result.content[0].text, /validation/i);
   const local = await server.call('set-mode', { mode: 'local' });
   if (process.platform === 'darwin') {
     assert.ok(!local.result.isError);

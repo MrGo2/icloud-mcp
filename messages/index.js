@@ -204,7 +204,7 @@ const messagesTools = [
         if (signal?.aborted) return formatError(new Error('Messages search cancelled.'));
         if (error.code === 'ENOENT') return formatError(new Error('The imsg CLI was not found. Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
         if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
-          return formatError(new Error('imsg exceeded the 4 MiB output limit. Try a smaller limit.'));
+          return formatError(new Error('imsg exceeded the 4 MiB output limit.'));
         }
         if (error.killed) return formatError(new Error('imsg search timed out after 30 seconds.'));
         if (typeof error.code === 'number') return formatError(new Error('imsg exited unsuccessfully. Check that it supports RPC.'));
