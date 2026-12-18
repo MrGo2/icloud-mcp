@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CLOUD `create-event` no longer writes to a Reminders list. Without `calendarUrl` it uses the first calendar that holds events, and a `calendarUrl` that names no event calendar is refused instead of falling back to the first calendar (#73).
+
 ## [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) — Optional macOS skills
 
 - Review incoming mail and track requests awaiting replies alongside daily briefings, meeting preparation and reminder reviews.

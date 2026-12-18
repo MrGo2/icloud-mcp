@@ -1,5 +1,14 @@
 # Calendar in CLOUD mode
 
+## Choose the calendar for a new event
+
+iCloud lists Reminders collections beside the event calendars, sometimes
+first. `create-event` only writes to calendars that hold events: a calendar
+whose supported component set includes `VEVENT`, or that declares none.
+Without `calendarUrl` it uses the first such calendar. A `calendarUrl` that
+names no event calendar is refused before anything is written, so copy it
+from `list-calendars`.
+
 ## Change one occurrence
 
 Copy the event's `ref` into `eventUrl` and its `recurrenceId` into `occurrence`.
