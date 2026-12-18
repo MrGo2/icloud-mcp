@@ -180,27 +180,33 @@ const messagesTools = [
   {
     name: 'search-messages',
     title: 'Search Messages',
-    description: 'Search across LOCAL conversations for literal text, case-insensitively. Exact matches the whole message. mayHaveMore means the page was full, not that another match exists.',
+    description: 'Search across LOCAL conversations. mayHaveMore means the page was full, not that another match exists.',
     inputSchema: z.strictObject({
       query: z.string().min(1).refine(s => s.isWellFormed() && !s.includes('\0'), 'Expected Unicode text without NUL')
         // JavaScript whitespace includes FEFF but not NEXT LINE.
         .transform(s => s.match(/[^\s\u0085](?:.*[^\s\u0085])?/su)?.[0] ?? '')
-        .pipe(z.string().min(1, 'Enter a nonblank query')),
-      match: z.enum(['contains', 'exact']).default('contains'),
-      limit: z.int().min(1).max(100).default(50)
+        .pipe(z.string().min(1, 'Enter a nonblank query'))
+        .describe('Nonblank literal text without NUL. Leading and trailing Unicode whitespace and U+FEFF are removed.'),
+      match: z.enum(['contains', 'exact']).default('contains').describe('Match a substring or the exact whole message, ignoring case.'),
+      limit: z.int().min(1).max(100).default(50).describe('Maximum number of messages across all conversations.')
     }),
     outputSchema: { ...searchResults.shape, mayHaveMore: z.boolean() },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     handler: async (args, ctx) => {
       const modeError = requireLocalMode('search-messages');
       if (modeError) return modeError;
-      const signal = ctx?.mcpReq?.signal ?? ctx?.signal;
+      const signal = ctx?.mcpReq?.signal;
       let reply;
       try {
         const stdout = await searchImsg(args, signal);
         reply = searchReply.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(stdout)));
       } catch (error) {
+        if (signal?.aborted) return formatError(new Error('Messages search cancelled.'));
         if (error.code === 'ENOENT') return formatError(new Error('Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
+        if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+          return formatError(new Error('imsg exceeded the 4 MiB output limit. Try a smaller limit.'));
+        }
+        if (error.killed) return formatError(new Error('imsg search timed out after 30 seconds.'));
         return formatError(new Error('imsg search failed or returned an invalid response.'));
       }
       if (reply.error) {

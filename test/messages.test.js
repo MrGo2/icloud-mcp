@@ -124,7 +124,8 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   await check('search sends one literal request and projects the ordered page', async () => {
     const query = '--limit %_\\\n"🌙"';
     calls = [];
-    const messages = rows.map(r => ({ ...r, participants: ['private'], attachments: [], reply_to_text: 'private' }));
+    const hits = rows.map(r => ({ ...r, text: query + ' ' + r.text }));
+    const messages = hits.map(r => ({ ...r, participants: ['private'], attachments: [], reply_to_text: 'private' }));
     respond(reply({ result: { messages, extra: 'private' } }));
     const result = await call({ query: '\u0085\ufeff ' + query + '\u3000\n' });
     deepStrictEqual(calls, [['rpc']]);
@@ -132,7 +133,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     assert(request.input.endsWith('\n') && request.input.split('\n').length === 2);
     deepStrictEqual(JSON.parse(request.input), { jsonrpc: '2.0', id: 1, method: 'messages.search',
       params: { query, match: 'contains', limit: 50 } });
-    deepStrictEqual(result.structuredContent, { messages: rows, mayHaveMore: false });
+    deepStrictEqual(result.structuredContent, { messages: hits, mayHaveMore: false });
     deepStrictEqual(JSON.parse(result.content[0].text), result.structuredContent);
     respond(reply({ result: { messages: [rows[1]] } }));
     deepStrictEqual((await call({ query: 'HELLO', match: 'exact', limit: 1 })).structuredContent,
@@ -159,6 +160,30 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     }
   });
 
+  await check('search handles missing imsg, timeout and both output limits without leaking diagnostics', async () => {
+    rpc = (opts, cb) => {
+      process.nextTick(cb, Object.assign(new Error('private'), { code: 'ENOENT' }));
+      return {};
+    };
+    const missing = await call({ query: 'private' });
+    assert(missing.isError && !JSON.stringify(missing).includes('private'));
+    match(missing.content[0].text, /ICLOUD_MCP_IMSG_PATH/);
+    for (const stream of ['stdout', 'stderr', null]) {
+      let child;
+      rpc = (opts, cb) => {
+        const script = stream ? `process.${stream}.write('private'.repeat(750000))` : 'setTimeout(() => {}, 2000)';
+        if (!stream) opts.timeout = Math.min(opts.timeout, 100);
+        child = execFile(process.execPath, ['-e', script], opts, cb);
+        return child;
+      };
+      const r = await call({ query: 'private' });
+      assert(child.killed && r.isError && !JSON.stringify(r).includes('private'));
+      match(r.content[0].text, stream ? /output limit/ : /timed out/);
+    }
+    respond(reply({ result: { messages: [] } }));
+    assert(!(await call({ query: 'hello' })).isError);
+  });
+
   await check('search survives early stdin closure, cancellation and a subsequent request', async () => {
     rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb);
     assert((await call({ query: 'x'.repeat(1024 * 1024) })).isError);
@@ -170,7 +195,9 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     };
     const pending = call({ query: 'hello' }, { mcpReq: { signal: controller.signal } });
     controller.abort();
-    assert((await pending).isError && child.killed);
+    const cancelled = await pending;
+    assert(cancelled.isError && child.killed);
+    match(cancelled.content[0].text, /cancelled/);
     respond(reply({ result: { messages: [] } }));
     assert(!(await call({ query: 'hello' })).isError);
   });
