@@ -74,6 +74,10 @@ async function captureWrite(url, options) {
   return new Response(null, { status: httpStatus });
 }
 let listedEvents = [];
+// The account's calendars as tsdav reports them, and where each create went.
+const TEST_CALENDAR = { url: 'https://caldav.example/cal/', displayName: 'Test' };
+let davCalendars = [TEST_CALENDAR];
+const createdIn = [];
 
 const realRequire = Module.prototype.require;
 Module.prototype.require = function (id) {
@@ -100,8 +104,11 @@ Module.prototype.require = function (id) {
     return {
       DAVClient: class {
         async login() {}
-        async fetchCalendars() { return [{ url: 'https://caldav.example/cal/', displayName: 'Test' }]; }
-        async createCalendarObject(params) { return dav.createCalendarObject({ ...params, fetch: captureWrite }); }
+        async fetchCalendars() { return davCalendars; }
+        async createCalendarObject(params) {
+          createdIn.push(params.calendar.url);
+          return dav.createCalendarObject({ ...params, fetch: captureWrite });
+        }
         async fetchCalendarObjects() {
           return [{ url: eventUrl, data: lastIcs().replace(/^UID:.+$/gm, 'UID:weekly-1'), etag }];
         }
@@ -428,6 +435,59 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
     assert(icsSent.length === sent, 'ICS was sent');
   });
 
+  // #73: iCloud lists a Reminders collection (VTODO only) among the calendars,
+  // and on some accounts first. An event must never be written there.
+  const REMINDERS = { url: 'https://caldav.example/tasks/', displayName: 'Reminders', components: ['VTODO'] };
+  const HOME = { url: 'https://caldav.example/home/', displayName: 'Home', components: ['VEVENT'] };
+  const ONCE = { summary: 'Dentist', start: '2026-12-21T09:00:00Z', end: '2026-12-21T10:00:00Z' };
+
+  const WORK = { url: 'https://caldav.example/work/', displayName: 'Work', components: ['VEVENT', 'VTODO'] };
+
+  await check('#73 without calendarUrl the event goes to the first event calendar, never to a Reminders list', async () => {
+    davCalendars = [REMINDERS, HOME, WORK];
+    try {
+      const created = await cloud.createEvent(ONCE);
+      assert(createdIn[createdIn.length - 1] === HOME.url, 'written to ' + createdIn[createdIn.length - 1]);
+      assert(created.calendar === 'Home', 'reported calendar: ' + created.calendar);
+    } finally { davCalendars = [TEST_CALENDAR]; }
+  });
+
+  await check('#73 a calendar that declares no component set still counts as an event calendar', async () => {
+    davCalendars = [{ url: 'https://caldav.example/any/', displayName: 'Any', components: [] }];
+    try {
+      await cloud.createEvent(ONCE);
+      assert(createdIn[createdIn.length - 1] === 'https://caldav.example/any/', 'written to ' + createdIn[createdIn.length - 1]);
+    } finally { davCalendars = [TEST_CALENDAR]; }
+  });
+
+  await check('#73 a calendarUrl that names no event calendar is refused before anything is written', async () => {
+    davCalendars = [REMINDERS, HOME];
+    try {
+      const sent = icsSent.length;
+      for (const calendarUrl of ['', ' ', 'https://caldav.example/typo/', REMINDERS.url]) {
+        await rejects(() => cloud.createEvent({ ...ONCE, calendarUrl }), /^No matching event calendar\. Use list-calendars to find one\.$/);
+      }
+      assert(icsSent.length === sent, 'ICS was sent');
+    } finally { davCalendars = [TEST_CALENDAR]; }
+  });
+
+  await check('#73 a calendarUrl that names an event calendar is used', async () => {
+    davCalendars = [REMINDERS, HOME, WORK];
+    try {
+      await cloud.createEvent({ ...ONCE, calendarUrl: WORK.url });
+      assert(createdIn[createdIn.length - 1] === WORK.url, 'written to ' + createdIn[createdIn.length - 1]);
+    } finally { davCalendars = [TEST_CALENDAR]; }
+  });
+
+  await check('#73 an account with no event calendar gets an error, not a write', async () => {
+    davCalendars = [REMINDERS];
+    try {
+      const sent = icsSent.length;
+      await rejects(() => cloud.createEvent(ONCE), /No event calendar found/);
+      assert(icsSent.length === sent, 'ICS was sent');
+    } finally { davCalendars = [TEST_CALENDAR]; }
+  });
+
   await check('ICS lines end in CRLF and long lines fold at 75 octets', async () => {
     const longTitle = 'Revisión trimestral del año '.repeat(5);
     await cloud.createEvent({ summary: longTitle, start: '2026-12-21T09:00:00Z', end: '2026-12-21T10:00:00Z', recurrence: 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12' });
@@ -697,6 +757,18 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
 
   const originalMode = mode.getMode();
   mode.setMode('cloud');
+
+  await check('#73 CLOUD list-calendars identifies valid event destinations without hiding reminders', async () => {
+    davCalendars = [REMINDERS, HOME, WORK, TEST_CALENDAR];
+    try {
+      const result = await tool('list-calendars').handler({});
+      const items = result.structuredContent.items;
+      assert(items.length === 4 && items[0].ref === REMINDERS.url);
+      assert(items[0].supportsEvents === false && !items[0].writable);
+      assert(items.slice(1).every(c => c.supportsEvents === true));
+      assert(result.content[0].text.includes('Reminders (no events)'));
+    } finally { davCalendars = [TEST_CALENDAR]; }
+  });
 
   await check('#54 CLOUD create and update use Chicago time on a host in another zone', async () => {
     const result = await tool('create-event').handler({

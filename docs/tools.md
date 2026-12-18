@@ -65,9 +65,10 @@ See [CLOUD calendar operations](calendar.md) for single occurrences, alerts, ava
 - **read-event** (CLOUD) returns attendees, alarms and series details for an `eventUrl`.
 - **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`. In CLOUD, use `query` to search titles, locations and notes.
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
+  In cloud mode `create-event` writes only to calendars that hold events. Without `calendarUrl` it uses the first one; a `calendarUrl` that names no event calendar (a Reminders list, a typo) is refused. Copy the URL from `list-calendars`.
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
-- **list-calendars**: no input
+- **list-calendars**: no input. In CLOUD, use the `ref` of a calendar with `supportsEvents: true` as `calendarUrl`. Write permissions are checked by the provider.
 
 For timed events in CLOUD, `create-event` and `update-event` interpret a date-time without an offset in `ICLOUD_TIMEZONE`. With `America/Chicago`, `2026-12-20T10:00:00` means 10 AM in Chicago (16:00 UTC), even on a server set to UTC. An explicit offset or `Z` takes precedence. If the clock skips or repeats an hour, specify an explicit offset to identify the instant. LOCAL uses the Mac's time zone.
 

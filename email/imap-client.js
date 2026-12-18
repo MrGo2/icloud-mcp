@@ -2,8 +2,8 @@
  * IMAP client wrapper for iCloud Mail
  */
 
-const Imap = require('imap');
-const utf7 = require('utf7').imap;
+const Imap = require('aa-imap');
+const utf7 = require('safe-utf7').imap;
 const { simpleParser } = require('mailparser');
 const config = require('../config');
 const { getCredentials } = require('../auth');

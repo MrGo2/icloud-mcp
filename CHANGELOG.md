@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.1) — CLOUD calendar selection and dependency fixes
+
+- CLOUD `create-event` selects the first calendar that supports events when `calendarUrl` is omitted. An empty, unknown or incompatible URL now fails before any write, without echoing the URL (#73).
+- CLOUD `list-calendars` marks collections that cannot hold events.
+- Require Zod 4.6.6 or later within 4.x (#75). Switch CLOUD Mail to aa-imap and safe-utf7 to remove the vulnerable semver dependency from npm installs and Claude Desktop bundles.
+
 ## [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) — Optional macOS skills
 
 - Review incoming mail and track requests awaiting replies alongside daily briefings, meeting preparation and reminder reviews.

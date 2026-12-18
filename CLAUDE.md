@@ -183,7 +183,7 @@ LOCAL sends plain text via Mail.app. CLOUD submits once using the login address 
   Split the window and restart at zero. CalDAV raises an expansion error after 100,000
   discarded candidates per series per request. Included occurrences do not count toward that limit.
 - `list-calendars` - List calendars
-- `create-event` - Create event
+- `create-event` - Create event. CLOUD writes only to calendars that hold events (VEVENT, or no declared component set): the first one without `calendarUrl`. A `calendarUrl` that names no event calendar is refused.
 - `update-event` - Pass `ref` as `eventUrl`. In CLOUD, use the original `recurrenceId` as `occurrence` to edit one instance.
 - `delete-event` - In CLOUD, pass `occurrence` for one instance or `deleteSeries: true` to remove the entire series. LOCAL series deletion requires full EventKit Calendars access. The Calendar.app
   fallback only deletes nonrecurring events. Never repeat an unconfirmed EventKit deletion
