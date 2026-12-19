@@ -23,13 +23,19 @@ Connect your AI assistant to **seven Apple apps and optional iCloud Drive folder
 
 ## Quick start
 
+**Already connected iCloud MCP in LOCAL mode?** [Add Daybook Skills from the Claude directory](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory). These five skills use your existing connection and leave its permissions unchanged. Skip this step if you have Daybook installed.
+
+**Using ChatGPT?** [Download the five Daybook skills](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/daybook-chatgpt-1.1.0.zip) and [follow the upload guide](https://github.com/MrGo2/icloud-mcp/tree/main/plugins/daybook-chatgpt). They use content you share or compatible apps you authorize. They do not start the local server.
+
 On a Mac with Node.js 24 or newer, run **one** command below. Both start in [read-only mode](#read-only-mode). On Windows or Linux, start with [CLOUD setup](#cloud-setup).
 
 **Codex**
 
 ```bash
-codex mcp add icloud --env READ_ONLY=true -- npx -y mcp-icloud
+codex mcp add icloud --env USE_LOCAL_MODE=true --env READ_ONLY=true -- npx -y mcp-icloud@3.4.0
 ```
+
+If you use a directory's **Copy config** option, [check the Codex environment table](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md#read-only-codex-setup) before relying on read-only mode.
 
 **Claude Code**
 
@@ -91,8 +97,6 @@ For **[Cursor](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-cu
 - **[Docker](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-docker.md)** can run the CLOUD backend in a local Linux container for Mail, Calendar and Contacts.
 
 ## Optional skills for macOS
-
-**ChatGPT users** can [download the separate ChatGPT edition](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/daybook-chatgpt-1.1.0.zip). These [five skills](https://github.com/MrGo2/icloud-mcp/tree/main/plugins/daybook-chatgpt) use authorized connected apps or information you provide in chat. They do not start the local server. Availability depends on your plan and workspace.
 
 Already using iCloud MCP in LOCAL mode? [Download five skills](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/icloud-mcp-skills-1.1.0.zip) and unzip them. Copy the individual folders you want from `skills/` into [Claude Code](https://code.claude.com/docs/en/skills) (`~/.claude/skills/`) or [Codex](https://developers.openai.com/codex/skills/) (`~/.agents/skills/`). Check for existing folders with the same names first. Start a new session with your existing MCP configuration.
 

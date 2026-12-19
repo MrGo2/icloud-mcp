@@ -22,7 +22,7 @@ For the full edition, replace `codex-daybook` with `codex-icloud-mcp`. Both fold
 
 ## Install from the Git marketplace
 
-On supported accounts, use the Cursor CLI to register the Git catalog.
+On supported accounts, sign in to the Cursor CLI with `cursor-agent login` before registering the Git catalog.
 
 ```sh
 cursor-agent plugin marketplace add https://github.com/MrGo2/icloud-mcp.git
