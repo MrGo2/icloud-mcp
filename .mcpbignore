@@ -34,3 +34,7 @@ server.json
 
 # Separate Claude plugin distribution
 plugins/
+.claude-plugin/
+.agents/
+.antigravity-plugin/
+.worktrees/

@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "icloud-mcp",
-  "version": "1.1.1",
+  "version": "3.1.1",
   "description": "Read and change data in Apple apps on macOS, including sending mail and deleting events. Requires Node.js 24 or newer."
 }

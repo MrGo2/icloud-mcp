@@ -19,7 +19,7 @@ Connect your AI assistant to **seven Apple apps and optional iCloud Drive folder
 
 **51 tools by default** · **28 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
 
-[Quick start](#quick-start) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
+[Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
 ## Quick start
 
@@ -42,6 +42,34 @@ Ask this in a new session.
 > Use the icloud `about` tool. Which mode is active?
 
 On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Calendar access when macOS prompts you.
+
+## Plugin marketplaces on macOS
+
+Use a plugin instead of the standalone server above if you want a guided setup. Choose **one** edition per client. The server editions require Node.js 24 or newer and start with iCloud Drive disabled.
+
+| Edition | What you get |
+| --- | --- |
+| **Daybook** (recommended) | Five planning skills and 28 read-only tools. |
+| **Daybook Skills** | Five skills for your existing LOCAL connection. Your current permissions stay in effect. |
+| **iCloud MCP** | All 51 standard tools, including sending and deleting. No bundled skills. |
+
+Install Daybook from this repository using the commands for your client.
+
+**[Claude Code](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-claude.md)**
+
+```sh
+claude plugin marketplace add MrGo2/icloud-mcp
+claude plugin install daybook-by-mrgo2@icloud-mcp
+```
+
+**[Codex](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-codex.md)**
+
+```sh
+codex plugin marketplace add MrGo2/icloud-mcp
+codex plugin add daybook@icloud-mcp
+```
+
+For **[Antigravity](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-antigravity.md)**, install a local plugin folder from a clone. The client guides cover alternatives, updates and removal. Restart the client and ask it to run `about` to confirm LOCAL mode before granting app access.
 
 ## Optional skills for macOS
 
