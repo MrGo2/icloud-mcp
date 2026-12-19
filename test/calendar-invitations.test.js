@@ -65,6 +65,7 @@ function fixture(t) {
       assert.equal(url, eventUrl);
       assert.equal(options.method, 'PUT');
       state.puts.push(options);
+      if (state.persist) state.resource = { ...state.resource, data: options.body, etag: '"v2"' };
       return new Response(null, { status: state.http });
     }
   }));
@@ -199,4 +200,60 @@ test('local mode refuses all scheduling operations before connection', async t =
   const connect = t.mock.method(dav, 'connect', async () => assert.fail());
   for (const tool of tools) assert.ok((await tool.handler({})).isError);
   assert.equal(connect.mock.callCount(), 0);
+});
+
+function emailFixture(t) {
+  const state = fixture(t);
+  state.resource.data = data.replace(organizer + '\r\n' + attendee + '\r\n', '')
+    .replaceAll(';TZID=Europe/Madrid', '').replaceAll(/T(\d{6})\r/g, 'T$1Z\r');
+  state.persist = true;
+  state.sent = [];
+  t.mock.method(require('../auth'), 'getCredentials', () => ({ email: owner }));
+  t.mock.method(require('../calendar/itip-send'), 'send', async msg => {
+    state.sent.push(msg);
+    return { submitted: true, notificationDelivery: 'unverified' };
+  });
+  return state;
+}
+
+const invite = { ...add, organizerEmail: owner, transport: 'email' };
+test('mail REQUEST and CANCEL persist participants and omit private metadata', async t => {
+  const s = emailFixture(t);
+  const result = await run('add-attendees', invite);
+  assert.ok(!result.isError, result.content[0].text);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].method, 'REQUEST');
+  assert.equal(s.sent[0].to, extra);
+  assert.doesNotMatch(s.sent[0].content, /VALARM|Reminder|caldav.example|SCHEDULE-AGENT/);
+  assert.match(s.resource.data, /X-MCP-ITIP-ATTENDEE/);
+  assert.ok((await run('add-attendees', invite)).isError);
+  const cancel = await run('remove-attendees', { ...invite, etag: '"v2"' });
+  assert.ok(!cancel.isError, cancel.content[0].text);
+  assert.equal(s.sent.length, 2);
+  assert.equal(s.sent[1].method, 'CANCEL');
+  assert.equal(s.sent[1].uid, s.sent[0].uid);
+  assert.equal(s.sent[1].sequence, s.sent[0].sequence + 1);
+  assert.doesNotMatch(s.resource.data, /ATTENDEE|ORGANIZER/);
+});
+
+test('never use SMTP after a conflict, unverified change or failed CalDAV request', async t => {
+  const s = emailFixture(t);
+  s.persist = false;
+  for (const code of [412, 500, 204]) {
+    s.http = code;
+    assert.ok((await run('add-attendees', invite)).isError);
+  }
+  assert.equal(s.sent.length, 0);
+  assert.equal(s.puts.length, 3);
+});
+
+test('mail mode rejects multiple recipients, actual self and automatic scheduling', async t => {
+  const s = emailFixture(t);
+  for (const attendees of [[guest, extra], [owner]]) {
+    assert.ok((await run('add-attendees', { ...invite, attendees, confirmExternalMailbox: true })).isError);
+  }
+  s.resource.data = data;
+  assert.ok((await run('add-attendees', invite)).isError);
+  assert.equal(s.puts.length, 0);
+  assert.equal(s.sent.length, 0);
 });

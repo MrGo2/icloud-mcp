@@ -59,6 +59,7 @@ function details(event) {
     showAs: value('transp') === 'TRANSPARENT' ? 'free' : 'busy',
     organizer: person(component.getFirstProperty('organizer')),
     attendees: component.getAllProperties('attendee').map(person), alarms,
+    ...(require('./itip-roster').managed(component) ? require('./itip-roster').roster(component) : {}),
     recurrence: value('rrule')?.toString(), recurrenceId: event.recurrenceId?.toString(),
     skippedDates: dates('exdate'), addedDates: dates('rdate')
   };

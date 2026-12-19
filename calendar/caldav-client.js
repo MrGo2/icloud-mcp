@@ -641,6 +641,7 @@ async function readEvent(eventUrl) {
 async function updateEvent(eventUrl, changes) {
   const client = await getClient();
   const { data, etag } = await fetchEvent(client, eventUrl);
+  require('./itip-roster').requireUnmanaged(seriesParts(data).event.component);
   const updated = changes.occurrence === undefined ? applyICalChanges(data, changes)
     : changeOccurrence(seriesParts(data), changes.occurrence, changes, recurrenceIterator, applyICalChanges);
   return putEvent(client, eventUrl, etag, updated);
@@ -657,6 +658,7 @@ async function deleteEvent(eventUrl, { occurrence, deleteSeries = false } = {}) 
   const client = await getClient();
   const { data, etag } = await fetchEvent(client, eventUrl);
   const parts = seriesParts(data);
+  require('./itip-roster').requireUnmanaged(parts.event.component);
   if (occurrence !== undefined) {
     return putEvent(client, eventUrl, etag, changeOccurrence(parts, occurrence, null, recurrenceIterator));
   }
