@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "daybook-skills",
+  "version": "1.1.1",
+  "description": "Use five planning skills with your existing local iCloud MCP server on macOS. Includes no server."
+}
