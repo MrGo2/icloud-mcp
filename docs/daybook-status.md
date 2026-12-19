@@ -4,8 +4,8 @@ Updated 2026-12-19. **Next step — review the skills-only listing, data handlin
 
 ## Published on GitHub
 
-- [iCloud MCP 3.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.2) remains the server release on npm and the MCP Registry.
-- [Daybook 1.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) updates the full Claude Code plugin to iCloud MCP 3.1.2. The standalone skills and ChatGPT downloads remain at 1.1.0.
+- [iCloud MCP 3.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.4.0) remains the server release on npm and the MCP Registry.
+- [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) updates the Claude Code, Codex and Antigravity plugins to iCloud MCP 3.4.0. The standalone skills and ChatGPT downloads remain at 1.1.0.
 - [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) includes the Claude Code plugin, standalone skills for Claude Code and Codex, and a separate ChatGPT download. Codex discovered all five local skills. The maintainer confirmed the ChatGPT skills in ChatGPT. [CI](https://github.com/MrGo2/icloud-mcp/actions/runs/50267351400) checks the server and MCP Inspector.
 
 ## Claude directory handoff

@@ -2,7 +2,7 @@
 
 Install from a local checkout with the [Antigravity CLI](https://antigravity.google/docs/plugins/). These are repository plugins. Google reviews partner submissions separately for its [Marketplace](https://antigravity.google/docs/marketplace/).
 
-The [published catalog](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.2/marketplace.json) lists the three [release ZIPs](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) and their SHA-256 checksums.
+The [published catalog](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.2.0/marketplace.json) lists the three [release ZIPs](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) and their SHA-256 checksums.
 
 ## Choose one setup
 
