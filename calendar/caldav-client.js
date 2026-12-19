@@ -146,12 +146,41 @@ function recurrenceIterator(event, from) {
   return event.iterator(anchor);
 }
 
+// ical.js normalizes impossible dates and treats unresolved TZIDs as
+// floating (host time). Neither is safe evidence of an available interval.
+function validatePlanningEvents(components) {
+  if (!components.length) throw new Error('No VEVENT in calendar resource.');
+  for (const component of components) {
+    if (eventStatus(component) !== 'CANCELLED' && !component.hasProperty('dtstart')) {
+      throw new Error('Missing event start.');
+    }
+    for (const key of ['dtstart', 'dtend', 'recurrence-id', 'rdate', 'exdate']) {
+      for (const property of component.getAllProperties(key)) {
+        const raw = property.toJSON().slice(3);
+        property.getValues().forEach((time, index) => {
+          if (!(time instanceof ICAL.Time) || time.toString() !== raw[index]
+              || (!time.isDate && time.zone === ICAL.Timezone.localTimezone)) {
+            throw new Error('Unresolved calendar date or time zone.');
+          }
+        });
+      }
+    }
+    if (eventStatus(component) === 'CANCELLED') continue;
+    const event = new ICAL.Event(component);
+    if (!event.endDate || event.startDate.isDate !== event.endDate.isDate
+        || !(eventDate(event.endDate) >= eventDate(event.startDate))) {
+      throw new Error('Invalid calendar interval.');
+    }
+  }
+}
+
 // CalDAV selects resources, not individual occurrences. Expand before the
 // global sort and count, using the same half-open window as the server.
-function visitWindow(data, url, from, until, limit, visit, query) {
+function visitWindow(data, url, from, until, limit, visit, query, planning) {
   const matches = event => !query || [event.summary, event.location, event.description]
     .some(field => field?.toLowerCase().includes(query));
   const components = new ICAL.Component(ICAL.parse(data)).getAllSubcomponents('vevent');
+  if (planning) validatePlanningEvents(components);
   const templates = new WeakMap();
   let civilFrom, civilUntil;
   const windowEnd = time => time.isDate ? (civilUntil ??= civilTime(until)) : until;
@@ -165,6 +194,7 @@ function visitWindow(data, url, from, until, limit, visit, query) {
     let template = templates.get(event);
     if (!template) {
       template = eventResult(event, url, start, end);
+      if (planning) template.free = event.component.getFirstPropertyValue('transp')?.toUpperCase() === 'TRANSPARENT';
       if (original) {
         template.isRecurring = true;
         const zone = original.zone;
@@ -235,9 +265,12 @@ function materialize(slot) {
   return result;
 }
 
-function eventsInWindow(data, url, from, until, limit = 50) {
+function eventsInWindow(data, url, from, until, limit = 50, planning = false) {
   const results = [];
-  visitWindow(data, url, from, until, limit, slot => results.push(materialize(slot)));
+  visitWindow(data, url, from, until, limit, slot => {
+    if (planning && results.length >= limit) throw new Error('Too many calendar occurrences.');
+    results.push(materialize(slot));
+  }, undefined, planning);
   return results;
 }
 
@@ -680,6 +713,8 @@ function escapeICalText(text) {
 }
 
 module.exports = {
+  calendarLabel,
+  supportsEvents,
   getClient,
   clearClient,
   getCalendars,
