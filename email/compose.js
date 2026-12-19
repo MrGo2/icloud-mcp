@@ -92,13 +92,13 @@ const tools = [
   {
     name: 'save-draft',
     title: 'Save Email Draft',
-    description: 'Save a new message in Drafts for review without sending it. LOCAL uses plain text.',
+    description: 'Save a new draft for review without sending it. macOS Mail (LOCAL) uses plain text. iCloud (CLOUD) also supports HTML. Returns confirmation. Check Drafts before retrying to avoid duplicates. Use send-email for immediate delivery.',
     inputSchema: {
       to: z.string().optional().describe('Comma-separated recipients'),
       cc: z.string().optional().describe('Comma-separated CC recipients'),
       bcc: z.string().optional().describe('Comma-separated BCC recipients'),
-      subject: z.string(),
-      body: z.string(),
+      subject: z.string().describe('Subject line for the new draft'),
+      body: z.string().describe('Draft message text or HTML when isHtml is true'),
       isHtml: z.boolean().optional().describe('HTML body in CLOUD mode only'),
       attachments: attachmentSchema
     },

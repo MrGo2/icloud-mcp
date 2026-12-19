@@ -142,7 +142,7 @@ const authTools = [
   {
     name: 'about',
     title: 'About This Server',
-    description: 'Returns information about this iCloud MCP server',
+    description: 'Check the iCloud MCP server version, active mode and available services before choosing tools. Use check-auth-status to check authentication separately.',
     inputSchema: {},
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     handler: handleAbout

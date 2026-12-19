@@ -78,7 +78,7 @@ const remindersTools = [
   {
     name: 'create-reminder',
     title: 'Create Reminder',
-    description: 'Creates a new reminder (LOCAL mode only)',
+    description: 'Create a task in macOS Reminders (LOCAL) and return its ID. Choose a list with list-reminder-lists. Check search-reminders before retrying to avoid duplicates. Use update-reminder for an existing task.',
     inputSchema: {
       name: z.string().describe('Reminder title (required)'),
       body: z.string().optional().describe('Reminder notes/description'),
@@ -107,7 +107,7 @@ const remindersTools = [
   {
     name: 'update-reminder',
     title: 'Update Reminder',
-    description: 'Updates an existing reminder (LOCAL mode only)',
+    description: 'Edit an existing Apple reminder on macOS (LOCAL). Get reminderId from list-reminders or search-reminders. Supplied values replace existing ones and omitted fields stay unchanged. An empty body clears notes. Use complete-reminder to mark it done. Returns confirmation.',
     inputSchema: {
       reminderId: z.string().describe('ID of the reminder to update (required)'),
       name: z.string().optional().describe('New title'),
@@ -162,7 +162,7 @@ const remindersTools = [
   {
     name: 'delete-reminder',
     title: 'Delete Reminder',
-    description: 'Deletes a reminder (LOCAL mode only)',
+    description: 'Remove a task from macOS Reminders (LOCAL) by ID. Verify the target with list-reminders or search-reminders first. To keep a record of finished work, use complete-reminder instead. Check the returned success flag.',
     inputSchema: {
       reminderId: z.string().describe('ID of the reminder to delete (required)')
     },

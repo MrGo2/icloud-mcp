@@ -36,11 +36,11 @@ const tools = [
   tool('delete-email', 'Move Email to Trash',
     'Move a message to Trash. Does not permanently delete or empty a mailbox.',
     message, (c, a, extra) => c.deleteEmail(a.uid, a.folder, ...extra)),
-  tool('flag-email', 'Set Email Flag', 'Set or clear the flag on one message.',
-    { ...message, flagged: z.boolean() },
+  tool('flag-email', 'Set Email Flag', 'Set or clear the flag on a message without moving it or changing its read state. Use the ref and folder from list-emails or search-emails in the same mode. Include the account for macOS Mail if needed. Replaces the previous flag state and returns confirmation.',
+    { ...message, flagged: z.boolean().describe('True to flag the message, false to remove its flag') },
     (c, a, extra) => c.flagEmail(a.uid, a.folder, a.flagged, ...extra), true),
-  tool('create-folder', 'Create Mail Folder', 'Create a mail folder. In LOCAL, specify account if multiple accounts exist.',
-    { name: mailbox, account },
+  tool('create-folder', 'Create Mail Folder', 'Create an empty mailbox and return confirmation. Check list-folders first to avoid duplicate names. macOS Mail (LOCAL) requires a unique account and rejects existing names. iCloud IMAP (CLOUD) uses the authenticated account. Use move-email separately to file messages.',
+    { name: mailbox.describe('New mailbox name in the target account'), account },
     (c, a, extra) => c.createFolder(a.name, ...extra))
 ];
 

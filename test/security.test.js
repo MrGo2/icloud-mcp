@@ -77,6 +77,10 @@ check('every list-* tool declares an outputSchema', () => {
   const missing = tools.filter(t => t.name.startsWith('list-') && !t.outputSchema).map(t => t.name);
   assert(missing.length === 0, 'missing outputSchema: ' + missing.join(', '));
 });
+check('closing a Safari tab twice can close a different tab', () => {
+  const close = tools.find(t => t.name === 'close-safari-tab');
+  assert(close.annotations.idempotentHint === false);
+});
 check('destructive tools are annotated destructive', () => {
   for (const name of ['delete-event', 'delete-contact', 'delete-reminder', 'close-safari-tab']) {
     const t = tools.find(x => x.name === name);
