@@ -10,7 +10,7 @@ The [Glama calendar comparison](https://glama.ai/mcp/best/calendar) in December 
 | [CalDAV MCP](https://github.com/langmail/caldav-mcp) and [Nextcloud MCP](https://github.com/cbcoutinho/nextcloud-mcp-server) | Manage calendars alongside events | Discover capabilities and verify resources before a change. Preserve the iCloud account boundary. |
 | [Keeper](https://github.com/ridafkih/keeper.sh) and [Thunderbird MCP](https://github.com/TKasperczyk/thunderbird-mcp) | Coordinate time across calendars or work with a desktop client | Use the calendars already available through EventKit or the current CalDAV connection. |
 
-## Delivered together in the 3.4.0 candidate
+## Delivered together in 3.4.0
 
 | Milestone | New reads | New writes | Limits |
 | --- | --- | --- | --- |

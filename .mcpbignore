@@ -38,3 +38,7 @@ plugins/
 .agents/
 .antigravity-plugin/
 .worktrees/
+
+# Publishing tools and local registry state are not part of the server
+mcp-publisher
+.mcpregistry*

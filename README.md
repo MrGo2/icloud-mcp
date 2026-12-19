@@ -17,7 +17,7 @@
 
 Connect your AI assistant to **seven Apple apps and optional iCloud Drive folders on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**3.4.0 source · 65 tools by default** · **36 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
+**3.4.0 · 65 tools by default** · **36 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
 
 [Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
