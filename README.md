@@ -49,11 +49,11 @@ Use a plugin instead of the standalone server above if you want a guided setup. 
 
 | Edition | What you get |
 | --- | --- |
-| **Daybook** (recommended) | Five planning skills and 28 read-only tools. |
+| **Daybook** (recommended) | Five planning skills and 36 read-only tools. |
 | **Daybook Skills** | Five skills for your existing LOCAL connection. Your current permissions stay in effect. |
-| **iCloud MCP** | All 51 standard tools, including sending and deleting. No bundled skills. |
+| **iCloud MCP** | All 65 standard tools, including sending and deleting. No bundled skills. |
 
-The marketplace editions above pin iCloud MCP 3.1.2. The tool counts at the top of this page describe the 3.4.0 source tree.
+Daybook and the full server plugin pin iCloud MCP 3.4.0. The standalone skills use your existing connection.
 
 Install Daybook from this repository using the commands for your client.
 
@@ -89,7 +89,7 @@ Already using iCloud MCP in LOCAL mode? [Download five skills](https://github.co
 
 The mail skills may read message bodies. Ask for headers only to limit the review. Skills guide the assistant and leave server permissions unchanged. Use `READ_ONLY=true` for enforced read-only access.
 
-For a separate Claude Code setup, [Daybook 1.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
+For a separate Claude Code setup, [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
 
 ## Upgrading to 3.1
 

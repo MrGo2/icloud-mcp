@@ -1,5 +1,10 @@
 # Changelog
 
+## [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) — Calendar planning for marketplace plugins
+
+- Daybook now offers 36 read-only tools, including availability, meeting suggestions and calendar summaries. The five skills are unchanged.
+- Claude Code, Codex and Antigravity now pin iCloud MCP 3.4.0. The full edition exposes 65 tools. Invitations and calendar management require CLOUD mode.
+
 ## [3.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.4.0) — Calendar planning, invitations and management
 
 The [calendar overview](docs/calendar-3.4.md) documents three development milestones delivered together. The server registers 65 standard tools, including 36 available in read-only mode.

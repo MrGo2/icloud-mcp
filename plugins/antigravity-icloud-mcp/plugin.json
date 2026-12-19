@@ -3,7 +3,7 @@
   "name": "icloud-mcp",
   "displayName": "iCloud MCP",
   "logo": "logo.svg",
-  "version": "3.1.2",
+  "version": "3.4.0",
   "description": "Manage Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari on macOS with write access.",
   "author": {
     "name": "Carlos Lorenzo",
