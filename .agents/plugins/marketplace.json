@@ -1,0 +1,44 @@
+{
+  "name": "icloud-mcp",
+  "interface": {
+    "displayName": "iCloud MCP by MrGo2"
+  },
+  "plugins": [
+    {
+      "name": "daybook",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-daybook"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "daybook-skills",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-daybook-skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "icloud-mcp",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-icloud-mcp"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
