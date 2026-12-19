@@ -33,14 +33,21 @@ function supportsEvents(cal) {
     (!cal.components.length || cal.components.includes('VEVENT')));
 }
 
+// iCloud discovers a shard home but lists the same collection on its public
+// host. Compare these aliases only. Always send the original discovered URL.
+function comparable(url) {
+  return url.replace(/^https:\/\/p\d+-caldav\.icloud\.com(?=(?:\.cn)?\/)/, 'https://caldav.icloud.com');
+}
+
 function calendar(ctx, ref, write = true) {
   const matches = ctx.calendars.filter(c => c.url === ref);
   if (matches.length !== 1) throw new Error('Choose a unique calendar from list-calendars.');
   const [cal] = matches;
   if (write) {
     if (!supportsEvents(cal)) throw new Error('Choose a calendar that supports events.');
-    const base = home(ctx);
-    if (!ref.startsWith(base) || !/^[^/?#]+\/?$/.test(ref.slice(base.length))) {
+    const base = comparable(home(ctx));
+    const path = comparable(ref);
+    if (!path.startsWith(base) || !/^[^/?#]+\/?$/.test(path.slice(base.length))) {
       throw new Error('Only calendars directly in the discovered calendar home are supported.');
     }
   }
@@ -93,8 +100,9 @@ async function write(ctx, url, options, expected) {
 async function verifyName(ctx, url, displayName) {
   try {
     const calendars = await ctx.client.fetchCalendars();
-    if (calendars.some(c => c.url === url && String(c.displayName ?? '') === displayName && supportsEvents(c))) {
-      return { calendarUrl: url, displayName };
+    const matches = calendars.filter(c => comparable(c.url) === comparable(url));
+    if (matches.length === 1 && String(matches[0].displayName ?? '') === displayName && supportsEvents(matches[0])) {
+      return { calendarUrl: matches[0].url, displayName };
     }
   } catch { /* The write may already have succeeded. */ }
   throw new Error(uncertain);
@@ -174,12 +182,23 @@ async function move(ctx, args) {
   if (!args.confirmVisibility) throw new Error('Confirm who can see the event in the destination calendar.');
   await verifyOwner(ctx, origin);
   await verifyOwner(ctx, target);
-  const caps = await capabilities(ctx, source.url);
-  if (!caps.methods.includes('MOVE')) throw new Error('MOVE is not advertised for this event.');
-  const destination = target.url.replace(/\/?$/, '/') + randomUUID() + '.ics';
+  // iCloud rejects OPTIONS on .ics resources with HTTP 400.
+  const caps = await Promise.all([origin, target].map(cal => capabilities(ctx, cal.url)));
+  if (!caps.every(c => c.methods.includes('MOVE'))) throw new Error('Both calendars must advertise MOVE.');
+  // Apple keeps the original basename even if MOVE requests a new one.
+  const basename = new URL(source.url).pathname.split('/').pop();
+  if (!basename || !parts.event.uid) throw new Error('Missing event identifier.');
+  const destination = target.url.replace(/\/?$/, '/') + basename;
   await write(ctx, source.url, { method: 'MOVE',
     headers: { Destination: destination, Overwrite: 'F', 'If-Match': source.etag } }, 201);
-  return { eventUrl: destination, calendarUrl: target.url };
+  try {
+    const saved = await ctx.event(destination);
+    if (saved.calendar.url === target.url && saved.url === destination &&
+        seriesParts(saved.data).event.uid === parts.event.uid) {
+      return { eventUrl: saved.url, calendarUrl: target.url };
+    }
+  } catch { /* The move may already be committed. */ }
+  throw new Error(uncertain);
 }
 
 const tools = [

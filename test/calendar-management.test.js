@@ -21,7 +21,7 @@ function fixture(t) {
   const writes = [];
   const ctx = {
     principalUrl: homeUrl + 'owner/', calendars: [home, work, tasks], homeUrl, writes,
-    event: async () => ({ url: eventUrl, calendar: home, etag: '"weekly-1"', data }),
+    event: async (url = eventUrl) => ({ url, calendar: url === eventUrl ? home : work, etag: '"weekly-1"', data }),
     allow: 'MKCALENDAR, PROPPATCH, MOVE',
     client: { fetchCalendars: async () => [{ ...home, displayName: 'Review' }] },
     request: async (url, init) => {
@@ -111,7 +111,7 @@ test('move is one conditional MOVE with no replace, no retry on 412', async t =>
   assert.equal(req.method, 'MOVE');
   assert.equal(req.url, eventUrl);
   assert.equal(req.headers.Destination, result.eventUrl);
-  assert.ok(result.eventUrl.startsWith(work.url));
+  assert.equal(result.eventUrl, work.url + 'weekly-1.ics');
   assert.equal(req.headers.Overwrite, 'F');
   assert.equal(req.headers['If-Match'], '"weekly-1"');
   ctx.reply = () => new Response(null, { status: 412 });
@@ -131,7 +131,7 @@ test('refuse unsupported methods, weak validators, invitations and unconfirmed s
     { data: data.replace('SUMMARY:', 'ATTENDEE:mailto:organizer@example.com\r\nSUMMARY:') },
     { data: data.replace('SUMMARY:', 'RRULE:FREQ=WEEKLY\r\nSUMMARY:') }
   ]) {
-    ctx.event = async () => ({ ...original, ...change });
+    ctx.event = async url => ({ ...original, ...change, url, calendar: url === eventUrl ? home : work });
     await assert.rejects(call('move-event', move));
   }
   assert.equal(ctx.writes.length, 0);
@@ -146,4 +146,58 @@ test('missing readback or a lost MOVE response does not cause retries or expose 
   await assert.rejects(call('move-event', move), error =>
     /not confirmed/.test(error.message) && !error.message.includes('sensitive provider details'));
   assert.deepEqual(ctx.writes.map(w => w.method), ['MKCALENDAR', 'MOVE']);
+});
+
+test('iCloud shard home and public calendar href identify the same account path', async t => {
+  const ctx = fixture(t);
+  ctx.homeUrl = 'https://p27-caldav.icloud.com/calendars/';
+  const publicHome = 'https://caldav.icloud.com/calendars/';
+  const visible = () => ctx.writes[0].url.replace(ctx.homeUrl, publicHome);
+  ctx.client.fetchCalendars = async () => [{ url: visible(), displayName: 'Review' }];
+  const created = await call('create-calendar', { name: 'Review', confirm: true });
+  assert.equal(created.calendarUrl, visible());
+  ctx.calendars = await ctx.client.fetchCalendars();
+  ctx.principalUrl = 'https://caldav.icloud.com/owner/';
+  ctx.client.fetchCalendars = async () => [{ url: visible(), displayName: 'Renamed' }];
+  ctx.reply = () => new Response('<D:multistatus xmlns:D="DAV:"><D:response><D:href>' + visible() +
+    '</D:href><D:propstat><D:prop><D:displayname/></D:prop><D:status>HTTP/1.1 200 OK</D:status>' +
+    '</D:propstat></D:response></D:multistatus>', { status: 207 });
+  await call('rename-calendar', { calendarUrl: visible(), name: 'Renamed', confirm: true });
+  assert.equal(ctx.writes[1].url, visible());
+  ctx.homeUrl = 'https://p27-caldav.icloud.com/other/calendars/';
+  await assert.rejects(call('rename-calendar', { calendarUrl: visible(), name: 'Other', confirm: true }));
+  assert.equal(ctx.writes.length, 2);
+});
+
+test('iCloud advertises MOVE on collections and rejects OPTIONS on event URLs', async t => {
+  const ctx = fixture(t);
+  const request = ctx.request;
+  let targetAllowed = false;
+  ctx.request = async (url, options) => {
+    if (options.method === 'OPTIONS') {
+      if (url === eventUrl) return new Response(null, { status: 400 });
+      if (url === work.url && !targetAllowed) return new Response(null, { headers: { Allow: 'GET' } });
+    }
+    return request(url, options);
+  };
+  await assert.rejects(call('move-event', move), /MOVE/);
+  assert.equal(ctx.writes.length, 0);
+  targetAllowed = true;
+  await call('move-event', move);
+  assert.equal(ctx.writes.length, 1);
+});
+
+test('a moved event needs a verified destination with the original UID', async t => {
+  const ctx = fixture(t);
+  const read = ctx.event;
+  ctx.event = async url => {
+    if (url === eventUrl) return read(url);
+    throw new Error('404');
+  };
+  await assert.rejects(call('move-event', move), /not confirmed/);
+  assert.equal(ctx.writes.length, 1);
+  ctx.event = async url => url === eventUrl ? read(url) :
+    { ...await read(url), data: data.replace('UID:weekly-1', 'UID:other') };
+  await assert.rejects(call('move-event', move), /not confirmed/);
+  assert.equal(ctx.writes.length, 2);
 });
