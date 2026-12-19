@@ -1,5 +1,9 @@
 # Changelog
 
+## [Daybook 1.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.1) — Claude Code plugin
+
+- Pin the read-only server to iCloud MCP 3.1.1 and refresh the npm lockfile. The five skills and permissions are unchanged.
+
 ## [3.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.1) — CLOUD calendar selection and dependency fixes
 
 - CLOUD `create-event` selects the first calendar that supports events when `calendarUrl` is omitted. An empty, unknown or incompatible URL now fails before any write, without echoing the URL (#73).

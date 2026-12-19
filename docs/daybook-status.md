@@ -1,10 +1,11 @@
 # Daybook distribution status
 
-Updated 2026-12-18. **Next step — validate the skills-only package in the [Claude directory portal](https://claude.ai/directory/manage/new/plugin).** Neither edition has been submitted to Anthropic. GitHub releases and directory approval are tracked separately.
+Updated 2026-12-19. **Next step — validate the skills-only package in the [Claude directory portal](https://claude.ai/directory/manage/new/plugin).** Neither edition has been submitted to Anthropic. GitHub releases and directory approval are tracked separately.
 
 ## Published on GitHub
 
-- [iCloud MCP 3.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.0) remains the server release on npm and the MCP Registry.
+- [iCloud MCP 3.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.1) remains the server release on npm and the MCP Registry.
+- [Daybook 1.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.1) updates the full Claude Code plugin to iCloud MCP 3.1.1. The standalone skills and ChatGPT downloads remain at 1.1.0.
 - [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) includes the Claude Code plugin, standalone skills for Claude Code and Codex, and a separate ChatGPT download. Codex discovered all five local skills. The maintainer confirmed the ChatGPT skills in ChatGPT. [CI](https://github.com/MrGo2/icloud-mcp/actions/runs/50267351400) checks the server and MCP Inspector.
 
 ## Claude directory handoff
@@ -14,7 +15,7 @@ Use repository `MrGo2/icloud-mcp` and select **Plugin bundle**. Keep the two sou
 | Priority | Branch | Plugin path in portal | Last checked commit | Status |
 | --- | --- | --- | --- | --- |
 | B · Daybook Skills | `daybook-skills` | `daybook-skills` | [a4843e8](https://github.com/MrGo2/icloud-mcp/tree/a4843e8/daybook-skills) | Local strict validation passed. Portal validation pending. |
-| A · Full Daybook | `daybook` | Leave blank (repository root) | [9d0ea5f](https://github.com/MrGo2/icloud-mcp/tree/9d0ea5f) | Last portal result 5/7. Organization verification requested. |
+| A · Full Daybook | `daybook` | Leave blank (repository root) | [efedbbd](https://github.com/MrGo2/icloud-mcp/tree/efedbbd) | Local strict validation passed. Previous portal result 5/7 on `9d0ea5f`. Organization verification requested. |
 
 ### B · Validate first
 
