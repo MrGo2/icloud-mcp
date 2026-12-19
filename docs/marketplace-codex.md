@@ -10,7 +10,7 @@ This Git marketplace is maintained by MrGo2. Use a recent Codex CLI with `codex 
 | `icloud-mcp` | The full local server (51 tools) without skills | Choose this only if you want write access. Tools can send messages and delete events. |
 | `daybook-skills` | The five skills without a server | Choose this if you already configured iCloud MCP in LOCAL mode. This leaves your existing server permissions unchanged. |
 
-Avoid duplicate servers and skills. Both bundled servers pin `mcp-icloud@3.1.1`, start in LOCAL mode, leave iCloud credentials blank and disable Drive. For cloud access, use the [standalone setup](../README.md#installation).
+Avoid duplicate servers and skills. Both bundled servers pin `mcp-icloud@3.1.2`, start in LOCAL mode, leave iCloud credentials blank and disable Drive. For cloud access, use the [standalone setup](../README.md#installation).
 
 ## Install
 

@@ -2,6 +2,8 @@
 
 Install from a local checkout with the [Antigravity CLI](https://antigravity.google/docs/plugins/). These are repository plugins. Google reviews partner submissions separately for its [Marketplace](https://antigravity.google/docs/marketplace/).
 
+The [published catalog](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.2/marketplace.json) lists the three [release ZIPs](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) and their SHA-256 checksums.
+
 ## Choose one setup
 
 Use macOS and run the commands from the repository root. The two plugins that start a server require Node.js 24 or later and npx on the Antigravity PATH. The first launch can download the pinned npm package. Grant access only to the Apple apps you plan to use.

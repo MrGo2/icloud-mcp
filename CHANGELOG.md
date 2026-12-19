@@ -1,5 +1,9 @@
 # Changelog
 
+## [Daybook 1.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) — Plugin runtime update
+
+- Pin Daybook and the full server plugins for Claude Code, Codex and Antigravity to iCloud MCP 3.1.2. The five skills and permission settings are unchanged.
+
 ## [3.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.2) — Tool descriptions and Safari retry safety
 
 - Clarify calendar selection, contact lookup, message targeting, mail operations and retry behavior across 20 standard tools and five optional iCloud Drive tools. Tool names and accepted arguments are unchanged.
