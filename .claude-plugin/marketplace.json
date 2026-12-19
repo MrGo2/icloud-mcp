@@ -1,0 +1,22 @@
+{
+  "name": "icloud-mcp",
+  "owner": { "name": "MrGo2" },
+  "metadata": { "description": "Choose one setup for Apple apps in Claude Code." },
+  "plugins": [
+    {
+      "name": "daybook-by-mrgo2",
+      "source": "./plugins/daybook-by-mrgo2",
+      "description": "Daybook for macOS. Five skills and a read-only local iCloud MCP server."
+    },
+    {
+      "name": "icloud-mcp",
+      "source": "./plugins/claude-icloud-mcp",
+      "description": "Full local iCloud MCP server for macOS, including writes and deletions. No skills."
+    },
+    {
+      "name": "daybook-skills",
+      "source": "./plugins/claude-daybook-skills",
+      "description": "Five skills for an existing local iCloud MCP server on macOS. No server included."
+    }
+  ]
+}

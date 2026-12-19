@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "icloud": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "mcp-icloud@3.1.1"],
+      "env": {
+        "USE_LOCAL_MODE": "true",
+        "READ_ONLY": "false",
+        "ICLOUD_DRIVE_ENABLED": "false"
+      }
+    }
+  }
+}
