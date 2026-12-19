@@ -1,0 +1,54 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "daybook-chatgpt",
+  "version": "1.1.0",
+  "description": "Five skills for planning your day, reviewing reminders and email, preparing for meetings and tracking replies.",
+  "author": {
+    "name": "Carlos Lorenzo",
+    "url": "https://github.com/MrGo2"
+  },
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Daybook Skills",
+        "shortDescription": "Plan your day and follow up",
+        "longDescription": "Turn an agenda, reminders or a set of messages into a short plan. Get a daily briefing, prepare for a meeting, review overdue tasks, triage incoming mail or find requests that may still need a reply. Daybook works with information you share in chat or compatible apps you already authorized. You can ask it to use only what you pasted or to review mail headers only. The skills request read operations. They do not install a server, grant account access, send replies or change your calendar. Connected app availability depends on your account and workspace.",
+        "developerName": "Carlos Lorenzo",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Using only the agenda and reminders I share, plan my day and flag any overlaps.",
+          "Which incoming messages need a reply? Check headers only.",
+          "Who might still owe me a reply to emails I sent last week?"
+        ],
+        "websiteURL": "https://github.com/MrGo2/icloud-mcp/tree/main/plugins/daybook-chatgpt",
+        "supportURL": "https://github.com/MrGo2/icloud-mcp/blob/main/plugins/daybook-chatgpt/SUPPORT.md",
+        "privacyPolicyURL": "https://github.com/MrGo2/icloud-mcp/blob/main/plugins/daybook-chatgpt/PRIVACY.md",
+        "termsOfServiceURL": "https://github.com/MrGo2/icloud-mcp/blob/main/plugins/daybook-chatgpt/TERMS.md",
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png"
+      },
+      "review": {
+        "prompts": [
+          "Make a daily briefing from the calendar and task list I provide. Do not call any connected apps.",
+          "Summarize the meeting invitation I pasted and tell me what I need to prepare.",
+          "Review my open reminders and separate overdue items from tasks with no due date.",
+          "Triage the messages I shared by who needs to act and when.",
+          "Which requests in my sent mail from this week might still be waiting for replies?"
+        ],
+        "commerce": false,
+        "commerce_description": "Daybook Skills is free and has no checkout, purchases or payment processing."
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First directory package for the five Daybook skills. Use shared material or authorized connected apps. No local server is required.",
+        "translations": {
+          "es-ES": {
+            "subtitle": "Organiza tu día y tus tareas",
+            "description": "Prepara una reunión, revisa recordatorios, ordena el correo por prioridad y detecta solicitudes pendientes de respuesta. Daybook utiliza la información que compartas en el chat o aplicaciones compatibles que ya hayas autorizado. Puedes limitar el análisis a lo que pegues o pedir que revise solo los encabezados del correo. Las cinco habilidades solicitan únicamente lecturas. No instalan un servidor, conceden acceso a cuentas, envían respuestas ni cambian el calendario. La disponibilidad de las aplicaciones depende de tu cuenta y espacio de trabajo."
+          }
+        }
+      }
+    }
+  }
+}
