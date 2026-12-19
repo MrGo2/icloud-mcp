@@ -87,7 +87,7 @@ Already using iCloud MCP in LOCAL mode? [Download five skills](https://github.co
 
 The mail skills may read message bodies. Ask for headers only to limit the review. Skills guide the assistant and leave server permissions unchanged. Use `READ_ONLY=true` for enforced read-only access.
 
-For a separate Claude Code setup, [Daybook 1.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.1) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
+For a separate Claude Code setup, [Daybook 1.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
 
 ## Upgrading to 3.1
 

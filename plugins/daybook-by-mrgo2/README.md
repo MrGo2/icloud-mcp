@@ -4,7 +4,13 @@ Prioritize email and plan your day with Mail, Calendar and Reminders on your Mac
 
 ## Getting started
 
-Use Claude Code on macOS with Node.js 24 or newer and npm on your PATH. The first installation needs access to the public npm registry for mcp-icloud 3.1.1 and its dependencies. To try a checkout, open the plugin folder containing this README. Run `npm ci --ignore-scripts` there, then `claude --plugin-dir .`. The server loads the installed package directly. Use `/mcp` to check that daybook connected. Grant macOS access only to the apps you intend to use. If access fails, check Privacy & Security in System Settings.
+In Claude Code 2.1.275 or later, install from the repository marketplace.
+
+```text
+/plugin install daybook-by-mrgo2 --marketplace MrGo2/icloud-mcp
+```
+
+Use Claude Code on macOS with Node.js 24 or newer and npm on your PATH. The first installation needs access to the public npm registry for mcp-icloud 3.1.2 and its dependencies. To try a checkout, open the plugin folder containing this README. Run `npm ci --ignore-scripts` there, then `claude --plugin-dir .`. The server loads the installed package directly. Use `/mcp` to check that daybook connected. Grant macOS access only to the apps you intend to use. If access fails, check Privacy & Security in System Settings.
 
 ## Try it
 
