@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="iCloud MCP">
+  <defs>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#008aed"/>
+      <stop offset=".48" stop-color="#235edc"/>
+      <stop offset="1" stop-color="#8250df"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#accent)"/>
+  <path fill="white" d="M151 354a88 88 0 0 1-13-175 119 119 0 0 1 232 18 79 79 0 0 1-9 157Z"/>
+  <g fill="none" stroke="#315cdd" stroke-width="25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m184 216-46 46 46 46m144-92 46 46-46 46"/>
+    <path d="m276 194-40 136"/>
+  </g>
+</svg>
