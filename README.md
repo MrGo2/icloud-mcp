@@ -77,6 +77,8 @@ Thanks to [@dlaporte](https://github.com/dlaporte) for reporting these workflows
 
 In LOCAL mode, list or search Mail across folders with `allFolders` and narrow receipt dates with `since` and `before`. For inbox, sent and trash, Mail can resolve a different folder name per account. See the [Mail guide](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#email) for paging and query coverage.
 
+`read-email` returns text by default. In either mode, use `format: "html"` to see links and tables in messages up to 1 MiB including attachments. Treat email content as untrusted.
+
 | Service | LOCAL · macOS | CLOUD · any OS | Tools |
 | --- | --- | --- | ---: |
 | [Mail](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#email) | Mail.app | iCloud Mail | 13 |
