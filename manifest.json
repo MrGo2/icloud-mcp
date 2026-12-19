@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mcp-icloud",
   "display_name": "iCloud MCP",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "Use Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari with Claude. Optional iCloud Drive search on macOS.",
   "long_description": "Connect Claude to seven Apple apps on macOS. The server offers 51 tools by default, or 28 in read-only mode.\n\nOptional iCloud Drive access is off by default. In LOCAL mode, choose specific folders to browse files, check availability and search indexed text with Spotlight. These four tools can reveal filenames and search matches.\n\nReading file contents requires separate permission and a working Swift toolchain. This fifth tool shares the full text of current local UTF-8 files (.txt, .md and .csv) up to 256 KiB in any authorized folder, even in read-only mode.\n\nLOCAL mode uses macOS apps and frameworks without an Apple password. CLOUD mode works across platforms with an app-specific password and supports only iCloud Mail, Calendar and Contacts.\n\nUse set-mode to switch backends. Restart the server after changing folder permissions or read-only settings.",
   "author": {
