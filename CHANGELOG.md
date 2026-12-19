@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.4.0 — Calendar planning, invitations and management (unreleased)
+## [3.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.4.0) — Calendar planning, invitations and management
 
 The [calendar overview](docs/calendar-3.4.md) documents three development milestones delivered together. The server registers 65 standard tools, including 36 available in read-only mode.
 
