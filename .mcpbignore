@@ -32,9 +32,10 @@ server.json
 # OS noise
 .DS_Store
 
-# Separate Claude plugin distribution
+# Separate plugin distributions
 plugins/
 .claude-plugin/
+.cursor-plugin/
 .agents/
 .antigravity-plugin/
 .worktrees/

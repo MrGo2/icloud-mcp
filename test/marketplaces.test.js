@@ -81,3 +81,19 @@ test('Antigravity editions match the same skills, runtime and permissions', () =
     checkPlugin('antigravity', name, 'plugins/antigravity-' + name, 'mcp_config.json');
   }
 });
+
+test('Cursor uses the same pinned Agent Plugins and permissions as Codex', () => {
+  const catalog = json('.cursor-plugin/marketplace.json');
+  assert.equal(catalog.name, 'icloud-mcp');
+  assert.deepEqual(catalog.plugins.map(p => p.name).sort(), ['daybook', 'icloud-mcp']);
+  for (const { name, source } of catalog.plugins) {
+    assert.equal(source, './plugins/codex-' + name);
+    const manifest = json(source + '/.cursor-plugin/plugin.json');
+    assert.equal(manifest.name, name);
+    assert.equal(manifest.version, json(source + '/plugin.json').version);
+    assert.equal(manifest.mcpServers, './mcp.json');
+    assert.equal(manifest.skills, name === 'daybook' ? './skills/' : undefined);
+    assert.ok(existsSync(resolve(root, source, manifest.logo)));
+    checkPlugin('codex', name, source, 'mcp.json');
+  }
+});
