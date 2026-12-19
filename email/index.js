@@ -404,7 +404,7 @@ const emailTools = [
     name: 'list-folders',
     outputSchema: listOutput('Mail folders'),
     title: 'List Mail Folders',
-    description: 'Lists all email folders',
+    description: 'List mail folder names and available account labels before searching or moving mail. Use the returned names with list-emails or search-emails. Use list-note-folders for Apple Notes.',
     inputSchema: {},
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleListFolders, 'list-folders')
