@@ -18,4 +18,4 @@ Use Claude Code with a working local iCloud MCP connection. Ask Claude to check 
 
 The skills request read operations through your existing connection. They do not change its permissions. Tool results can enter your Claude conversation. Mail reviews can include message bodies unless you request headers only. In that mode, sent messages provide provisional candidates because the summaries omit recipients. Always check coverage before relying on a missing reply.
 
-[Privacy](https://github.com/MrGo2/icloud-mcp/blob/main/PRIVACY.md) · [Support](https://github.com/MrGo2/icloud-mcp/issues) · [MIT license](LICENSE)
+[Privacy](https://github.com/MrGo2/icloud-mcp/blob/daybook-skills/daybook-skills/PRIVACY.md) · [Support](https://github.com/MrGo2/icloud-mcp/issues) · [MIT license](LICENSE)

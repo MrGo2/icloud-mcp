@@ -15,5 +15,11 @@
     "reminders",
     "macos",
     "icloud"
-  ]
+  ],
+  "displayName": "Daybook Skills by MrGo2",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/MrGo2/icloud-mcp/tree/daybook-skills/daybook-skills",
+  "supportUrl": "https://github.com/MrGo2/icloud-mcp/issues",
+  "privacyPolicyUrl": "https://github.com/MrGo2/icloud-mcp/blob/daybook-skills/daybook-skills/PRIVACY.md",
+  "termsOfServiceUrl": "https://github.com/MrGo2/icloud-mcp/blob/daybook-skills/daybook-skills/LICENSE"
 }
