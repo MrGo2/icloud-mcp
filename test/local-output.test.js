@@ -131,7 +131,11 @@ for (const d of DIRS) {
   tools.push(...mod[key]);
 }
 
-const LIST_TOOLS = tools.filter(t => t.outputSchema && t.name !== 'read-event').map(t => t.name);
+// Planning requires a time range. Invitations and management require CLOUD.
+// The dedicated calendar suites exercise these output schemas.
+const separate = new Set(['read-event', ...['planning', 'invitations', 'management']
+  .flatMap(name => require('../calendar/' + name).tools.map(tool => tool.name))]);
+const LIST_TOOLS = tools.filter(t => t.outputSchema && !separate.has(t.name)).map(t => t.name);
 
 (async () => {
   mode.setMode('local');

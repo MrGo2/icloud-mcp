@@ -53,6 +53,7 @@ const names = tools => tools.map(tool => tool.name).sort();
 test('#47 default, false and yes keep the normal registry', async t => {
   const normal = await start(t);
   const all = names(await normal.list());
+  assert.equal(all.length, 65);
   assert.ok(all.includes('delete-event'));
   assert.ok(all.includes('update-contact'));
   // Missing eventUrl reaches validation without invoking the deletion handler.
@@ -74,11 +75,14 @@ test('#47 read-only registration survives set-mode', async t => {
 
   async function checkRegistry(mode) {
     const listed = names(await server.list());
+    assert.equal(listed.length, 36);
     assert.deepEqual(listed, expected);
-    for (const read of ['get-attachment', 'read-event', 'get-photo']) {
+    for (const read of ['get-free-busy','find-free-slots','check-conflicts','suggest-meeting-times','get-calendar-summary',
+      'list-invitations','get-attendee-status','get-calendar-details','get-attachment', 'read-event', 'get-photo']) {
       assert.ok(listed.includes(read), read);
     }
-    for (const write of ['reply-email','save-draft','move-email','delete-email','flag-email','create-folder']) {
+    for (const write of ['add-attendees','remove-attendees','respond-invitation','move-event','rename-calendar','create-calendar',
+      'reply-email','save-draft','move-email','delete-email','flag-email','create-folder']) {
       assert.ok(names(all).includes(write) && !listed.includes(write), write);
     }
     for (const name of ['send-email', 'delete-event', 'create-contact', 'update-contact', 'mark-as-read',

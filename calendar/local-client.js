@@ -65,12 +65,23 @@ function jsonLiteral(data) {
     char === '\u2028' ? '\\u2028' : '\\u2029');
 }
 
+// Planning requires all overlapping occurrences. Calendar.app's list of
+// starts cannot establish that an interval is free.
+async function planningEvents(page, limit, execute = runJXA) {
+  const script = eventKitScript(page.start, page.end, !eventKitRequested, page, limit);
+  const result = JSON.parse(await execute(script));
+  if (result.requested) eventKitRequested = true;
+  if (result.status !== EK_FULL_ACCESS || result.missing?.length || !Array.isArray(result.events)
+      || result.events.length > limit) throw new Error('Incomplete EventKit schedule.');
+  return result.events;
+}
+
 /**
  * JXA that reads the window from EventKit. Occurrences of recurring events
  * are expanded; each carries its series' calendarItemIdentifier, which is
  * the Calendar.app `uid` that update-event and delete-event resolve.
  */
-function eventKitScript(now, future, request, page) {
+function eventKitScript(now, future, request, page, planningLimit) {
   return `
     ObjC.import('EventKit');
     ObjC.import('Foundation');
@@ -96,10 +107,12 @@ function eventKitScript(now, future, request, page) {
     }
 
     // A caller's window: only the named calendars, and its end is exclusive.
+    const planningLimit = ${asInt(planningLimit, 0)};
     const paged = ${asBool(Boolean(page))};
     const names = JSON.parse(${jsonLiteral((page && page.calendarNames) || null)});
     let calendars = $();
     let missing = [];
+    if (status === 3 && planningLimit && !store.calendarsForEntityType(T).count) throw new Error("No calendars");
     if (status === 3 && names) {
       calendars = $.NSMutableArray.alloc.init;
       const all = store.calendarsForEntityType(T);
@@ -165,10 +178,32 @@ function eventKitScript(now, future, request, page) {
       };
       const pred = store.predicateForEventsWithStartDateEndDateCalendars(nsDate(rangeStart), nsDate(rangeEnd), calendars);
       const evs = store.eventsMatchingPredicate(pred);
+      if (planningLimit && (!evs || evs.isNil() || evs.count > planningLimit)) throw new Error("Incomplete schedule");
       events = [];
       for (let i = 0; i < evs.count; i++) {
         const ev = evs.objectAtIndex(i);
+        if (planningLimit && Number(ev.status) === 3) continue;
         const start = toDate(ev.startDate);
+        if (planningLimit) {
+          const end = toDate(ev.endDate);
+          if (!start || !end || end < start) throw new Error("Invalid event");
+          if (start >= rangeEnd || (start < rangeStart && end <= rangeStart)) continue;
+          const allDay = isTrue(ev.isAllDay);
+          // Calendar.app may store the last second of the final day.
+          // Preserve an already exclusive midnight from other providers.
+          if (allDay && (end.getHours() || end.getMinutes() || end.getSeconds() || end.getMilliseconds())) {
+            end.setDate(end.getDate() + 1);
+          }
+          events.push({
+            id: ObjC.unwrap(ev.calendarItemIdentifier),
+            summary: ObjC.unwrap(ev.title) || '',
+            calendar: ObjC.unwrap(ev.calendar.title),
+            allDay, free: Number(ev.availability) === 1,
+            startDate: allDay ? icalDay(start) : start.toISOString(),
+            endDate: allDay ? icalDay(end) : end.toISOString()
+          });
+          continue;
+        }
         // Same window as the Calendar.app path: events starting inside it.
         if (!start || start < rangeStart || start > rangeEnd) continue;
         // A caller's window excludes its end, so adjacent windows share no event.
@@ -602,6 +637,7 @@ async function deleteEvent(eventId) {
 }
 
 module.exports = {
+  planningEvents,
   listEvents,
   listCalendars,
   createEvent,
