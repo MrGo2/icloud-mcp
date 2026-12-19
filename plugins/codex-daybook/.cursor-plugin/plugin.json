@@ -1,0 +1,14 @@
+{
+  "name": "daybook",
+  "displayName": "Daybook by MrGo2",
+  "version": "1.2.0",
+  "description": "Five read-only skills for planning your day, preparing for meetings, triaging mail, tracking replies and reviewing reminders on macOS. Requires Node.js 24 or newer.",
+  "author": { "name": "MrGo2" },
+  "homepage": "https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-cursor.md",
+  "repository": "https://github.com/MrGo2/icloud-mcp",
+  "license": "MIT",
+  "logo": "./.cursor-plugin/icon.png",
+  "keywords": ["daybook", "icloud", "macos", "mail", "calendar", "reminders", "productivity"],
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}
