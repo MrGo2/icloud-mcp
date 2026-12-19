@@ -43,6 +43,18 @@ Ask this in a new session.
 
 On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Calendar access when macOS prompts you.
 
+### Cline on macOS
+
+With Node.js 24 or newer and the [Cline CLI](https://github.com/cline/cline/blob/main/docs/cli/cli-reference.mdx) installed, run this command once from your project folder.
+
+```sh
+cline mcp add icloud --yes -- /usr/bin/env USE_LOCAL_MODE=true READ_ONLY=true npx -y mcp-icloud@3.4.0
+```
+
+This starts the server locally with 36 tools and no iCloud password. In a new Cline session, ask for the `icloud` server's `about` tool and check for version 3.4.0 in LOCAL mode. Approve macOS access only for the apps you need. Read-only tools can still return private data to your client.
+
+To uninstall, run `cline mcp remove icloud`. If you want write access, remove the entry and repeat the install command without `READ_ONLY=true`. This enables sending and deleting as well as reading.
+
 ## Plugin marketplaces on macOS
 
 Use a plugin instead of the standalone server above if you want a guided setup. Choose **one** edition per client. The server editions require Node.js 24 or newer and start with iCloud Drive disabled.
@@ -200,7 +212,7 @@ For other clients, use the same environment variables. See [installation and con
 
 ## Read-only mode
 
-Set `READ_ONLY=true` and restart the server to expose the default 27 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
+Set `READ_ONLY=true` and restart the server to expose 35 read-only tools plus `set-mode` by default. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
 
 To enable writes, remove `READ_ONLY` from the server environment and restart the client. Only the exact lowercase value `true` enables read-only mode.
 
