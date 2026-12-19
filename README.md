@@ -83,7 +83,12 @@ codex plugin marketplace add MrGo2/icloud-mcp
 codex plugin add daybook@icloud-mcp
 ```
 
-For **[Antigravity](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-antigravity.md)**, install a local plugin folder from a clone. The client guides cover alternatives, updates and removal. Restart the client and ask it to run `about` to confirm LOCAL mode before granting app access.
+For **[Cursor](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-cursor.md)**, choose Daybook or iCloud MCP in the Git marketplace. For **[Antigravity](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-antigravity.md)**, install a local plugin folder from a clone. Restart the client and ask it to run `about` to confirm LOCAL mode before granting app access.
+
+### Other installation options
+
+- **[Raycast on Mac](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-raycast.md)** can import a read-only [JSON configuration](https://raw.githubusercontent.com/MrGo2/icloud-mcp/main/docs/raycast-icloud.json).
+- **[Docker](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-docker.md)** can run the CLOUD backend in a local Linux container for Mail, Calendar and Contacts.
 
 ## Optional skills for macOS
 
