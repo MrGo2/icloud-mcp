@@ -1,6 +1,6 @@
 # Daybook distribution status
 
-Updated 2026-12-19. **Next step — review the skills-only listing, data handling and compliance in the [Claude directory portal](https://claude.ai/directory/manage/new/plugin).** Neither edition has been submitted to Anthropic. GitHub releases and directory approval are tracked separately.
+Updated 2026-12-19. [Daybook Skills by MrGo2](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory) is live in Claude’s directory as a community plugin. The full Daybook plugin still needs organization verification. Both are available separately through the Git marketplace.
 
 ## Published on GitHub
 
@@ -8,30 +8,41 @@ Updated 2026-12-19. **Next step — review the skills-only listing, data handlin
 - [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) updates the Claude Code, Codex and Antigravity plugins to iCloud MCP 3.4.0. The standalone skills and ChatGPT downloads remain at 1.1.0.
 - [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) includes the Claude Code plugin, standalone skills for Claude Code and Codex, and a separate ChatGPT download. Codex discovered all five local skills. The maintainer confirmed the ChatGPT skills in ChatGPT. [CI](https://github.com/MrGo2/icloud-mcp/actions/runs/50267351400) checks the server and MCP Inspector.
 
-## Claude directory handoff
+## Distribution channels
 
-Use repository `MrGo2/icloud-mcp` and select **Plugin bundle**. Keep the two source paths distinct.
+| Channel | Where to install or follow progress |
+| --- | --- |
+| Cursor | [Two plugins in the Git marketplace](marketplace-cursor.md). The public publisher application was submitted for review. |
+| Cline | [Read-only CLI setup](../README.md#cline-on-macos) and [marketplace submission](https://github.com/cline/mcp-marketplace/issues/5050). |
+| Codex | [Plugin catalog](marketplace-codex.md) or [standalone configuration](configuration.md#read-only-codex-setup). |
+| ChatGPT | [Five standalone skills](../plugins/daybook-chatgpt). The directory ZIP is prepared. The public upload requires a verified developer identity. |
+| Raycast | [Mac import file and instructions](marketplace-raycast.md). |
+| Docker | [Local CLOUD image](marketplace-docker.md). The documented catalog submission repository is archived. |
+| OpenBot | [Apple apps update for review](https://github.com/openbot-hub/openbot/pull/34972). |
+| PlugMCP | [Verified listing](https://plugmcp.ai/mcp/mrgo2-icloud-mcp) and [catalog update](https://github.com/plugmcp-ai/awesome-mcp-servers/pull/53). Check the install pin and environment settings on cached pages. |
+| Glama | [Server and tools](https://glama.ai/mcp/servers/MrGo2/icloud-mcp). The [calendar ranking](https://glama.ai/mcp/best/calendar) refreshes separately. |
+| PulseMCP | [Direct submissions paused](https://www.pulsemcp.com/submit). The upstream [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.MrGo2%2Ficloud-mcp/versions/3.4.0) is live. |
 
-| Priority | Branch | Plugin path in portal | Last checked commit | Status |
+## Claude directory
+
+The two editions use separate sources in the same repository. Check existing [submissions](https://claude.ai/directory/manage) before creating a new one.
+
+| Edition | Branch | Plugin path | Last checked commit | Status |
 | --- | --- | --- | --- | --- |
-| B · Daybook Skills | `daybook-skills` | `daybook-skills` | [a4843e8](https://github.com/MrGo2/icloud-mcp/tree/a4843e8/daybook-skills) | Portal validation passed all seven checks on 2026-12-19. Five skills, no MCP server. |
-| A · Full Daybook | `daybook` | Leave blank (repository root) | [efedbbd](https://github.com/MrGo2/icloud-mcp/tree/efedbbd) | Local strict validation passed. Previous portal result 5/7 on `9d0ea5f`. Organization verification requested. |
+| Daybook Skills | `daybook-skills` | `daybook-skills` | [84657c6](https://github.com/MrGo2/icloud-mcp/tree/84657c6/daybook-skills) | Published as 1.1.0 after the security scan passed. Five skills for an existing LOCAL connection, no server. |
+| Full Daybook | `daybook` | Repository root | [c26a452](https://github.com/MrGo2/icloud-mcp/tree/c26a452) | Strict local validation passed for 1.2.0 with iCloud MCP 3.4.0. Awaiting publisher verification. |
 
-### B · Validate first
+The web validator passed the seven skills-only checks. Its five warnings concern the icon and four [listing fields](https://code.claude.com/docs/en/plugins-reference) that the directory reads and Claude Code ignores at runtime. All five skills are also available in the full edition.
 
-- [x] Open a new submission without replacing the full plugin draft. Enter both fields from row B. Confirm the detected name is `daybook-skills-by-mrgo2` and the reported commit matches the branch.
-- [x] Run **Validate**. The portal identified `daybook-skills-by-mrgo2` at the commit above. Directory lints and publisher checks passed. The only note concerned the icon. This is validation, not approval.
-- [ ] If eligible, review the listing, data handling and compliance declarations before submitting. Explain that users supply a working local iCloud MCP connection. The package contains five skills, an icon, manifest, README and license. It installs no server or dependencies.
-
-### A · Resume after organization verification
+### Full plugin after organization verification
 
 - [ ] Organization verification was still open on 2026-12-19. Check [Help and appeals](https://claude.ai/directory/manage/help) for the verification decision. Domain ownership was confirmed separately. Keep the verification TXT record in place.
-- [ ] Once Verified, revalidate row A. The four previous blockers covered local MCP, lockfile installation, restricted files and dependency declarations. Recheck the three additional findings about the lockfile, potential credential access and the server script. Record any remaining findings before submission.
+- [ ] Once Verified, revalidate the full plugin. The four previous blockers covered local MCP, lockfile installation, restricted files and dependency declarations. Recheck the three additional findings about the lockfile, potential credential access and the server script. Record any remaining findings before submission.
 - [ ] Check for duplicate listings and skill names before publishing both editions. Users with the full plugin already have the five skills.
 
 ## Repository marketplaces
 
-The [Claude Code](marketplace-claude.md), [Codex](marketplace-codex.md) and [Antigravity](marketplace-antigravity.md) packages are distributed separately from directory submissions. When changing skills, copy the five canonical skill folders from `plugins/daybook-by-mrgo2/skills/` into the other Daybook editions. Bump the affected plugin versions. Keep all runtime pins aligned with the published server version used by Daybook. Run `node --test test/marketplaces.test.js` before publishing.
+The [Claude Code](marketplace-claude.md), [Codex](marketplace-codex.md), [Cursor](marketplace-cursor.md) and [Antigravity](marketplace-antigravity.md) packages are distributed separately from directory submissions. When changing skills, copy the five canonical skill folders from `plugins/daybook-by-mrgo2/skills/` into the other LOCAL editions. The ChatGPT edition has separate instructions. Bump the affected plugin versions. Keep all runtime pins aligned with the published server version used by Daybook. Run `node --test test/marketplaces.test.js` before publishing.
 
 The Plugin marketplaces workflow validates each pull request. For Antigravity release assets, run the workflow manually from the intended commit with the target release tag. Attach the three ZIP files and marketplace.json from the resulting artifact to that release together. The workflow never publishes them automatically.
 
@@ -45,4 +56,16 @@ git diff --exit-code origin/main:plugins/daybook-by-mrgo2/skills origin/daybook:
 git diff --exit-code origin/daybook:skills origin/daybook-skills:daybook-skills/skills
 ```
 
-Run `claude plugin validate --profile directory --strict .` from each plugin folder in a clean checkout. Keep executable files and dependency manifests out of B. Use `daybook-v*` tags for Daybook releases. A `v*` tag starts the server release workflow.
+Run `claude plugin validate --profile directory --strict .` from each plugin folder in a clean checkout. Keep executable files and dependency manifests out of the skills-only edition. Use `daybook-v*` tags for Daybook releases. A `v*` tag starts the server release workflow.
+
+## OpenAI directory package
+
+Run the following from the repository root in a clean checkout to package the five ChatGPT skills for directory upload. Use a new archive, since adding files to an existing ZIP can leave stale entries.
+
+```sh
+mkdir -p dist/submissions
+git archive --format=zip --output=dist/submissions/daybook-skills-1.1.0.zip HEAD:plugins/daybook-chatgpt LICENSE plugin.json assets/icon.png skills
+unzip -Z1 dist/submissions/daybook-skills-1.1.0.zip
+```
+
+Expect one manifest, one icon, the MIT license and five SKILL.md files. This is separate from the [download for individual skill uploads](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/daybook-chatgpt-1.1.0.zip). Check the four public listing URLs and verify the developer identity before [uploading](https://developers.openai.com/plugins/deploy/submission). A [local MCP plugin](https://developers.openai.com/plugins/deploy/desktop-only) requires separate eligibility.

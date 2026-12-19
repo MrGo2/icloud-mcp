@@ -21,6 +21,22 @@ codex mcp add icloud -- npx -y mcp-icloud
 codex mcp get icloud
 ```
 
+#### Read-only Codex setup
+
+Use the [quick start](../README.md#quick-start) on a Mac. If you maintain `~/.codex/config.toml` by hand, the equivalent configuration is below. Update the existing entry if you already have one. Keep the same server name in both table headings.
+
+```toml
+[mcp_servers.icloud]
+command = "npx"
+args = ["-y", "mcp-icloud@3.4.0"]
+
+[mcp_servers.icloud.env]
+USE_LOCAL_MODE = "true"
+READ_ONLY = "true"
+```
+
+Run `codex mcp get icloud --json` locally and check that `transport.env.READ_ONLY` is the string `"true"`. A misplaced setting directly under `[mcp_servers.icloud]` can be ignored and leave write tools available. Keep the output private if your configuration contains credentials. Restart Codex and check that `send-email` and `delete-event` are absent.
+
 ### Claude Code
 
 ```bash

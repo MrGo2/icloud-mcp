@@ -1,4 +1,12 @@
-# Install from the iCloud MCP marketplace in Claude Code
+# iCloud MCP and Daybook for Claude
+
+## Add the skills from Claude's directory
+
+If you already have iCloud MCP running in LOCAL mode on your Mac, open [Daybook Skills by MrGo2](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory) and choose **Add**. This community plugin adds five skills. It starts no server and leaves your existing permissions unchanged. Ask Claude to run `about` and confirm LOCAL mode before using a skill.
+
+The Daybook bundle includes the same skills. Install only one copy.
+
+## Install from the Git marketplace in Claude Code
 
 This GitHub repository hosts the catalog. Use a current Claude Code release on macOS. The two server options require Node.js 24 or newer and npm with registry access. Grant macOS access only to apps you intend to use.
 
