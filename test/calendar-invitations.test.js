@@ -58,7 +58,7 @@ function fixture(t) {
         const href = isPrincipal ? 'mailto:' + state.self : state.owner;
         const xml = '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' +
           '<d:response><d:href>' + new URL(url).pathname + '</d:href><d:propstat><d:prop><' + prop +
-          '><d:href>' + href + '</d:href></' + prop + '></d:prop><d:status>HTTP/1.1 200 OK</d:status>' +
+          '><d:href xmlns:d="DAV:" preferred="1">' + href + '</d:href></' + prop + '></d:prop><d:status>HTTP/1.1 200 OK</d:status>' +
           '</d:propstat></d:response></d:multistatus>';
         return new Response(state.xml(xml), { status: 207 });
       }

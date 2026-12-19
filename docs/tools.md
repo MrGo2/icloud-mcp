@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Tools](tools.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-The server registers 51 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 28 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
+The server registers 65 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 36 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
 
 [Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only)
 
@@ -59,6 +59,12 @@ In LOCAL mode, pass an optional `account` name from `list-folders` to list, sear
 `send-email` sends immediately. Mail.app sends plain text and returns no message ID. CLOUD submits once over SMTP and returns a Message-ID only when SMTP accepts every recipient. Partial acceptance reports accepted and rejected counts without addresses or a Message-ID. **Do not resend** after partial acceptance. If a transport error leaves delivery unconfirmed, check delivery before retrying. SMTP acceptance does not guarantee delivery. By default the server then saves a copy with Bcc in Sent via IMAP. If filing fails, check Sent and **do not resend**. Disable filing if your provider already saves a copy.
 
 ## Calendar
+
+See the [3.4 calendar overview](calendar-3.4.md) for compatibility and verification details.
+
+- [Planning](calendar-planning.md) covers `get-free-busy`, `find-free-slots`, `check-conflicts`, `suggest-meeting-times` and `get-calendar-summary`.
+- [CLOUD invitations](calendar-invitations.md) covers `list-invitations`, `get-attendee-status`, `add-attendees`, `remove-attendees` and `respond-invitation`.
+- [CLOUD calendar management](calendar-management.md) covers `get-calendar-details`, `create-calendar`, `rename-calendar` and `move-event`.
 
 See [CLOUD calendar operations](calendar.md) for single occurrences, alerts, availability and status.
 
@@ -167,9 +173,9 @@ export ICLOUD_DRIVE_ALLOWED_PATHS='["/Users/yourname/Library/Mobile Documents/co
 
 Provide a JSON array of 1–16 absolute, canonical subdirectories of the default iCloud Drive folder. Shell shortcuts such as ~ are not expanded. Do not use a trailing slash, a symlink or the entire Drive. An invalid grant disables the whole module. Start with a narrowly scoped folder. Restart the server after changing or revoking grants. macOS permissions still apply.
 
-With Drive configured, the server registers 55 tools normally or 32 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
+With Drive configured, the server registers 69 tools normally or 40 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
 
-To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 56 and 33 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
+To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 70 and 41 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
 
 | Tool | Request | Response |
 | --- | --- | --- |

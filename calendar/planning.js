@@ -159,7 +159,7 @@ function tool(readSchedule, name, title, description, fields, result, output) {
   return {
     name, title, description, inputSchema,
     outputSchema: { ...interval.shape, timeZone: z.string(), ...result },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     handler: withErrorHandler(async args => {
       const data = await plan(schema.parse(args), readSchedule, output);
       return formatSuccess(JSON.stringify(data), data);

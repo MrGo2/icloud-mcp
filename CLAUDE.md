@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 51 tools by default, up to 5 extra Drive tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 51 tools by default* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 65 tools by default, up to 5 extra Drive tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 65 tools by default* | App-specific password |
 
 \* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, optional iCloud Drive, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (28 by default, 32 with Drive metadata, 33 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (36 by default, 40 with Drive metadata, 41 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -26,7 +26,7 @@ Use `set-mode` to switch between modes **without restarting**:
 | Service | Protocol | Tools |
 |---------|----------|-------|
 | **Email** | Mail.app (JXA and AppleScript) | 13 |
-| **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 6 |
+| **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript), nine CLOUD-only tools | 20 |
 | **Contacts** | Contacts framework (CNContactStore) | 9 |
 | **Reminders** | Reminders.app with optional EventKit reads | 7 |
 | **Notes** | Notes.app (AppleScript) | 5 |
@@ -139,7 +139,7 @@ icloud-mcp/
     └── error-handler.js
 ```
 
-## Tools (51 total by default)
+## Tools (65 total by default)
 
 ### Auth (3)
 - `about` - Server information
@@ -162,7 +162,8 @@ LOCAL list, search, read and mark accept `account` from `list-folders`. LOCAL li
 
 LOCAL sends plain text via Mail.app. CLOUD submits once using the login address or an authorized `ICLOUD_FROM_ADDRESS` and optional `ICLOUD_FROM_NAME`. Only full SMTP acceptance returns a Message-ID. Partial acceptance reports counts without recipient addresses. Never resend after partial acceptance. Check delivery before retrying an unconfirmed submission. Unless `ICLOUD_SAVE_TO_SENT=false`, IMAP APPEND saves a copy retaining Bcc. A filing warning after SMTP acceptance must never trigger resubmission.
 
-### Calendar (6)
+### Calendar (20)
+- Planning adds five reads. Invitations and calendar management add nine CLOUD tools. See docs/calendar-3.4.md.
 - `read-event` - CLOUD only. Use the event ref to retrieve details, attendees, alarms and recurrence exceptions.
 - CLOUD supports `query` on list, plus `alertMinutes`, `showAs` and `status` on create and update. See [calendar details](docs/calendar.md).
 - `list-events` - List upcoming events. LOCAL reads EventKit when the host has

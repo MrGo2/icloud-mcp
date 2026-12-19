@@ -3,6 +3,7 @@ const { XMLParser, XMLValidator } = require('fast-xml-parser');
 const { z } = require('zod');
 const { seriesParts } = require('./occurrence');
 const dav = require('./dav-access');
+const { verifyOwner } = require('./invitations-dav');
 const mode = require('../mode');
 const { withErrorHandler, formatSuccess } = require('../utils/error-handler');
 
@@ -137,7 +138,9 @@ async function checkPatch(response, url) {
 }
 
 async function rename(ctx, args) {
-  const { url } = calendar(ctx, args.calendarUrl);
+  const target = calendar(ctx, args.calendarUrl);
+  await verifyOwner(ctx, target);
+  const { url } = target;
   uniqueName(ctx, args.name);
   const caps = await capabilities(ctx, url);
   if (!caps.methods.includes('PROPPATCH')) throw new Error('PROPPATCH is not advertised.');
@@ -168,6 +171,9 @@ async function move(ctx, args) {
     !['vevent', 'vtimezone'].includes(c.name) || c.hasProperty('attendee') || c.hasProperty('organizer'))) {
     throw new Error('Only events without scheduling participants or methods can be moved.');
   }
+  if (!args.confirmVisibility) throw new Error('Confirm who can see the event in the destination calendar.');
+  await verifyOwner(ctx, origin);
+  await verifyOwner(ctx, target);
   const caps = await capabilities(ctx, source.url);
   if (!caps.methods.includes('MOVE')) throw new Error('MOVE is not advertised for this event.');
   const destination = target.url.replace(/\/?$/, '/') + randomUUID() + '.ics';
@@ -188,9 +194,10 @@ const tools = [
     'CLOUD only. Change the visible name of an existing event calendar for everyone sharing it. Confirm the current ref with list-calendars first. Returns the unchanged URL and verified new name.',
     { calendarUrl, name, confirm }, collection, rename),
   tool('move-event', 'Move Event',
-    'CLOUD only. Move an event without attendees or organizer to another calendar with a single server MOVE. Check destination sharing first. Returns a new eventUrl and invalidates the old ref. A recurring series moves in full.',
+    'CLOUD only. Move an event without attendees or organizer to another calendar with a single server MOVE. Confirm sharing first. Destination viewers may see private notes and alarms. Returns a new eventUrl and invalidates the old ref. A recurring series moves in full.',
     { eventUrl: z.string().min(1).describe('Exact event ref from list-events'),
       destinationCalendarUrl: calendarUrl.describe('Different destination ref from list-calendars with supportsEvents true'),
+      confirmVisibility: z.literal(true).describe('Only after the user approves visibility to destination viewers'),
       moveSeries: z.boolean().optional().describe('Only true when the user confirmed the entire series including overrides'), confirm },
     { eventUrl: z.string(), calendarUrl: z.string() }, move)
 ];

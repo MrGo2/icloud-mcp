@@ -384,7 +384,10 @@ const calendarTools = [
     inputSchema: {},
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":true},
     handler: withErrorHandler(handleListCalendars, 'list-calendars')
-  }
+  },
+  ...require('./planning').tools,
+  ...require('./invitations').tools,
+  ...require('./management').tools
 ];
 
 module.exports = {

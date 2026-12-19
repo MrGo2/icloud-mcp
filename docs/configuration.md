@@ -116,9 +116,9 @@ Set `READ_ONLY=true` in the server environment or its `.env` file and restart th
 
 | Registered tools on macOS | Standard | Read-only |
 |---|---:|---:|
-| Drive off (default) | 51 | 28 |
-| Drive browsing and indexed search | 55 | 32 |
-| Drive with the separate text reader available | 56 | 33 |
+| Drive off (default) | 65 | 36 |
+| Drive browsing and indexed search | 69 | 40 |
+| Drive with the separate text reader available | 70 | 41 |
 
 Read-only mode still permits authorized file reads. Keep `ICLOUD_DRIVE_READ_TEXT` off to prevent the client from receiving file contents through Drive.
 

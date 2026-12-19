@@ -82,6 +82,8 @@ function buildServer() {
 LOCAL (default, macOS only) drives the native apps via AppleScript.
 CLOUD uses the iCloud protocols and needs an app-specific password.
 
+Calendar planning uses EventKit in LOCAL and CalDAV in CLOUD. Invitations and calendar management require CLOUD. Confirm scheduling changes before calling a tool that may notify people.
+
 Reminders, Notes, Messages, Safari and optional Drive tools are LOCAL only: calling them in CLOUD
 mode returns an error. Use set-mode to switch without restarting.${config.READ_ONLY ? `
 

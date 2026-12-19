@@ -20,11 +20,14 @@ function fixture(t) {
   t.mock.method(mode, 'isLocalMode', () => false);
   const writes = [];
   const ctx = {
-    calendars: [home, work, tasks], homeUrl, writes,
+    principalUrl: homeUrl + 'owner/', calendars: [home, work, tasks], homeUrl, writes,
     event: async () => ({ url: eventUrl, calendar: home, etag: '"weekly-1"', data }),
     allow: 'MKCALENDAR, PROPPATCH, MOVE',
     client: { fetchCalendars: async () => [{ ...home, displayName: 'Review' }] },
     request: async (url, init) => {
+      if (init.method === 'PROPFIND') return new Response('<D:multistatus xmlns:D="DAV:"><D:response><D:href>' +
+        url + '</D:href><D:propstat><D:prop><D:owner><D:href>/owner/</D:href></D:owner></D:prop>' +
+        '<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>', { status: 207 });
       if (init.method === 'OPTIONS') return new Response(null, {
         headers: { Allow: ctx.allow, DAV: '1, calendar-access' }
       });
@@ -43,7 +46,7 @@ async function call(name, args) {
   return z.object(tool.outputSchema).parse(result.structuredContent);
 }
 
-const move = { eventUrl, destinationCalendarUrl: work.url, confirm: true };
+const move = { confirmVisibility: true, eventUrl, destinationCalendarUrl: work.url, confirm: true };
 const rename = { calendarUrl: home.url, name: 'Review', confirm: true };
 
 test('CLOUD only, explicit consent, and no untrusted or non-event targets', async t => {
@@ -53,6 +56,10 @@ test('CLOUD only, explicit consent, and no untrusted or non-event targets', asyn
   assert.equal(dav.connect.mock.callCount(), 0);
   mode.isLocalMode.mock.mockImplementation(() => false);
   await assert.rejects(call('move-event', { ...move, confirm: false }));
+  await assert.rejects(call('move-event', { ...move, confirmVisibility: false }));
+  ctx.principalUrl = homeUrl + 'other/';
+  await assert.rejects(call('move-event', { ...move, moveSeries: true }), /owned/);
+  await assert.rejects(call('rename-calendar', rename), /owned/);
   for (const url of [tasks.url, home.url, homeUrl + 'typo/']) {
     await assert.rejects(call('move-event', { ...move, destinationCalendarUrl: url }));
   }
