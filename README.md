@@ -125,7 +125,7 @@ Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md
 
 Use Calendar.app on macOS in LOCAL mode or connect to iCloud Calendar over CalDAV in CLOUD mode. Start with `list-calendars`, then use `list-events` to find an event and its reference. In CLOUD mode, `read-event` shows attendees, alarms and changes to a recurring series. See [how to edit one occurrence](docs/calendar.md) before changing a series.
 
-[Plan a meeting](docs/calendar-planning.md) across your accessible calendars in either mode. In CLOUD, [review invitations](docs/calendar-invitations.md) or [manage calendars](docs/calendar-management.md). Scheduling changes can notify other people. Check the participants and confirm the change before proceeding.
+[Plan a meeting](docs/calendar-planning.md) across your accessible calendars in either mode. In CLOUD, [review invitations](docs/calendar-invitations.md) or [manage calendars](docs/calendar-management.md). Choose email mode for Inbox invitations or to send a meeting request through iCloud Mail. Scheduling changes can notify other people. Check the participants and confirm the change before proceeding.
 
 ### Try these prompts
 

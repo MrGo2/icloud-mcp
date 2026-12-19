@@ -174,6 +174,7 @@ async function move(ctx, args) {
   }
   let parts;
   try { parts = seriesParts(source.data); } catch { throw new Error('Cannot safely identify one event.'); }
+  require('./itip-roster').requireUnmanaged(parts.event.component);
   if (parts.recurring && args.moveSeries !== true) throw new Error('Confirm moving the whole series with moveSeries.');
   if (parts.calendar.hasProperty('method') || parts.calendar.getAllSubcomponents().some(c =>
     !['vevent', 'vtimezone'].includes(c.name) || c.hasProperty('attendee') || c.hasProperty('organizer'))) {

@@ -508,6 +508,15 @@ const veventOf = ics => new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent
   const change = () => cloud.updateEvent(eventUrl, { recurrence: monthly.recurrence });
   const remove = () => cloud.deleteEvent(eventUrl, { deleteSeries: true });
   await cloud.createEvent(monthly);
+  await check('email invitations must be cancelled before update or delete', async () => {
+    const count = writes.length;
+    icsSent.push(lastIcs().replace('END:VEVENT', 'X-MCP-ITIP-ATTENDEE:guest@example.com\r\nEND:VEVENT'));
+    try {
+      await rejects(change, /Remove email attendees/);
+      await rejects(remove, /Remove email attendees/);
+      assert(writes.length === count);
+    } finally { icsSent.pop(); }
+  });
   const floating = 'FREQ=DAILY;UNTIL=20261228T100000';
   await check('#51 timed UNTIL requires UTC, all-day UNTIL remains date-only', async () => {
     for (const [rule, allDay] of [[floating + 'Z', false], ['FREQ=DAILY;UNTIL=20261228', true]]) {

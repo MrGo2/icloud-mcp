@@ -5,7 +5,7 @@
 The [calendar overview](docs/calendar-3.4.md) documents three development milestones delivered together. The server registers 65 standard tools, including 36 available in read-only mode.
 
 - **3.2** adds availability, free slots, conflicts, ranked suggestions and summaries through EventKit and CalDAV.
-- **3.3** adds CLOUD invitation and attendee queries plus confirmed scheduling changes for individual events.
+- **3.3** adds CLOUD invitation and attendee queries plus confirmed scheduling changes for individual events. Explicit iTIP email mode supports requests, cancellations and Inbox replies through iCloud Mail.
 - **3.4** adds CLOUD calendar details, creation, renaming and conditional event moves. Calendar deletion is excluded.
 
 ## [Daybook 1.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) — Plugin runtime update

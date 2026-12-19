@@ -17,6 +17,13 @@ const change = {
   etag: tag.describe('Current quoted strong ETag returned by get-attendee-status. Refresh after every change.'),
   confirmScheduling: z.literal(true).describe('Set true only after explicit approval of this change and possible server notifications to participants.')
 };
+const transport = z.enum(['caldav', 'email']).optional().describe('Default caldav. Choose email explicitly for iTIP over iCloud Mail. Never retry automatically using another transport.');
+const messageUid = z.number().int().positive().max(4294967295).optional().describe('Inbox UID from search-emails, only with transport=email.');
+const mailOrganizer = {
+  transport,
+  organizerEmail: email.optional().describe('Authenticated iCloud email, required for email mode and the first CalDAV invitation.'),
+  confirmExternalMailbox: z.literal(true).optional().describe('Only when the user confirms the Apple alias belongs to a separate external mailbox.')
+};
 const attendees = z.array(email).min(1).max(50).describe('One to 50 distinct plain email addresses, without names or mailto prefixes.');
 const date = z.iso.datetime({ offset: true }).describe('ISO 8601 date and time with Z or numeric UTC offset.');
 
@@ -30,7 +37,21 @@ function tool(name, title, description, inputSchema, run, { write = false, outpu
         check(!mode.isLocalMode(), 'This tool requires cloud mode.');
         const args = schema.safeParse(input);
         check(args.success, 'Invalid parameters. Check the event reference, dates and any required confirmation or ETag.');
-        const result = await run(await dav.connect(), args.data);
+        const mail = args.data.transport === 'email';
+        let result;
+        if (mail && (name === 'get-attendee-status' || name === 'respond-invitation')) {
+          check(args.data.messageUid && !args.data.eventUrl && !args.data.etag, 'Use only the Inbox messageUid for an email invitation.');
+          const reply = require('./itip-reply');
+          if (write) {
+            check(args.data.requestToken && args.data.organizerEmail, 'Preview the invitation with get-attendee-status and confirm the organizer.');
+            result = await reply.respond(args.data);
+          } else result = await reply.inspect(args.data);
+        } else {
+          check(!args.data.messageUid && !args.data.requestToken &&
+            (name === 'list-invitations' || (args.data.eventUrl && (!write || args.data.etag))),
+          'Use the event URL and current ETag for calendar changes.');
+          result = await run(await dav.connect(), args.data);
+        }
         return formatSuccess(JSON.stringify(result, null, 2), outputSchema ? result : undefined);
       } catch (error) {
         return formatError(error instanceof SchedulingError ? error :
@@ -42,9 +63,9 @@ function tool(name, title, description, inputSchema, run, { write = false, outpu
 
 function status(resource) {
   const { url, data, etag } = resource;
-  const { uid, summary, start, timeZone, status, organizer, attendees, changedOccurrences } = readDetails(data, url);
+  const { uid, summary, start, timeZone, status, organizer, attendees, changedOccurrences, transport } = readDetails(data, url);
   return {
-    eventUrl: url, etag, uid, summary, start, timeZone, status, organizer, attendees,
+    eventUrl: url, etag, transport: transport || 'caldav', uid, summary, start, timeZone, status, organizer, attendees,
     changedOccurrences: changedOccurrences.map(({ start, organizer, attendees }) => ({ start, organizer, attendees }))
   };
 }
@@ -59,7 +80,7 @@ async function list(ctx, args) {
     if (calendar.components?.length && !calendar.components.includes('VEVENT')) continue;
     for (const resource of await ctx.query(calendar, start, end)) {
       const { organizer, attendees, status: state, ...event } = status(resource);
-      if (!organizer || self.has(address(organizer.address)) || state === 'cancelled') continue;
+      if (event.transport === 'email' || !organizer || self.has(address(organizer.address)) || state === 'cancelled') continue;
       const pending = attendees.filter(person => self.has(address(person.address)) &&
         (person.response || 'NEEDS-ACTION').toUpperCase() === 'NEEDS-ACTION');
       if (pending.length) {
@@ -146,6 +167,10 @@ async function save(ctx, args, action) {
     component.getFirstPropertyValue('status')?.toUpperCase() !== 'CANCELLED',
   'Scheduling changes require a single active, non-recurring calendar event.');
   await verifyCalendar(ctx, resource.calendar);
+  if (args.transport === 'email') {
+    return require('./itip-organizer').saveEmail(ctx, resource, calendar, event, args, action);
+  }
+  require('./itip-roster').requireUnmanaged(component);
   editParticipants(component, await identities(ctx), args, action);
   // RFC 6638 §3.2.5 leaves scheduling revision management to the server.
   const body = calendar.toString() + '\r\n';
@@ -160,21 +185,24 @@ async function save(ctx, args, action) {
 
 const tools = [
   tool('get-attendee-status', 'Get Attendee Status',
-    'Reads organizer, attendee addresses, roles, RSVP requests and recorded responses for one cloud event, including changed occurrences. Returns the current ETag for scheduling changes. A recorded status does not confirm notification delivery.',
-    eventRef, async (ctx, args) => status(await ctx.event(args.eventUrl))),
+    'Reads organizer, attendee addresses, roles, RSVP requests and recorded responses for one cloud event, including changed occurrences. Returns the current ETag for scheduling changes. For an Inbox invitation use transport=email and messageUid instead of eventUrl to preview the sender, dates and requestToken without replying.',
+    { transport, messageUid, eventUrl: eventRef.eventUrl.optional() }, async (ctx, args) => status(await ctx.event(args.eventUrl))),
   tool('list-invitations', 'List Invitations',
-    'Lists pending invitations stored in cloud calendars for your CalDAV addresses in a window up to 90 days. Returns up to 100 event references and matching attendees. Checks the master event only and excludes cancelled meetings and invitations you organized. Does not read the scheduling inbox.',
+    'Lists pending invitations stored in cloud calendars for your CalDAV addresses in a window up to 90 days. Returns up to 100 event references and matching attendees. Checks the master event only and excludes cancelled meetings and invitations you organized. For email invitations use search-emails followed by get-attendee-status with the Inbox UID.',
     { start: date, end: date }, list, { outputSchema: listOutput('Pending cloud calendar invitations') }),
   tool('add-attendees', 'Add Attendees',
-    'Invites new email addresses to one non-recurring cloud event you organize. Read get-attendee-status first. After confirmation the server may notify participants and share event details. Requires automatic scheduling. Reports save status only.',
-    { ...change, attendees, organizerEmail: email.optional().describe('Your CalDAV email address. Required when adding the first organizer to an event.') },
+    'Invites new email addresses to one non-recurring cloud event you organize. Read get-attendee-status first. After confirmation the server may notify participants and share event details. For email mode use transport=email, one recipient and organizerEmail. The MCP tracks guests separately from native attendees. Confirm before sending.',
+    { ...change, attendees, ...mailOrganizer },
     (ctx, args) => save(ctx, args, 'add'), { write: true }),
   tool('remove-attendees', 'Remove Attendees',
-    'Removes selected invitees from one non-recurring cloud event you organize. Read get-attendee-status first. After confirmation the server may send cancellations or updates to participants. Requires automatic scheduling. Reports save status only.',
-    { ...change, attendees }, (ctx, args) => save(ctx, args, 'remove'), { write: true }),
+    'Removes selected invitees from one non-recurring cloud event you organize. Read get-attendee-status first. After confirmation the server may send cancellations or updates to participants. For email mode use transport=email, one recipient and organizerEmail. The MCP tracks guests separately from native attendees. Confirm before sending.',
+    { ...change, attendees, ...mailOrganizer }, (ctx, args) => save(ctx, args, 'remove'), { write: true }),
   tool('respond-invitation', 'Respond to Invitation',
-    'Changes your own recorded response on one non-recurring cloud invitation. Read get-attendee-status first. After confirmation the server may notify the organizer. Requires automatic scheduling. Reports save status only.',
-    { ...change, attendeeEmail: email.describe('Your invited CalDAV email address.'),
+    'Respond to one cloud invitation after preview and user approval. CalDAV uses eventUrl and etag. For Inbox mail supply transport=email, messageUid, requestToken and organizerEmail. Sends a reply without changing your calendar.',
+    { ...change, transport, messageUid, eventUrl: eventRef.eventUrl.optional(), etag: change.etag.optional(),
+      organizerEmail: email.optional().describe('Confirmed email request organizer.'),
+      requestToken: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('Exact token from the email preview.'),
+      attendeeEmail: email.describe('Your invited CalDAV email address.'),
       response: z.enum(['accepted', 'tentative', 'declined']).describe('Your new participation status.') },
     (ctx, args) => save(ctx, args, 'respond'), { write: true })
 ];
