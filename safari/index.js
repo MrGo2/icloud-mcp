@@ -94,12 +94,12 @@ const safariTools = [
   {
     name: 'close-safari-tab',
     title: 'Close Safari Tab',
-    description: 'Closes a Safari tab',
+    description: 'Close a Safari tab on macOS (LOCAL). Check list-safari-tabs immediately before closing because indices can change. Omitting tabIndex closes the current tab of the front window regardless of windowIndex. Unsaved input may be lost. Returns confirmation. Do not retry blindly.',
     inputSchema: {
       windowIndex: z.number().int().min(0).optional().describe('Window index (0-based, default: 0 for front window)'),
       tabIndex: z.number().int().min(0).optional().describe('Tab index to close (0-based). If omitted, closes the current tab.')
     },
-    annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false},
+    annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false},
     handler: async ({ windowIndex = 0, tabIndex }) => {
       const modeError = requireLocalMode('close-safari-tab');
       if (modeError) return modeError;

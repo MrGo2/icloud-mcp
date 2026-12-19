@@ -91,6 +91,10 @@ Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md
 
 **Optional iCloud Drive on macOS** adds four read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](docs/tools.md#icloud-drive-optional-local-only).
 
+### Apple Calendar and iCloud Calendar
+
+Use Calendar.app on macOS in LOCAL mode or connect to iCloud Calendar over CalDAV in CLOUD mode. Start with `list-calendars`, then use `list-events` to find an event and its reference. In CLOUD mode, `read-event` shows attendees, alarms and changes to a recurring series. See [how to edit one occurrence](docs/calendar.md) before changing a series.
+
 ### Try these prompts
 
 - **Mail in CLOUD** — “Find invoices with attachments across all folders from last month. List the senders and filenames.”

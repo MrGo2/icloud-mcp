@@ -91,7 +91,7 @@ const messagesTools = [
     name: 'list-chats',
     outputSchema: listOutput('Recent conversations'),
     title: 'List Chats',
-    description: 'List recent iMessage/SMS conversations, most recent first. Use `since` to get only the conversations active after a date (e.g. the last 7 days).',
+    description: 'List recent iMessage and SMS conversations on macOS (LOCAL, requires imsg), newest first. Use since to restrict results to chats active on or after a date. Pass a chat ID to read-messages for its history.',
     inputSchema: {
       limit: z.number().int().min(1).max(1000).optional().describe('Maximum number of conversations to return (default 20)'),
       since: z.string().refine(v => !Number.isNaN(Date.parse(v)), 'since must be an ISO 8601 date')
@@ -117,7 +117,7 @@ const messagesTools = [
   {
     name: 'read-messages',
     title: 'Read Messages',
-    description: 'Read message history for a specific iMessage/SMS conversation',
+    description: 'Read recent iMessage or SMS history on macOS (LOCAL). Get the chat ID from list-chats first. Requires imsg and Full Disk Access to read the Messages database.',
     inputSchema: {
       chatId: z.number().int().describe('Chat ID (rowid from list-chats)'),
       limit: z.number().int().min(1).max(500).optional().describe('Number of messages (default 20)'),
@@ -169,9 +169,9 @@ const messagesTools = [
   {
     name: 'react-message',
     title: 'React To Message',
-    description: 'Send a tapback reaction (love, like, dislike, laugh, emphasis, question)',
+    description: 'Send a Tapback in Messages on macOS (LOCAL, requires imsg). Get chatId from list-chats and check recent context with read-messages. imsg selects the target within the chat. You cannot specify a message ID. The reaction is visible to others and repeating it can change the reaction. Use send-message for a text reply.',
     inputSchema: {
-      chatId: z.number().int().describe('Chat ID'),
+      chatId: z.number().int().describe('Conversation ID from list-chats'),
       type: z.enum(['love', 'like', 'dislike', 'laugh', 'emphasis', 'question']).describe('Reaction type')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
