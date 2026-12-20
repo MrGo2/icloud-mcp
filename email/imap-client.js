@@ -117,23 +117,56 @@ function parseMessageChunks(chunks, html = false) {
   return parseMessage(Buffer.concat(chunks), html);
 }
 
+// iCloud can return a small message's UID for a UID + LARGER search.
+// Fetch RFC822.SIZE without the body and require one unambiguous matching UID.
+function checkHtmlSize(imap, id) {
+  return new Promise((resolve, reject) => {
+    let messages = 0;
+    let rows = 0;
+    let attrs;
+    const request = imap.fetch(id, { size: true, markSeen: false });
+    request.once('error', reject);
+    request.on('message', msg => {
+      messages++;
+      msg.once('error', reject);
+      msg.on('attributes', row => { rows++; attrs = row; });
+    });
+    request.once('end', () => {
+      if (!messages) return reject(new Error('Email not found: ' + id));
+      if (messages !== 1 || rows !== 1 || attrs?.uid !== id ||
+          !Number.isSafeInteger(attrs.size) || attrs.size <= 0) {
+        return reject(new Error('Cannot verify the message size. Use format "text" instead.'));
+      }
+      if (attrs.size > HTML_MAX_BYTES) return reject(new Error(HTML_SIZE_ERROR));
+      resolve();
+    });
+  });
+}
+
 async function readParsedEmail(uid, folder = 'inbox', html = false) {
   const id = uidNumber(uid);
   const mailbox = getFolderName(folder);
   const chunks = await withImap(async imap => {
     await call(imap, 'openBox', mailbox, true);
-    if (html && (await call(imap, 'search', [['UID', id], ['LARGER', HTML_MAX_BYTES]])).length) {
-      throw new Error(HTML_SIZE_ERROR);
-    }
+    if (html) await checkHtmlSize(imap, id);
     return new Promise((resolve, reject) => {
       const parts = [];
+      let bytes = 0;
       const request = imap.fetch(id, { bodies: '', markSeen: false });
       request.once('error', reject);
       request.on('message', msg => {
         msg.once('error', reject);
         msg.on('body', stream => {
           stream.once('error', reject);
-          stream.on('data', chunk => parts.push(chunk));
+          stream.on('data', chunk => {
+            if (html) {
+              // Drain but never retain bytes beyond the cap if the advertised size was wrong.
+              if (bytes > HTML_MAX_BYTES) return;
+              bytes += chunk.length;
+              if (bytes > HTML_MAX_BYTES) return reject(new Error(HTML_SIZE_ERROR));
+            }
+            parts.push(chunk);
+          });
         });
       });
       request.once('end', () => {
