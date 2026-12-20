@@ -31,7 +31,7 @@ function offline(t) {
           if (options.bodies !== undefined) {
             const stream = new EventEmitter();
             msg.emit('body', stream);
-            stream.emit('data', state.raw || source);
+            for (const chunk of state.chunks || [state.raw || source]) stream.emit('data', chunk);
             stream.emit('end');
           }
           const attrs = { uid, flags: [], date: new Date(1700000000000 + uid * 1000) };
@@ -39,7 +39,9 @@ function offline(t) {
             attrs.struct = [{ type: 'mixed' }, [{ type: 'text' }]];
             if (uid === 1) attrs.struct.push([{ disposition: { type: 'ATTACHMENT' } }]);
           }
-          msg.emit('attributes', attrs);
+          if (options.size) attrs.size = (state.raw || source).length;
+          const rows = options.size && state.sizeRows ? state.sizeRows : [attrs];
+          for (const row of rows) msg.emit('attributes', row);
           msg.emit('end');
         }
         request.emit('end');
@@ -60,6 +62,7 @@ function offline(t) {
     });
     this.search = (criteria, done) => {
       state.searches.push([folder, criteria]);
+      // iCloud returned the UID even for small messages with UID + LARGER.
       done(null, criteria[0][0] === 'UID'
         ? criteria[0].slice(1).filter(id => id !== state.missing)
         : Array.from({ length: 53 }, (_, i) => i + 1));
@@ -186,6 +189,53 @@ test('#59 parsed mail preserves threading and binary attachment, readEmail retur
   state.fetchError = true;
   await assert.rejects(cloud.listEmailsPage('inbox', 1, 0), /fetch failed/);
   assert.equal(state.closed, 4);
+});
+
+test('CLOUD HTML reads use RFC822.SIZE and reject oversized messages before fetching bodies', async t => {
+  const state = offline(t);
+  state.raw = Buffer.from('Content-Type: text/html; charset=iso-8859-1\r\n\r\n<table>café</table>', 'latin1');
+  const email = await cloud.readEmail('7', 'inbox', true);
+  assert.equal(email.html, '<table>café</table>');
+  const sizeRead = ['INBOX', 7, { size: true, markSeen: false }];
+  assert.deepEqual(state.reads, [sizeRead, ['INBOX', 7, { bodies: '', markSeen: false }]]);
+  state.raw = Buffer.alloc(1048577);
+  await assert.rejects(cloud.readEmail('7', 'inbox', true), /1 MiB/);
+  assert.deepEqual(state.searches, []);
+  assert.deepEqual(state.reads.slice(2), [sizeRead]);
+  assert.equal(state.closed, 2);
+  state.missing = 8;
+  await assert.rejects(cloud.readEmail('8', 'inbox', true), /not found/i);
+  state.raw = Buffer.from('Content-Type: text/plain\r\n\r\nplain only');
+  const plain = await cloud.readEmail('7', 'inbox', true);
+  assert.equal(plain.text, 'plain only');
+  assert.equal(plain.html, '');
+  await assert.rejects(cloud.parseMessageChunks([Buffer.alloc(1048577)], true), /1 MiB/);
+});
+
+test('CLOUD HTML reads fail closed on unverifiable size and limit actual bytes across chunks', async t => {
+  const state = offline(t);
+  const row = { uid: 7, size: source.length };
+  for (const rows of [[], [row, row], [{ ...row, uid: 8 }], [{ uid: 7 }], [{ ...row, size: 0 }]]) {
+    state.sizeRows = rows;
+    await assert.rejects(cloud.readEmail('7', 'inbox', true), /verify.*size/i);
+  }
+  state.fetchError = true;
+  await assert.rejects(cloud.readEmail('7', 'inbox', true), /fetch failed/);
+  assert.ok(state.reads.every(([, , options]) => options.size && options.bodies === undefined));
+  state.fetchError = false;
+  state.sizeRows = [row];
+  const large = Buffer.alloc(1048577);
+  state.chunks = [large.subarray(0, 1048576), large.subarray(1048576)];
+  await assert.rejects(cloud.readEmail('7', 'inbox', true), /1 MiB/);
+});
+
+test('HTML reads do not turn a separate plain-text footer into markup', async t => {
+  const state = offline(t);
+  state.raw = Buffer.from(['Content-Type: multipart/mixed; boundary=x', '', '--x', 'Content-Type: text/html',
+    '', '<b>example</b>', '--x', 'Content-Type: text/plain', '', 'footer', '--x--', ''].join('\r\n'));
+  const { html, text } = await cloud.readEmail('7', 'inbox', true);
+  assert.ok(html.includes('<b>example</b>') && !html.includes('footer'));
+  assert.ok(text.includes('footer'));
 });
 
 test('#60 literal folders survive alias collisions and omitted LIST parents', async t => {

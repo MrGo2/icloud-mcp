@@ -3,6 +3,11 @@ const os = require('node:os');
 const path = require('node:path');
 const parseAddresses = require('nodemailer/lib/addressparser');
 
+const READ_SOURCE = `
+      const source = m.source();
+      if (!source) throw new Error('Mail source unavailable. Download this message in Mail first.');
+`;
+
 function addressList(value) {
   if (!value) return [];
   const entries = [].concat(value).flatMap(line => parseAddresses(line, { flatten: true }));
@@ -101,11 +106,7 @@ function localActions({ jxa, lookupArgs, runMailJSON, selectMessage }) {
   }
 
   async function readSource(uid, folder, account) {
-    return runMailJSON(jxa(lookupArgs(uid, folder, account), selectMessage + `
-      const source = m.source();
-      if (!source) throw new Error('Mail source unavailable. Download this message in Mail first.');
-      return source;
-    `));
+    return runMailJSON(jxa(lookupArgs(uid, folder, account), selectMessage + READ_SOURCE + 'return source;'));
   }
 
   async function composeLocal({ to, cc, bcc, body, subject, attachments = [], replyTo }, draft = false) {
@@ -153,4 +154,4 @@ function localActions({ jxa, lookupArgs, runMailJSON, selectMessage }) {
   return { moveEmail, buildDeleteScript, deleteEmail, flagEmail, createFolder, readSource, composeLocal };
 }
 
-module.exports = { localActions };
+module.exports = { localActions, READ_SOURCE };

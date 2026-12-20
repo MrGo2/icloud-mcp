@@ -28,7 +28,7 @@ Use the [quick start](../README.md#quick-start) on a Mac. If you maintain `~/.co
 ```toml
 [mcp_servers.icloud]
 command = "npx"
-args = ["-y", "mcp-icloud@3.4.0"]
+args = ["-y", "mcp-icloud@3.5.0"]
 
 [mcp_servers.icloud.env]
 USE_LOCAL_MODE = "true"
