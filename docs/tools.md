@@ -153,12 +153,14 @@ Reading requires the [`imsg`](https://github.com/openclaw/imsg) CLI and Full Dis
 - **list-chats**: `limit` (number, optional, max 1000), `since` (ISO 8601, optional — only chats active since that date, e.g. a weekly review)
 - **read-messages**: `chatId` (number); `limit` (number, optional); `start`, `end` (ISO 8601, optional); `attachments` (boolean, optional)
 - **search-messages**: `query` (required literal text); `match` (`contains` by default or `exact` for the whole message); `limit` (integer 1–100, default 50)
-- **send-message**: `to` (string), `body` (string), `file` (string, optional)
+- **send-message**: `to` (string), `body` (string), `file` (string, optional), `service` (`auto`, `imessage` or `sms`, optional)
 - **react-message**: `chatId` (number), `type` (`love`, `like`, `dislike`, `laugh`, `emphasis`, `question`)
 
 `search-messages` searches across conversations using `imsg rpc`, including in read-only mode. Both match modes ignore case. Leading and trailing Unicode whitespace and U+FEFF are removed. Blank queries, malformed Unicode and NUL are rejected. For example, `{"query":"50%","limit":5}` looks for the literal text `50%`.
 
 Results contain `messages` in `imsg` order (newest first), with `id`, `chat_id`, `created_at`, `sender`, `is_from_me` and `text`. A chat ID can be zero and a sender can be empty. `mayHaveMore` means only that the page reached `limit`; there is no total or cursor. The server stops the search after 30 seconds or if either output stream exceeds 4 MiB.
+
+Without `service`, or with `auto`, `send-message` behaves as before: Messages chooses the route, and a completed script is not proof that the message went out. With `imessage` or `sms`, it makes one `imsg rpc` send on that service only, with no fallback or retry, then reads the status of the outgoing message `imsg` recorded. It returns an error if `imsg` fails or times out, if no outgoing message is recorded (this needs Full Disk Access), or if Messages records it on another service or marks it failed. SMS also covers RCS and needs Text Message Forwarding on the iPhone. Success reports the recorded state; unless that state is `delivered`, delivery is not confirmed, and a separate attachment is never confirmed. After an error, check Messages before sending again.
 
 ## Safari (local only)
 

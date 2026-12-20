@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Messages reads and cross-conversation search.
+ * Messages reads, cross-conversation search and sends.
  *
- * The imsg CLI is stubbed at child_process.execFile: no chat.db is read.
+ * The imsg CLI is stubbed at child_process.execFile and AppleScript at
+ * utils/applescript: no chat.db is read and nothing is sent.
  */
 
 const path = require('path');
@@ -28,8 +29,12 @@ const CHATS = Array.from({ length: 300 }, (_, i) => ({
 let calls = [];
 let delayMs = 0;
 let rpc;
+let scripts = [];
 const realRequire = Module.prototype.require;
 Module.prototype.require = function (id) {
+  if (id === '../utils/applescript') {
+    return { ...realRequire.apply(this, arguments), runAppleScript: async script => { scripts.push(script); return 'sent'; } };
+  }
   if (id === 'child_process') {
     return {
       ...realRequire.apply(this, arguments),
@@ -209,6 +214,76 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     match(cancelled.content[0].text, /cancelled/);
     respond(reply({ result: { messages: [] } }));
     assert(!(await call({ query: 'hello' })).isError);
+  });
+
+  const send = tool('send-message');
+  const sendCall = args => send.handler(require('zod').z.object(send.inputSchema).parse(args));
+  const to = '+15555550100', guid = '6F2E1C3A-0000-4000-8000-000000000001';
+  let requests;
+  function respondEach(...replies) {
+    requests = [];
+    rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], opts, (err, data) => {
+      requests.push({ ...JSON.parse(data), timeout: opts.timeout });
+      cb(err, Buffer.from(reply(replies.shift())));
+    });
+  }
+
+  await check('send-message without service, or with auto, keeps the AppleScript route', async () => {
+    assert(!send.inputSchema.service.safeParse('SMS').success);
+    for (const service of [undefined, 'auto']) {
+      calls = []; scripts = [];
+      assert(!(await sendCall({ to, body: 'hi', service })).isError);
+      assert(scripts.length === 1 && calls.length === 0);
+    }
+    mode.setMode('cloud');
+    match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /LOCAL/);
+    mode.setMode('local');
+    assert(scripts.length === 1 && calls.length === 0);
+  });
+
+  await check('an explicit service sends once through imsg and reports the recorded state', async () => {
+    for (const [service, recorded] of [['sms', 'RCS'], ['imessage', 'iMessage'], ['sms', 'sms']]) {
+      calls = []; scripts = [];
+      respondEach({ result: { ok: true, guid } }, { result: { guid, service: recorded, send_state: 'sent' } });
+      const r = await sendCall({ to, body: 'hi', service });
+      assert(!r.isError && scripts.length === 0);
+      match(r.content[0].text, new RegExp(`the ${recorded} message ${guid} as sent\\. Delivery is not confirmed\\.$`));
+      deepStrictEqual(requests.map(q => [q.method, q.params, q.timeout]), [
+        ['send', { to, text: 'hi', service, transport: 'applescript' }, 180000],
+        ['message.send_status', { guid }, 30000]]);
+    }
+    respondEach({ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'delivered' } });
+    const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' });
+    match(r.content[0].text, /as delivered\. The attachment is not confirmed\.$/);
+    deepStrictEqual(requests[0].params.file, '/tmp/sample.png');
+  });
+
+  await check('an explicit service errors without a retry unless Messages records it there', async () => {
+    for (const [replies, expected] of [
+      [[{ result: { guid } }, { result: { guid, service: 'iMessage', send_state: 'sent' } }], /on iMessage, not sms/],
+      [[{ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'failed' } }], /SMS message as failed/],
+      [[{ result: { guid } }, { error: { code: -32002, message: 'Database unavailable' } }], /an unknown service/],
+      [[{ result: { ok: true } }], /no outgoing sms message.*Full Disk Access/],
+      [[{ error: { code: -32001, message: 'Delivery outcome unknown' } }], /did not confirm the sms send: Delivery outcome unknown/]
+    ]) {
+      calls = []; scripts = [];
+      respondEach(...replies);
+      const r = await sendCall({ to, body: 'hi', service: 'sms' });
+      assert(r.isError && scripts.length === 0 && calls.every(c => c[0] === 'rpc'));
+      assert(requests.filter(q => q.method === 'send').length === 1);
+      match(r.content[0].text, expected);
+      match(r.content[0].text, /Check Messages before sending again\.$/);
+    }
+    for (const [run, expected] of [
+      [(opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb), /may have been sent/],
+      [(opts, cb) => { process.nextTick(cb, Object.assign(new Error('x'), { code: 'ENOENT' })); return {}; }, /not found/]
+    ]) {
+      calls = []; scripts = []; rpc = run;
+      const r = await sendCall({ to, body: 'hi', service: 'imessage' });
+      assert(r.isError && scripts.length === 0);
+      deepStrictEqual(calls, [['rpc']]);
+      match(r.content[0].text, expected);
+    }
   });
 
   console.log('\n' + '='.repeat(56));
