@@ -10,17 +10,19 @@ Updated 2026-12-20. [Daybook Skills by MrGo2](https://claude.ai/customize/plugin
 
 ## Distribution channels
 
+On 2026-12-20, we installed Daybook 1.3.0 from GitHub in fresh Claude Code and Codex profiles. Both installed configurations started iCloud MCP 3.5.0 in LOCAL mode with 37 tools. The [published npm package](https://www.npmjs.com/package/mcp-icloud/v/3.5.0) matched the [release build](https://github.com/MrGo2/icloud-mcp/actions/runs/50622821030) byte for byte. We verified the four downloadable ZIPs and the Antigravity catalog against [SHA256SUMS](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.3.0/SHA256SUMS).
+
 | Channel | Where to install or follow progress |
 | --- | --- |
 | Cursor | [Two plugins in the Git marketplace](marketplace-cursor.md). The public publisher application was submitted for review. |
-| Cline | [Read-only CLI setup](../README.md#cline-on-macos) and [marketplace submission](https://github.com/cline/mcp-marketplace/issues/5050). |
+| Cline | [Read-only CLI setup](../README.md#cline-on-macos). Cline CLI 3.0.77 registered both configurations. The `@cline/core` 0.2.3 client connected with 37 tools in read-only mode and 66 in full mode. The [marketplace submission](https://github.com/cline/mcp-marketplace/issues/5050) is open. |
 | Codex | [Plugin catalog](marketplace-codex.md) or [standalone configuration](configuration.md#read-only-codex-setup). |
 | ChatGPT | [Five standalone skills](../plugins/daybook-chatgpt). The directory ZIP is prepared. The public upload requires a verified developer identity. |
 | Raycast | [Mac import file and instructions](marketplace-raycast.md). |
 | Docker | [Local CLOUD image](marketplace-docker.md). The documented catalog submission repository is archived. |
-| OpenBot | [Apple apps update for review](https://github.com/openbot-hub/openbot/pull/34972). |
-| PlugMCP | [Verified listing](https://plugmcp.ai/mcp/mrgo2-icloud-mcp) and [catalog update](https://github.com/plugmcp-ai/awesome-mcp-servers/pull/53). Check the install pin and environment settings on cached pages. |
-| Glama | [Server and tools](https://glama.ai/mcp/servers/MrGo2/icloud-mcp). The [calendar ranking](https://glama.ai/mcp/best/calendar) refreshes separately. |
+| OpenBot | The [Apple apps update](https://github.com/openbot-hub/openbot/pull/34972) awaits review. We tested its 3.5.0 launch arguments with Bun and Node.js in both permission modes. |
+| PlugMCP | The [verified listing](https://plugmcp.ai/mcp/mrgo2-icloud-mcp?version=3.5.0) lists all 66 tools. Cached pages and the embedded README can lag. Check for `mcp-icloud@3.5.0` before installing. The [catalog update](https://github.com/plugmcp-ai/awesome-mcp-servers/pull/53) is separate. |
+| Glama | The [server page](https://glama.ai/mcp/servers/MrGo2/icloud-mcp) lists all 66 tools. Glama evaluated all 66 definitions for 3.5.0. The [calendar ranking](https://glama.ai/mcp/best/calendar) refreshes separately. |
 | PulseMCP | [Direct submissions paused](https://www.pulsemcp.com/submit). Check the upstream [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.MrGo2%2Ficloud-mcp/versions/3.5.0). |
 
 ## Claude directory
@@ -36,7 +38,7 @@ The web validator passed the seven skills-only checks. Its five warnings concern
 
 ### Full plugin after organization verification
 
-- [ ] Organization verification was still open on 2026-12-19. Check [Help and appeals](https://claude.ai/directory/manage/help) for the verification decision. Domain ownership was confirmed separately. Keep the verification TXT record in place.
+- [ ] Organization verification was still open on 2026-12-20. Check [Help and appeals](https://claude.ai/directory/manage/help) for the verification decision. Domain ownership was confirmed separately. Keep the verification TXT record in place.
 - [ ] Once Verified, revalidate the full plugin. The four previous blockers covered local MCP, lockfile installation, restricted files and dependency declarations. Recheck the three additional findings about the lockfile, potential credential access and the server script. Record any remaining findings before submission.
 - [ ] Check for duplicate listings and skill names before publishing both editions. Users with the full plugin already have the five skills.
 
