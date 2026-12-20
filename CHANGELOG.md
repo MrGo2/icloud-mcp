@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0) — Search Messages and read HTML email
+
+- [Search Messages](https://github.com/MrGo2/icloud-mcp/pull/91) across conversations by literal substring or exact text. This LOCAL tool works in read-only mode and requires macOS Full Disk Access and `imsg` with `messages.search` support. The server registers 66 tools by default or 37 in read-only mode, including `set-mode`.
+- [Read HTML email](https://github.com/MrGo2/icloud-mcp/pull/76) with `read-email` and `format: "html"` in either mode. Plain text stays the default. HTML reads preserve link destinations, support offsets and fall back to text if the message has no HTML part.
+- CLOUD checks the requested UID's `RFC822.SIZE` before fetching HTML. This avoids incorrect size rejections on iCloud. The 1 MiB limit applies to the whole message including attachments.
+
+Thanks to [@sirfergy](https://github.com/sirfergy) for both contributions.
+
 ## [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) — Calendar planning for marketplace plugins
 
 - Daybook now offers 36 read-only tools, including availability, meeting suggestions and calendar summaries. The five skills are unchanged.

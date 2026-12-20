@@ -45,7 +45,7 @@ ID with `search-contacts`.
 
 `list-chats`, `read-messages` and `search-messages` read the Messages database through the `imsg` CLI, which needs Full Disk Access, not Automation. Grant it to the program launching the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. If search reports that the database is unavailable, check that the database exists as well as the launcher's access.
 
-If `messages.search` is unsupported, update `imsg`. The RPC is present in the source for [v0.21.2](https://github.com/openclaw/imsg/blob/v0.21.2/docs/rpc.md#messagessearch) and [v0.22.0](https://github.com/openclaw/imsg/blob/v0.22.0/docs/rpc.md#messagessearch). A failed search is not an empty result.
+Check `imsg --version` if chat history works but search fails. [imsg 0.14.0](https://github.com/openclaw/imsg/blob/v0.14.0/docs/rpc.md#messagessearch) introduced `messages.search`. We tested substring and exact matches on macOS with [imsg 0.22.0](https://github.com/openclaw/imsg/releases/tag/v0.22.0). After upgrading, restart the MCP client and check that its configured path points to the new executable.
 
 If `imsg` is installed somewhere unusual, point at it explicitly:
 
