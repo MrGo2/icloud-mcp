@@ -11,7 +11,7 @@ never receives anything.
 
 ## What the software touches, and where it goes
 
-In LOCAL mode, `search-messages` passes the query to `imsg` over standard input. Even in read-only mode, the client can receive matching text across conversations, sender handles, message and chat IDs, timestamps and whether you sent each message. When `send-message` is given a `service`, `imsg` passes the recipient and text to `osascript` as process arguments, which local process listings can show while the send runs.
+In LOCAL mode, `search-messages` passes the query to `imsg` over standard input. Even in read-only mode, the client can receive matching text across conversations, sender handles, message and chat IDs, timestamps and whether you sent each message. When `send-message` is given `service: imessage` or `sms`, `imsg` passes the recipient and text to `osascript` as process arguments, which local process listings can show while the send runs.
 
 If you explicitly enable iCloud Drive on macOS, the client can receive relative filenames, folder names, sizes, modification dates, availability and search matches from granted folders. Spotlight matches can reveal whether a document contains a term. Search terms and the scoped directory are passed to the local mdfind process and can be visible in its arguments. Document bodies are excluded by default. Enabling ICLOUD_DRIVE_READ_TEXT separately allows the client to receive the entire text of supported local files in every granted folder, including in read-only mode. The Swift reader uses local pipes and does not write document copies to disk.
 

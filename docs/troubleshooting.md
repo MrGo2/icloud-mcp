@@ -43,9 +43,9 @@ ID with `search-contacts`.
 
 ## Full Disk Access (reading messages)
 
-`list-chats`, `read-messages` and `search-messages` read the Messages database through the `imsg` CLI, which needs Full Disk Access, not Automation. Grant it to the program launching the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. If search reports that the database is unavailable, check that the database exists as well as the launcher's access. `send-message` with a `service` needs the same access to confirm what it sent.
+`list-chats`, `read-messages` and `search-messages` read the Messages database through the `imsg` CLI, which needs Full Disk Access, not Automation. Grant it to the program launching the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. If search reports that the database is unavailable, check that the database exists as well as the launcher's access. `send-message` with `service: imessage` or `sms` needs the same access to confirm what it sent.
 
-Check `imsg --version` if chat history works but search fails. [imsg 0.14.0](https://github.com/openclaw/imsg/blob/v0.14.0/docs/rpc.md#messagessearch) introduced `messages.search`, and it is also the first version that reports an unconfirmed `send-message` with a `service` as an error. We tested substring and exact matches on macOS with [imsg 0.22.0](https://github.com/openclaw/imsg/releases/tag/v0.22.0). After upgrading, restart the MCP client and check that its configured path points to the new executable.
+Check `imsg --version` if chat history works but search fails. [imsg 0.14.0](https://github.com/openclaw/imsg/blob/v0.14.0/docs/rpc.md#messagessearch) introduced `messages.search`, and it is also the first version that reports an unconfirmed `send-message` with `service: imessage` or `sms` as an error. We tested substring and exact matches on macOS with [imsg 0.22.0](https://github.com/openclaw/imsg/releases/tag/v0.22.0). After upgrading, restart the MCP client and check that its configured path points to the new executable.
 
 If `imsg` is installed somewhere unusual, point at it explicitly:
 
