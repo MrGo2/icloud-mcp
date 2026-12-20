@@ -133,8 +133,13 @@ const SERVICE_NAMES = { imessage: ['imessage', 'imessagelite'], sms: ['sms', 'rc
 async function sendWithService({ to, body, file, service }) {
   if (file) return formatError(new Error('An explicit service sends text only.'));
   const unknown = 'Check Messages before sending again.';
-  let sent, status;
+  let dispatched = false, sent, status;
   try {
+    // Without a readable Messages database imsg sends but cannot confirm, so refuse first.
+    const probe = JSON.parse(await rpcImsg('message.send_status', { guid: '00000000-0000-4000-8000-000000000000' }));
+    if (probe.error?.code === -32002) return formatError(new Error('Full Disk Access is required to confirm an explicit-service send; nothing was sent.'));
+    if (!probe.result) return formatError(new Error(`imsg could not check the Messages database${probe.error ? `: ${probe.error.message}` : ''}; nothing was sent.`));
+    dispatched = true;
     // Leave room for imsg's own Messages automation timeout and receipt check.
     const send = JSON.parse(await rpcImsg('send', { to, text: body, service, transport: 'applescript' }, undefined, 180000));
     if (send.error) {
@@ -149,7 +154,8 @@ async function sendWithService({ to, body, file, service }) {
     }
     status = reply.result;
   } catch (error) {
-    if (!sent && error.code === 'ENOENT') return formatError(new Error('The imsg CLI was not found. Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
+    if (error.code === 'ENOENT' && !dispatched) return formatError(new Error('The imsg CLI was not found. Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
+    if (!dispatched) return formatError(new Error('imsg could not check the Messages database; nothing was sent.'));
     return formatError(new Error(`imsg failed or timed out, so the message may have been sent. ${unknown}`));
   }
   const actual = status.service;

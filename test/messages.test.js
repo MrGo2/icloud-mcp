@@ -221,6 +221,8 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   const send = tool('send-message');
   const sendCall = args => send.handler(require('zod').z.object(send.inputSchema).parse(args));
   const to = '+15555550100', guid = '6F2E1C3A-0000-4000-8000-000000000001';
+  const probeGuid = '00000000-0000-4000-8000-000000000000';
+  const probe = reply({ result: { guid: probeGuid, service: null, send_state: 'pending', status_fields: null } });
 
   await check('send-message without service, or with auto, keeps the AppleScript route', async () => {
     assert(!send.inputSchema.service.safeParse('SMS').success);
@@ -238,15 +240,16 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   await check('an explicit service sends once through imsg and reports the recorded state', async () => {
     for (const [service, recorded] of [['sms', 'RCS'], ['imessage', 'iMessage'], ['sms', 'sms']]) {
       calls = []; scripts = [];
-      respond(reply({ result: { ok: true, guid } }), reply({ result: { guid, service: recorded, send_state: 'sent' } }));
+      respond(probe, reply({ result: { ok: true, guid } }), reply({ result: { guid, service: recorded, send_state: 'sent' } }));
       const r = await sendCall({ to, body: 'hi', service });
       assert(!r.isError && scripts.length === 0);
       match(r.content[0].text, new RegExp(`the ${recorded} message ${guid} as sent\\. Delivery is not confirmed\\.$`));
       deepStrictEqual(requests.map(q => [q.method, q.params, q.timeout]), [
+        ['message.send_status', { guid: probeGuid }, 30000],
         ['send', { to, text: 'hi', service, transport: 'applescript' }, 180000],
         ['message.send_status', { guid }, 30000]]);
     }
-    respond(reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'delivered' } }));
+    respond(probe, reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'delivered' } }));
     match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /as delivered\.$/);
     calls = [];
     const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' });
@@ -265,19 +268,33 @@ const tool = (name) => messagesTools.find(t => t.name === name);
       [[{ error: { code: -32602, message: 'Invalid params', data: 'text or file is required' } }], /: Invalid params \(text or file is required\)\./]
     ]) {
       calls = []; scripts = [];
-      respond(...replies.map(reply));
+      respond(probe, ...replies.map(reply));
       const r = await sendCall({ to, body: 'hi', service: 'sms' });
       assert(r.isError && scripts.length === 0 && calls.every(c => c[0] === 'rpc'));
       assert(requests.filter(q => q.method === 'send').length === 1);
       match(r.content[0].text, expected);
       match(r.content[0].text, /Check Messages before sending again\.$/);
     }
+    respond(probe);
+    const answerProbe = rpc;
+    let launches = 0;
+    rpc = (opts, cb) => launches++ ? execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb) : answerProbe(opts, cb);
+    calls = [];
+    match((await sendCall({ to, body: 'hi', service: 'imessage' })).content[0].text, /may have been sent/);
+    deepStrictEqual(calls, [['rpc'], ['rpc']]);
+  });
+
+  await check('an explicit service sends nothing unless imsg can read the Messages database', async () => {
     for (const [run, expected] of [
-      [(opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb), /may have been sent/],
+      [reply({ error: { code: -32002, message: 'Database unavailable' } }), /^Error: Full Disk Access is required to confirm an explicit-service send; nothing was sent\.$/],
+      [reply({ error: { code: -32601, message: 'Method not found' } }), /could not check the Messages database: Method not found; nothing was sent\.$/],
+      [(opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb), /could not check the Messages database; nothing was sent\.$/],
       [(opts, cb) => { process.nextTick(cb, Object.assign(new Error('x'), { code: 'ENOENT' })); return {}; }, /not found/]
     ]) {
-      calls = []; scripts = []; rpc = run;
-      const r = await sendCall({ to, body: 'hi', service: 'imessage' });
+      calls = []; scripts = [];
+      if (typeof run === 'string') respond(run);
+      else rpc = run;
+      const r = await sendCall({ to, body: 'hi', service: 'sms' });
       assert(r.isError && scripts.length === 0);
       deepStrictEqual(calls, [['rpc']]);
       match(r.content[0].text, expected);
