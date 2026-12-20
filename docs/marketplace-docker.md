@@ -50,6 +50,6 @@ Configure a stdio client with the following server entry. Docker [keeps stdin op
 
 Docker's `--read-only` protects the container filesystem. The server's separate `READ_ONLY=true` setting filters write tools. Neither setting prevents private data from reaching your MCP client.
 
-## Previous verification (3.4.0)
+## Verification (3.5.0)
 
-We built the image on Docker Desktop for Mac (Linux ARM64 container) and tested the stdio handshake, `tools/list` and `about` with networking disabled and no credentials. The server reported 3.4.0, CLOUD mode, 35 tools marked read-only and `set-mode`. These checks cover startup and tool registration. They do not verify live iCloud authentication, a public image or Docker Catalog listing.
+We built the image with the published npm package on Docker Desktop for Mac (Linux ARM64 container). We tested the stdio handshake, `tools/list` and `about` with networking disabled and no credentials. The server reported 3.5.0, CLOUD mode, 36 tools marked read-only and `set-mode`. These checks cover startup and tool registration. They do not verify live iCloud authentication, a public image or Docker Catalog listing.
