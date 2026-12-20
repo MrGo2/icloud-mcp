@@ -253,17 +253,20 @@ const tool = (name) => messagesTools.find(t => t.name === name);
         ['message.send_status', { guid }, 30000]]);
     }
     respondEach({ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'delivered' } });
+    match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /as delivered\.$/);
+    calls = [];
     const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' });
-    match(r.content[0].text, /as delivered\. The attachment is not confirmed\.$/);
-    deepStrictEqual(requests[0].params.file, '/tmp/sample.png');
+    assert(r.isError && calls.length === 0 && scripts.length === 0);
+    match(r.content[0].text, /sends text only; omit service to attach a file/);
   });
 
   await check('an explicit service errors without a retry unless Messages records it there', async () => {
     for (const [replies, expected] of [
       [[{ result: { guid } }, { result: { guid, service: 'iMessage', send_state: 'sent' } }], /on iMessage, not sms/],
       [[{ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'failed' } }], /SMS message as failed/],
-      [[{ result: { guid } }, { error: { code: -32002, message: 'Database unavailable' } }], /an unknown service/],
-      [[{ result: { ok: true } }], /no outgoing sms message.*Full Disk Access/],
+      [[{ result: { guid } }, { error: { code: -32002, message: 'Database unavailable' } }], /could not read the status of message .*: Database unavailable\. The message may have been sent/],
+      [[{ result: { guid } }, { result: { guid, service: null, send_state: 'pending', status_fields: null } }], /could not read the status of message [^:]*\. The message may/],
+      [[{ result: { ok: true } }], /could not confirm the sms send without Full Disk Access/],
       [[{ error: { code: -32001, message: 'Delivery outcome unknown' } }], /did not confirm the sms send: Delivery outcome unknown/]
     ]) {
       calls = []; scripts = [];

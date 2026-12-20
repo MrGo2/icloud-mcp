@@ -131,27 +131,31 @@ const SERVICE_NAMES = { imessage: ['imessage', 'imessagelite'], sms: ['sms', 'rc
 // One AppleScript send through imsg, which honours the service without fallback,
 // then one status read of the outgoing row it recorded. Never retried.
 async function sendWithService({ to, body, file, service }) {
+  if (file) return formatError(new Error('An explicit service sends text only; omit service to attach a file.'));
   const unknown = 'Check Messages before sending again.';
   let sent, status;
   try {
     // Leave room for imsg's own Messages automation timeout and receipt check.
-    const send = JSON.parse(await rpcImsg('send', { to, text: body, file, service, transport: 'applescript' }, undefined, 180000));
+    const send = JSON.parse(await rpcImsg('send', { to, text: body, service, transport: 'applescript' }, undefined, 180000));
     if (send.error) return formatError(new Error(`imsg did not confirm the ${service} send: ${send.error.message}. ${unknown}`));
     sent = send.result;
-    if (!sent?.guid) return formatError(new Error(`Messages recorded no outgoing ${service} message (reading it needs Full Disk Access). ${unknown}`));
-    status = JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid })).result;
+    if (!sent?.guid) return formatError(new Error(`imsg could not confirm the ${service} send without Full Disk Access to the Messages database, so the message may have been sent. ${unknown}`));
+    const reply = JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid }));
+    if (!reply.result?.service) {
+      return formatError(new Error(`imsg could not read the status of message ${sent.guid}${reply.error ? `: ${reply.error.message}` : ''}. The message may have been sent. ${unknown}`));
+    }
+    status = reply.result;
   } catch (error) {
     if (!sent && error.code === 'ENOENT') return formatError(new Error('The imsg CLI was not found. Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
     return formatError(new Error(`imsg failed or timed out, so the message may have been sent. ${unknown}`));
   }
-  const actual = status?.service;
-  if (!SERVICE_NAMES[service].includes(String(actual).toLowerCase())) {
-    return formatError(new Error(`Messages recorded the message on ${actual ?? 'an unknown service'}, not ${service}. ${unknown}`));
+  const actual = status.service;
+  if (!SERVICE_NAMES[service].includes(actual.toLowerCase())) {
+    return formatError(new Error(`Messages recorded the message on ${actual}, not ${service}. ${unknown}`));
   }
   if (status.send_state === 'failed') return formatError(new Error(`Messages marked the ${actual} message as failed. ${unknown}`));
-  const partial = file && body ? ' The attachment is not confirmed.' : '';
   const delivery = status.send_state === 'delivered' ? '' : ' Delivery is not confirmed.';
-  return formatSuccess(`Messages recorded the ${actual} message ${sent.guid} as ${status.send_state}.${delivery}${partial}`);
+  return formatSuccess(`Messages recorded the ${actual} message ${sent.guid} as ${status.send_state}.${delivery}`);
 }
 
 const messagesTools = [
@@ -255,13 +259,13 @@ const messagesTools = [
   {
     name: 'send-message',
     title: 'Send Message',
-    description: 'Sends an iMessage or SMS to a phone number or email handle, with an optional file attachment. The message is delivered as soon as the tool runs; there is no draft step and no recall.',
+    description: 'Sends an iMessage or SMS to a phone number or email handle, with an optional file attachment. The message is sent as soon as the tool runs; there is no draft step and no recall.',
     inputSchema: {
       to: z.string().describe('Recipient phone number (with country code) or email'),
       body: z.string().describe('Message content'),
       file: z.string().optional().describe('Path to file attachment (optional)'),
       service: z.enum(['auto', 'imessage', 'sms']).optional()
-        .describe('imessage or sms sends only on that service via imsg and returns an error unless Messages records it there. Omit or use auto for the default.')
+        .describe('imessage or sms sends text only on that service via imsg and returns an error unless Messages records it there. Omit or use auto for the default route or to attach a file.')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
     handler: withErrorHandler(async ({ to, body, file, service }) => {
