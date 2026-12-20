@@ -10,12 +10,12 @@ Updated 2026-12-20. [Daybook Skills by MrGo2](https://claude.ai/customize/plugin
 
 ## Distribution channels
 
-On 2026-12-20, fresh installations from GitHub in Claude Code and Codex both started Daybook 1.3.0 in LOCAL mode with 37 tools. The [published npm package](https://www.npmjs.com/package/mcp-icloud/v/3.5.0) matched the [release build](https://github.com/MrGo2/icloud-mcp/actions/runs/50622821030) byte for byte. We verified the four downloadable ZIPs and the Antigravity catalog against [SHA256SUMS](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.3.0/SHA256SUMS).
+On 2026-12-20, we installed Daybook 1.3.0 from GitHub in fresh Claude Code and Codex profiles. Both installed configurations started iCloud MCP 3.5.0 in LOCAL mode with 37 tools. The [published npm package](https://www.npmjs.com/package/mcp-icloud/v/3.5.0) matched the [release build](https://github.com/MrGo2/icloud-mcp/actions/runs/50622821030) byte for byte. We verified the four downloadable ZIPs and the Antigravity catalog against [SHA256SUMS](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.3.0/SHA256SUMS).
 
 | Channel | Where to install or follow progress |
 | --- | --- |
 | Cursor | [Two plugins in the Git marketplace](marketplace-cursor.md). The public publisher application was submitted for review. |
-| Cline | [Read-only CLI setup](../README.md#cline-on-macos). Cline CLI 3.0.77 connected with 37 tools in read-only mode and 66 in full mode. The [marketplace submission](https://github.com/cline/mcp-marketplace/issues/5050) is open. |
+| Cline | [Read-only CLI setup](../README.md#cline-on-macos). Cline CLI 3.0.77 registered both configurations. The `@cline/core` 0.2.3 client connected with 37 tools in read-only mode and 66 in full mode. The [marketplace submission](https://github.com/cline/mcp-marketplace/issues/5050) is open. |
 | Codex | [Plugin catalog](marketplace-codex.md) or [standalone configuration](configuration.md#read-only-codex-setup). |
 | ChatGPT | [Five standalone skills](../plugins/daybook-chatgpt). The directory ZIP is prepared. The public upload requires a verified developer identity. |
 | Raycast | [Mac import file and instructions](marketplace-raycast.md). |
