@@ -30,7 +30,7 @@ The two editions use separate sources in the same repository. Check existing [su
 | Edition | Branch | Plugin path | Last checked commit | Status |
 | --- | --- | --- | --- | --- |
 | Daybook Skills | `daybook-skills` | `daybook-skills` | [84657c6](https://github.com/MrGo2/icloud-mcp/tree/84657c6/daybook-skills) | Published as 1.1.0 after the security scan passed. Five skills for an existing LOCAL connection, no server. |
-| Full Daybook | `daybook` | Repository root | [c26a452](https://github.com/MrGo2/icloud-mcp/tree/c26a452) | Strict local validation passed for 1.2.0 with iCloud MCP 3.4.0. Awaiting publisher verification. |
+| Full Daybook | `daybook` | Repository root | [023faa7](https://github.com/MrGo2/icloud-mcp/tree/023faa7885f4a0bd83f287a6add4e6a73e1c20ba) | Strict local validation passed for 1.3.0 with iCloud MCP 3.5.0. Awaiting publisher verification. |
 
 The web validator passed the seven skills-only checks. Its five warnings concern the icon and four [listing fields](https://code.claude.com/docs/en/plugins-reference) that the directory reads and Claude Code ignores at runtime. All five skills are also available in the full edition.
 
