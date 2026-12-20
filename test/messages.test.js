@@ -254,7 +254,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     calls = [];
     const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' });
     assert(r.isError && calls.length === 0 && scripts.length === 0);
-    match(r.content[0].text, /^Error: An explicit service sends text only\.$/);
+    match(r.content[0].text, /^Error: An explicit service cannot send a file; nothing was sent\.$/);
   });
 
   await check('an explicit service errors without a retry unless Messages records it there', async () => {

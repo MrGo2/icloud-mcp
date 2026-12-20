@@ -131,7 +131,7 @@ const SERVICE_NAMES = { imessage: ['imessage', 'imessagelite'], sms: ['sms', 'rc
 // One AppleScript text send through imsg, which honours the service without fallback,
 // then one status read of the outgoing row imsg matched by text. Never retried.
 async function sendWithService({ to, body, file, service }) {
-  if (file) return formatError(new Error('An explicit service sends text only.'));
+  if (file) return formatError(new Error('An explicit service cannot send a file; nothing was sent.'));
   const unknown = 'Check Messages before sending again.';
   let dispatched = false, sent, status;
   try {
