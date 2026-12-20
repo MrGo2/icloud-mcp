@@ -128,16 +128,19 @@ function rpcImsg(method, params, signal, timeout = 30000) {
 
 const SERVICE_NAMES = { imessage: ['imessage', 'imessagelite'], sms: ['sms', 'rcs'] };
 
-// One AppleScript send through imsg, which honours the service without fallback,
-// then one status read of the outgoing row it recorded. Never retried.
+// One AppleScript text send through imsg, which honours the service without fallback,
+// then one status read of the outgoing row imsg matched by text. Never retried.
 async function sendWithService({ to, body, file, service }) {
-  if (file) return formatError(new Error('An explicit service sends text only; omit service to attach a file.'));
+  if (file) return formatError(new Error('An explicit service sends text only.'));
   const unknown = 'Check Messages before sending again.';
   let sent, status;
   try {
     // Leave room for imsg's own Messages automation timeout and receipt check.
     const send = JSON.parse(await rpcImsg('send', { to, text: body, service, transport: 'applescript' }, undefined, 180000));
-    if (send.error) return formatError(new Error(`imsg did not confirm the ${service} send: ${send.error.message}. ${unknown}`));
+    if (send.error) {
+      const detail = typeof send.error.data === 'string' ? send.error.data : send.error.data?.detail;
+      return formatError(new Error(`imsg did not confirm the ${service} send: ${send.error.message}${detail ? ` (${detail})` : ''}. ${unknown}`));
+    }
     sent = send.result;
     if (!sent?.guid) return formatError(new Error(`imsg could not confirm the ${service} send without Full Disk Access to the Messages database, so the message may have been sent. ${unknown}`));
     const reply = JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid }));
@@ -265,7 +268,7 @@ const messagesTools = [
       body: z.string().describe('Message content'),
       file: z.string().optional().describe('Path to file attachment (optional)'),
       service: z.enum(['auto', 'imessage', 'sms']).optional()
-        .describe('imessage or sms sends text only on that service via imsg and returns an error unless Messages records it there. Omit or use auto for the default route or to attach a file.')
+        .describe('imessage or sms sends text only on that service via imsg and returns an error unless Messages records it there. Omit or use auto for the default route.')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
     handler: withErrorHandler(async ({ to, body, file, service }) => {

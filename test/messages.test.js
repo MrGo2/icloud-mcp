@@ -119,12 +119,14 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     created_at: '2026-01-01T12:00:00.000Z', text: 'Hello\0🌙' };
   const rows = [row, { ...row, id: 4, chat_id: 7, sender: 'test@example.org', is_from_me: false, text: 'hello' }];
   const reply = body => JSON.stringify({ jsonrpc: '2.0', id: 1, ...body });
-  let request;
-  function respond(stdout) {
+  let request, requests;
+  function respond(...stdouts) {
+    requests = [];
     // Echo stdin through a real pipe. The callback waits for EOF.
     rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], opts, (err, data) => {
       request = { input: data.toString(), env: Object.keys(opts.env).sort() };
-      cb(err, Buffer.from(stdout));
+      requests.push({ ...JSON.parse(data), timeout: opts.timeout });
+      cb(err, Buffer.from(stdouts.shift()));
     });
   }
 
@@ -219,14 +221,6 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   const send = tool('send-message');
   const sendCall = args => send.handler(require('zod').z.object(send.inputSchema).parse(args));
   const to = '+15555550100', guid = '6F2E1C3A-0000-4000-8000-000000000001';
-  let requests;
-  function respondEach(...replies) {
-    requests = [];
-    rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], opts, (err, data) => {
-      requests.push({ ...JSON.parse(data), timeout: opts.timeout });
-      cb(err, Buffer.from(reply(replies.shift())));
-    });
-  }
 
   await check('send-message without service, or with auto, keeps the AppleScript route', async () => {
     assert(!send.inputSchema.service.safeParse('SMS').success);
@@ -244,7 +238,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   await check('an explicit service sends once through imsg and reports the recorded state', async () => {
     for (const [service, recorded] of [['sms', 'RCS'], ['imessage', 'iMessage'], ['sms', 'sms']]) {
       calls = []; scripts = [];
-      respondEach({ result: { ok: true, guid } }, { result: { guid, service: recorded, send_state: 'sent' } });
+      respond(reply({ result: { ok: true, guid } }), reply({ result: { guid, service: recorded, send_state: 'sent' } }));
       const r = await sendCall({ to, body: 'hi', service });
       assert(!r.isError && scripts.length === 0);
       match(r.content[0].text, new RegExp(`the ${recorded} message ${guid} as sent\\. Delivery is not confirmed\\.$`));
@@ -252,12 +246,12 @@ const tool = (name) => messagesTools.find(t => t.name === name);
         ['send', { to, text: 'hi', service, transport: 'applescript' }, 180000],
         ['message.send_status', { guid }, 30000]]);
     }
-    respondEach({ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'delivered' } });
+    respond(reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'delivered' } }));
     match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /as delivered\.$/);
     calls = [];
     const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' });
     assert(r.isError && calls.length === 0 && scripts.length === 0);
-    match(r.content[0].text, /sends text only; omit service to attach a file/);
+    match(r.content[0].text, /^Error: An explicit service sends text only\.$/);
   });
 
   await check('an explicit service errors without a retry unless Messages records it there', async () => {
@@ -267,10 +261,11 @@ const tool = (name) => messagesTools.find(t => t.name === name);
       [[{ result: { guid } }, { error: { code: -32002, message: 'Database unavailable' } }], /could not read the status of message .*: Database unavailable\. The message may have been sent/],
       [[{ result: { guid } }, { result: { guid, service: null, send_state: 'pending', status_fields: null } }], /could not read the status of message [^:]*\. The message may/],
       [[{ result: { ok: true } }], /could not confirm the sms send without Full Disk Access/],
-      [[{ error: { code: -32001, message: 'Delivery outcome unknown' } }], /did not confirm the sms send: Delivery outcome unknown/]
+      [[{ error: { code: -32001, message: 'Delivery outcome unknown', data: { detail: 'no receipt' } } }], /did not confirm the sms send: Delivery outcome unknown \(no receipt\)\./],
+      [[{ error: { code: -32602, message: 'Invalid params', data: 'text or file is required' } }], /: Invalid params \(text or file is required\)\./]
     ]) {
       calls = []; scripts = [];
-      respondEach(...replies);
+      respond(...replies.map(reply));
       const r = await sendCall({ to, body: 'hi', service: 'sms' });
       assert(r.isError && scripts.length === 0 && calls.every(c => c[0] === 'rpc'));
       assert(requests.filter(q => q.method === 'send').length === 1);
