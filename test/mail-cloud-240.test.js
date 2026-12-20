@@ -60,6 +60,7 @@ function offline(t) {
     });
     this.search = (criteria, done) => {
       state.searches.push([folder, criteria]);
+      if (criteria[1]?.[0] === 'LARGER' && (state.raw || source).length <= criteria[1][1]) return done(null, []);
       done(null, criteria[0][0] === 'UID'
         ? criteria[0].slice(1).filter(id => id !== state.missing)
         : Array.from({ length: 53 }, (_, i) => i + 1));
@@ -186,6 +187,35 @@ test('#59 parsed mail preserves threading and binary attachment, readEmail retur
   state.fetchError = true;
   await assert.rejects(cloud.listEmailsPage('inbox', 1, 0), /fetch failed/);
   assert.equal(state.closed, 4);
+});
+
+test('CLOUD HTML reads decode the MIME part and reject oversized messages before FETCH', async t => {
+  const state = offline(t);
+  state.raw = Buffer.from('Content-Type: text/html; charset=iso-8859-1\r\n\r\n<table>café</table>', 'latin1');
+  const email = await cloud.readEmail('7', 'inbox', true);
+  assert.equal(email.html, '<table>café</table>');
+  assert.deepEqual(state.reads, [['INBOX', 7, { bodies: '', markSeen: false }]]);
+  state.raw = Buffer.alloc(1048577);
+  await assert.rejects(cloud.readEmail('7', 'inbox', true), /1 MiB/);
+  assert.deepEqual(state.searches[1], ['INBOX', [['UID', 7], ['LARGER', 1048576]]]);
+  assert.equal(state.reads.length, 1);
+  assert.equal(state.closed, 2);
+  state.missing = 8;
+  await assert.rejects(cloud.readEmail('8', 'inbox', true), /not found/i);
+  state.raw = Buffer.from('Content-Type: text/plain\r\n\r\nplain only');
+  const plain = await cloud.readEmail('7', 'inbox', true);
+  assert.equal(plain.text, 'plain only');
+  assert.equal(plain.html, '');
+  await assert.rejects(cloud.parseMessageChunks([Buffer.alloc(1048577)], true), /1 MiB/);
+});
+
+test('HTML reads do not turn a separate plain-text footer into markup', async t => {
+  const state = offline(t);
+  state.raw = Buffer.from(['Content-Type: multipart/mixed; boundary=x', '', '--x', 'Content-Type: text/html',
+    '', '<b>example</b>', '--x', 'Content-Type: text/plain', '', 'footer', '--x--', ''].join('\r\n'));
+  const { html, text } = await cloud.readEmail('7', 'inbox', true);
+  assert.ok(html.includes('<b>example</b>') && !html.includes('footer'));
+  assert.ok(text.includes('footer'));
 });
 
 test('#60 literal folders survive alias collisions and omitted LIST parents', async t => {

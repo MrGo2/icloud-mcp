@@ -8,15 +8,22 @@ const { emailTools } = require('../email');
 const tool = name => emailTools.find(t => t.name === name);
 const call = (name, args) => tool(name).handler(z.object(tool(name).inputSchema).parse(args));
 
-test('#59 long bodies can be reassembled across a Unicode boundary', async t => {
+test('#59 read-email pages text and HTML across a Unicode boundary', async t => {
   setMode('cloud');
-  const body = 'a'.repeat(49999) + '🌍end';
-  t.mock.method(cloud, 'readEmail', async () => ({ text: body, date: new Date(), uid: 1 }));
-  const first = await call('read-email', { uid: '1' });
-  assert.match(first.content[0].text, /next offset: 49999/i);
-  const second = await call('read-email', { uid: '1', offset: 49999 });
-  assert.ok(second.content[0].text.endsWith('🌍end'));
-  assert.equal((await call('read-email', { uid:'1', offset: 50000 })).isError, true);
+  const body = 'a'.repeat(49999) + '🌍';
+  const email = { uid: 1, date: new Date(), text: body + 'end', html: body + '<br>' };
+  const fetch = t.mock.method(cloud, 'readEmail', async () => email);
+  const read = (format, offset) => call('read-email', { uid: '1', format, offset });
+  for (const format of [undefined, 'html']) {
+    assert.match((await read(format)).content[0].text, /Next offset: 49999$/);
+    assert.deepEqual(fetch.mock.calls.at(-1).arguments, ['1', 'inbox', format === 'html']);
+    assert.ok((await read(format, 49999)).content[0].text.endsWith(format ? '🌍<br>' : '🌍end'));
+    assert.equal((await read(format, 50000)).isError, true);
+  }
+  assert.deepEqual(await read('text'), await read());
+  email.html = '';
+  assert.match((await read('html', 49999)).content[0].text, /No HTML part.*\n\n---\n\n🌍end$/);
+  assert.throws(() => read('raw'), z.ZodError);
 });
 
 test('#57 offset=0 opts into paging without changing total', async t => {
