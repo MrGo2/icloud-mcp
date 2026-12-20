@@ -17,19 +17,25 @@
 
 Connect your AI assistant to **seven Apple apps and optional iCloud Drive folders on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**52 tools by default** · **29 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
+**3.4.0 · 65 tools by default** · **36 by default in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
 
-[Quick start](#quick-start) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
+[Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
 ## Quick start
+
+**Already connected iCloud MCP in LOCAL mode?** [Add Daybook Skills from the Claude directory](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory). These five skills use your existing connection and leave its permissions unchanged. Skip this step if you have Daybook installed.
+
+**Using ChatGPT?** [Download the five Daybook skills](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/daybook-chatgpt-1.1.0.zip) and [follow the upload guide](https://github.com/MrGo2/icloud-mcp/tree/main/plugins/daybook-chatgpt). They use content you share or compatible apps you authorize. They do not start the local server.
 
 On a Mac with Node.js 24 or newer, run **one** command below. Both start in [read-only mode](#read-only-mode). On Windows or Linux, start with [CLOUD setup](#cloud-setup).
 
 **Codex**
 
 ```bash
-codex mcp add icloud --env READ_ONLY=true -- npx -y mcp-icloud
+codex mcp add icloud --env USE_LOCAL_MODE=true --env READ_ONLY=true -- npx -y mcp-icloud@3.4.0
 ```
+
+If you use a directory's **Copy config** option, [check the Codex environment table](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md#read-only-codex-setup) before relying on read-only mode.
 
 **Claude Code**
 
@@ -43,9 +49,54 @@ Ask this in a new session.
 
 On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Calendar access when macOS prompts you.
 
-## Optional skills for macOS
+### Cline on macOS
 
-**ChatGPT users** can [download the separate ChatGPT edition](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/daybook-chatgpt-1.1.0.zip). These [five skills](https://github.com/MrGo2/icloud-mcp/tree/main/plugins/daybook-chatgpt) use authorized connected apps or information you provide in chat. They do not start the local server. Availability depends on your plan and workspace.
+With Node.js 24 or newer and the [Cline CLI](https://github.com/cline/cline/blob/main/docs/cli/cli-reference.mdx) installed, run this command once from your project folder.
+
+```sh
+cline mcp add icloud --yes -- /usr/bin/env USE_LOCAL_MODE=true READ_ONLY=true npx -y mcp-icloud@3.4.0
+```
+
+This starts the server locally with 36 tools and no iCloud password. In a new Cline session, ask for the `icloud` server's `about` tool and check for version 3.4.0 in LOCAL mode. Approve macOS access only for the apps you need. Read-only tools can still return private data to your client.
+
+To uninstall, run `cline mcp remove icloud`. If you want write access, remove the entry and repeat the install command without `READ_ONLY=true`. This enables sending and deleting as well as reading.
+
+## Plugin marketplaces on macOS
+
+Use a plugin instead of the standalone server above if you want a guided setup. Choose **one** edition per client. The server editions require Node.js 24 or newer and start with iCloud Drive disabled.
+
+| Edition | What you get |
+| --- | --- |
+| **Daybook** (recommended) | Five planning skills and 36 read-only tools. |
+| **Daybook Skills** | Five skills for your existing LOCAL connection. Your current permissions stay in effect. |
+| **iCloud MCP** | All 65 standard tools, including sending and deleting. No bundled skills. |
+
+Daybook and the full server plugin pin iCloud MCP 3.4.0. The standalone skills use your existing connection.
+
+Install Daybook from this repository using the commands for your client.
+
+**[Claude Code](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-claude.md)**
+
+```sh
+claude plugin marketplace add MrGo2/icloud-mcp
+claude plugin install daybook-by-mrgo2@icloud-mcp
+```
+
+**[Codex](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-codex.md)**
+
+```sh
+codex plugin marketplace add MrGo2/icloud-mcp
+codex plugin add daybook@icloud-mcp
+```
+
+For **[Cursor](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-cursor.md)**, choose Daybook or iCloud MCP in the Git marketplace. For **[Antigravity](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-antigravity.md)**, install a local plugin folder from a clone. Restart the client and ask it to run `about` to confirm LOCAL mode before granting app access.
+
+### Other installation options
+
+- **[Raycast on Mac](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-raycast.md)** can import a read-only [JSON configuration](https://raw.githubusercontent.com/MrGo2/icloud-mcp/main/docs/raycast-icloud.json).
+- **[Docker](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-docker.md)** can run the CLOUD backend in a local Linux container for Mail, Calendar and Contacts.
+
+## Optional skills for macOS
 
 Already using iCloud MCP in LOCAL mode? [Download five skills](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/icloud-mcp-skills-1.1.0.zip) and unzip them. Copy the individual folders you want from `skills/` into [Claude Code](https://code.claude.com/docs/en/skills) (`~/.claude/skills/`) or [Codex](https://developers.openai.com/codex/skills/) (`~/.agents/skills/`). Check for existing folders with the same names first. Start a new session with your existing MCP configuration.
 
@@ -59,7 +110,7 @@ Already using iCloud MCP in LOCAL mode? [Download five skills](https://github.co
 
 The mail skills may read message bodies. Ask for headers only to limit the review. Skills guide the assistant and leave server permissions unchanged. Use `READ_ONLY=true` for enforced read-only access.
 
-For a separate Claude Code setup, [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
+For a separate Claude Code setup, [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
 
 ## Upgrading to 3.1
 
@@ -80,7 +131,7 @@ In LOCAL mode, list or search Mail across folders with `allFolders` and narrow r
 | Service | LOCAL · macOS | CLOUD · any OS | Tools |
 | --- | --- | --- | ---: |
 | [Mail](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#email) | Mail.app | iCloud Mail | 13 |
-| [Calendar](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#calendar) | Calendar.app | iCloud Calendar | 6 |
+| [Calendar](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#calendar) | Calendar.app and EventKit | iCloud Calendar (9 CLOUD-only tools) | 20 |
 | [Contacts](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#contacts) | macOS Contacts | iCloud Contacts | 9 |
 | [Reminders](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#reminders-local-only) | Yes | — | 7 |
 | [Notes](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#notes-local-only) | Yes | — | 5 |
@@ -90,6 +141,12 @@ In LOCAL mode, list or search Mail across folders with `allFolders` and narrow r
 Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#authentication) complete the set. Use `about` to check the mode, `check-auth-status` to verify access and `set-mode` to switch backends on a configured Mac.
 
 **Optional iCloud Drive on macOS** adds four read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](docs/tools.md#icloud-drive-optional-local-only).
+
+### Apple Calendar and iCloud Calendar
+
+Use Calendar.app on macOS in LOCAL mode or connect to iCloud Calendar over CalDAV in CLOUD mode. Start with `list-calendars`, then use `list-events` to find an event and its reference. In CLOUD mode, `read-event` shows attendees, alarms and changes to a recurring series. See [how to edit one occurrence](docs/calendar.md) before changing a series.
+
+[Plan a meeting](docs/calendar-planning.md) across your accessible calendars in either mode. In CLOUD, [review invitations](docs/calendar-invitations.md) or [manage calendars](docs/calendar-management.md). Choose email mode for Inbox invitations or to send a meeting request through iCloud Mail. Scheduling changes can notify other people. Check the participants and confirm the change before proceeding.
 
 ### Try these prompts
 
@@ -127,7 +184,7 @@ For a read-only setup with Node.js, add this server to `claude_desktop_config.js
 <details>
 <summary>VS Code and Cursor</summary>
 
-**These buttons enable the 52 default tools**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
+**These buttons enable the default tools in the published version**, including sending mail and deleting data. For read-only access, set `READ_ONLY=true` in the server environment before starting it.
 
 [![Install with NPX in VS Code](https://img.shields.io/badge/VS_Code-NPM-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=icloud&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mcp-icloud%22%5D%7D)
 [![Install in Cursor](https://img.shields.io/badge/Cursor-Install-000000?style=flat-square&logo=cursor&logoColor=white)](https://cursor.com/en/install-mcp?name=icloud&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1jcC1pY2xvdWQiXX0=)
@@ -164,7 +221,7 @@ For other clients, use the same environment variables. See [installation and con
 
 ## Read-only mode
 
-Set `READ_ONLY=true` and restart the server to expose the default 28 read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. In LOCAL mode, `search-messages` can return matching text across conversations without a chat ID. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
+Set `READ_ONLY=true` and restart the server to expose 36 read-only tools plus `set-mode` by default. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. In LOCAL mode, `search-messages` can return matching text across conversations without a chat ID. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
 
 To enable writes, remove `READ_ONLY` from the server environment and restart the client. Only the exact lowercase value `true` enables read-only mode.
 
@@ -178,7 +235,7 @@ When attaching files through Mail.app, the server writes private temporary files
 
 ## Tools
 
-- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for the 52 default tools and optional Drive tools.
+- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for the 66 default tools and optional Drive tools.
 - [Configuration](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md) — client setup and environment variables.
 - [Permissions and troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md) — macOS access, Mail performance and iCloud sign-in.
 

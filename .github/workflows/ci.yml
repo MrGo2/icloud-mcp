@@ -30,6 +30,16 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Verify the installed Daybook server stays read-only
+        working-directory: plugins/daybook-by-mrgo2
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node server.cjs <<'RPC' | jq -es 'map(select(.id == 2))[0].result.tools | length == 36 and all(.name == "set-mode" or .annotations.readOnlyHint == true)'
+          {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}
+          {"jsonrpc":"2.0","method":"notifications/initialized"}
+          {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+          RPC
+
   inspector:
     # Independent check that the server speaks MCP: the official inspector
     # lists tools over stdio in CLOUD mode without Apple credentials.

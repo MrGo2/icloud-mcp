@@ -56,12 +56,20 @@ function clearClient() {
 // and "0" or "False" into values that only look like a missing name.
 const calendarLabel = cal => String(cal.displayName ?? '') || 'Unnamed Calendar';
 
+// RFC 4791 §5.2.3 allows all components when the set is absent.
+// tsdav represents that case as an empty array.
+function supportsEvents({ components }) {
+  return components == null || (Array.isArray(components) &&
+    (components.length === 0 || components.includes('VEVENT')));
+}
+
 async function getCalendars() {
   const client = await getClient();
   const calendars = await client.fetchCalendars();
   return calendars.map(cal => ({
     url: cal.url,
     displayName: calendarLabel(cal),
+    supportsEvents: supportsEvents(cal),
     ctag: cal.ctag,
     syncToken: cal.syncToken
   }));
@@ -138,12 +146,41 @@ function recurrenceIterator(event, from) {
   return event.iterator(anchor);
 }
 
+// ical.js normalizes impossible dates and treats unresolved TZIDs as
+// floating (host time). Neither is safe evidence of an available interval.
+function validatePlanningEvents(components) {
+  if (!components.length) throw new Error('No VEVENT in calendar resource.');
+  for (const component of components) {
+    if (eventStatus(component) !== 'CANCELLED' && !component.hasProperty('dtstart')) {
+      throw new Error('Missing event start.');
+    }
+    for (const key of ['dtstart', 'dtend', 'recurrence-id', 'rdate', 'exdate']) {
+      for (const property of component.getAllProperties(key)) {
+        const raw = property.toJSON().slice(3);
+        property.getValues().forEach((time, index) => {
+          if (!(time instanceof ICAL.Time) || time.toString() !== raw[index]
+              || (!time.isDate && time.zone === ICAL.Timezone.localTimezone)) {
+            throw new Error('Unresolved calendar date or time zone.');
+          }
+        });
+      }
+    }
+    if (eventStatus(component) === 'CANCELLED') continue;
+    const event = new ICAL.Event(component);
+    if (!event.endDate || event.startDate.isDate !== event.endDate.isDate
+        || !(eventDate(event.endDate) >= eventDate(event.startDate))) {
+      throw new Error('Invalid calendar interval.');
+    }
+  }
+}
+
 // CalDAV selects resources, not individual occurrences. Expand before the
 // global sort and count, using the same half-open window as the server.
-function visitWindow(data, url, from, until, limit, visit, query) {
+function visitWindow(data, url, from, until, limit, visit, query, planning) {
   const matches = event => !query || [event.summary, event.location, event.description]
     .some(field => field?.toLowerCase().includes(query));
   const components = new ICAL.Component(ICAL.parse(data)).getAllSubcomponents('vevent');
+  if (planning) validatePlanningEvents(components);
   const templates = new WeakMap();
   let civilFrom, civilUntil;
   const windowEnd = time => time.isDate ? (civilUntil ??= civilTime(until)) : until;
@@ -157,6 +194,7 @@ function visitWindow(data, url, from, until, limit, visit, query) {
     let template = templates.get(event);
     if (!template) {
       template = eventResult(event, url, start, end);
+      if (planning) template.free = event.component.getFirstPropertyValue('transp')?.toUpperCase() === 'TRANSPARENT';
       if (original) {
         template.isRecurring = true;
         const zone = original.zone;
@@ -227,9 +265,12 @@ function materialize(slot) {
   return result;
 }
 
-function eventsInWindow(data, url, from, until, limit = 50) {
+function eventsInWindow(data, url, from, until, limit = 50, planning = false) {
   const results = [];
-  visitWindow(data, url, from, until, limit, slot => results.push(materialize(slot)));
+  visitWindow(data, url, from, until, limit, slot => {
+    if (planning && results.length >= limit) throw new Error('Too many calendar occurrences.');
+    results.push(materialize(slot));
+  }, undefined, planning);
   return results;
 }
 
@@ -332,20 +373,17 @@ async function createEvent({ summary, start, end, description, location, calenda
   checkUntilType(rule, allDay === true);
   const client = await getClient();
 
-  // Get calendars if URL not provided
+  // iCloud can return VTODO-only Reminders lists before event calendars (#73).
+  const eventCalendars = (await client.fetchCalendars()).filter(supportsEvents);
   let targetCalendar;
-  if (calendarUrl) {
-    const calendars = await client.fetchCalendars();
-    targetCalendar = calendars.find(c => c.url === calendarUrl);
-  }
-
-  if (!targetCalendar) {
-    const calendars = await client.fetchCalendars();
-    targetCalendar = calendars[0]; // Use first calendar
-  }
-
-  if (!targetCalendar) {
-    throw new Error('No calendar found');
+  if (calendarUrl !== undefined) {
+    targetCalendar = eventCalendars.find(c => c.url && c.url === calendarUrl);
+    if (!targetCalendar) {
+      throw new Error('No matching event calendar. Use list-calendars to find one.');
+    }
+  } else {
+    targetCalendar = eventCalendars[0];
+    if (!targetCalendar) throw new Error('No event calendar found');
   }
 
   // Create iCalendar data
@@ -603,6 +641,7 @@ async function readEvent(eventUrl) {
 async function updateEvent(eventUrl, changes) {
   const client = await getClient();
   const { data, etag } = await fetchEvent(client, eventUrl);
+  require('./itip-roster').requireUnmanaged(seriesParts(data).event.component);
   const updated = changes.occurrence === undefined ? applyICalChanges(data, changes)
     : changeOccurrence(seriesParts(data), changes.occurrence, changes, recurrenceIterator, applyICalChanges);
   return putEvent(client, eventUrl, etag, updated);
@@ -619,6 +658,7 @@ async function deleteEvent(eventUrl, { occurrence, deleteSeries = false } = {}) 
   const client = await getClient();
   const { data, etag } = await fetchEvent(client, eventUrl);
   const parts = seriesParts(data);
+  require('./itip-roster').requireUnmanaged(parts.event.component);
   if (occurrence !== undefined) {
     return putEvent(client, eventUrl, etag, changeOccurrence(parts, occurrence, null, recurrenceIterator));
   }
@@ -675,6 +715,8 @@ function escapeICalText(text) {
 }
 
 module.exports = {
+  calendarLabel,
+  supportsEvents,
   getClient,
   clearClient,
   getCalendars,

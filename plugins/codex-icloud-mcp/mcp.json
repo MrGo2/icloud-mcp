@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "icloud-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-icloud@3.4.0"
+      ],
+      "env": {
+        "USE_LOCAL_MODE": "true",
+        "READ_ONLY": "false",
+        "ICLOUD_EMAIL": "",
+        "ICLOUD_APP_PASSWORD": "",
+        "ICLOUD_DRIVE_ENABLED": "false",
+        "ICLOUD_DRIVE_READ_TEXT": "false"
+      }
+    }
+  }
+}

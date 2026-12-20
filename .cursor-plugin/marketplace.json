@@ -1,0 +1,17 @@
+{
+  "name": "icloud-mcp",
+  "owner": { "name": "MrGo2" },
+  "metadata": { "description": "Choose one local integration for Apple apps on macOS." },
+  "plugins": [
+    {
+      "name": "daybook",
+      "source": "./plugins/codex-daybook",
+      "description": "Plan your day, triage mail and prepare for meetings with five skills and a read-only iCloud MCP server."
+    },
+    {
+      "name": "icloud-mcp",
+      "source": "./plugins/codex-icloud-mcp",
+      "description": "Read and change data in Apple apps on your Mac. Includes sending mail and deleting events."
+    }
+  ]
+}

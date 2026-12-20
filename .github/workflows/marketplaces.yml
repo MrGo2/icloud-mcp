@@ -1,0 +1,43 @@
+name: Plugin marketplaces
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing or planned GitHub release tag for the Antigravity asset URLs
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  catalogs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check manifests, permission boundaries, skills and runtime pins
+        run: node --test test/marketplaces.test.js
+      - name: Build Antigravity catalog and inspect its archives
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || 'preview' }}
+        run: |
+          node .antigravity-plugin/package.cjs "$RELEASE_TAG" dist/antigravity
+          cd dist/antigravity
+          jq -r '.plugins[] | .source.sha256 + "  " + (.source.url | split("/") | last)' marketplace.json | sha256sum --check
+          for zip in *.zip; do unzip -tq "$zip"; done
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: antigravity-marketplace
+          path: dist/antigravity/
+          if-no-files-found: error

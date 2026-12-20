@@ -310,7 +310,7 @@ const contactsTools = [
     name: 'search-contacts',
     outputSchema: pageOutput('Matching contacts'),
     title: 'Search Contacts',
-    description: 'Search contacts by name, email, or phone, and by organization in LOCAL mode',
+    description: 'Find matching contacts by name, email or phone. macOS Contacts (LOCAL) also searches organizations. Use list-contacts to browse without a query. Start with offset 0 for pagination and pass a matching ID or URL to read-contact for full details.',
     inputSchema: {
       query: z.string().describe('Search query (name, email, phone, or LOCAL organization)'),
       offset: offsetInput,
@@ -322,7 +322,7 @@ const contactsTools = [
   {
     name: 'read-contact',
     title: 'Read Contact',
-    description: 'Get detailed information about a specific contact',
+    description: 'Read one contact from macOS Contacts or iCloud CardDAV. Use the full ID or URL from list-contacts or search-contacts as contactUrl. Use get-photo separately for the image.',
     inputSchema: {
       contactUrl: z.string().describe('URL or ID of the contact (from list-contacts output)')
     },

@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 52 tools by default, up to 5 extra Drive tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 52 tools by default* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 66 tools by default, up to 5 extra Drive tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 66 tools by default* | App-specific password |
 
 \* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, optional iCloud Drive, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (29 by default, 33 with Drive metadata, 34 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (37 by default, 41 with Drive metadata, 42 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -26,7 +26,7 @@ Use `set-mode` to switch between modes **without restarting**:
 | Service | Protocol | Tools |
 |---------|----------|-------|
 | **Email** | Mail.app (JXA and AppleScript) | 13 |
-| **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript) | 6 |
+| **Calendar** | EventKit (`list-events`) + Calendar.app (AppleScript), nine CLOUD-only tools | 20 |
 | **Contacts** | Contacts framework (CNContactStore) | 9 |
 | **Reminders** | Reminders.app with optional EventKit reads | 7 |
 | **Notes** | Notes.app (AppleScript) | 5 |
@@ -139,7 +139,7 @@ icloud-mcp/
     └── error-handler.js
 ```
 
-## Tools (52 total by default)
+## Tools (66 total by default)
 
 ### Auth (3)
 - `about` - Server information
@@ -162,7 +162,8 @@ LOCAL list, search, read and mark accept `account` from `list-folders`. LOCAL li
 
 LOCAL sends plain text via Mail.app. CLOUD submits once using the login address or an authorized `ICLOUD_FROM_ADDRESS` and optional `ICLOUD_FROM_NAME`. Only full SMTP acceptance returns a Message-ID. Partial acceptance reports counts without recipient addresses. Never resend after partial acceptance. Check delivery before retrying an unconfirmed submission. Unless `ICLOUD_SAVE_TO_SENT=false`, IMAP APPEND saves a copy retaining Bcc. A filing warning after SMTP acceptance must never trigger resubmission.
 
-### Calendar (6)
+### Calendar (20)
+- Planning adds five reads. Invitations and calendar management add nine CLOUD tools. See docs/calendar-3.4.md.
 - `read-event` - CLOUD only. Use the event ref to retrieve details, attendees, alarms and recurrence exceptions.
 - CLOUD supports `query` on list, plus `alertMinutes`, `showAs` and `status` on create and update. See [calendar details](docs/calendar.md).
 - `list-events` - List upcoming events. LOCAL reads EventKit when the host has
@@ -183,7 +184,7 @@ LOCAL sends plain text via Mail.app. CLOUD submits once using the login address 
   Split the window and restart at zero. CalDAV raises an expansion error after 100,000
   discarded candidates per series per request. Included occurrences do not count toward that limit.
 - `list-calendars` - List calendars
-- `create-event` - Create event
+- `create-event` - Create event. CLOUD writes only to calendars that hold events (VEVENT, or no declared component set): the first one without `calendarUrl`. A `calendarUrl` that names no event calendar is refused.
 - `update-event` - Pass `ref` as `eventUrl`. In CLOUD, use the original `recurrenceId` as `occurrence` to edit one instance.
 - `delete-event` - In CLOUD, pass `occurrence` for one instance or `deleteSeries: true` to remove the entire series. LOCAL series deletion requires full EventKit Calendars access. The Calendar.app
   fallback only deletes nonrecurring events. Never repeat an unconfirmed EventKit deletion

@@ -1,4 +1,6 @@
-# Daybook for ChatGPT
+# Daybook Skills for ChatGPT
+
+By [Carlos Lorenzo (MrGo2)](https://github.com/MrGo2). Free under the [MIT terms](TERMS.md). [Privacy](PRIVACY.md) · [Support](SUPPORT.md)
 
 These five independent skills work with information you provide in chat or with authorized connected apps. They do not start the local iCloud MCP server, install apps or grant access to your Mac.
 

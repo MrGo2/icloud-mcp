@@ -1,0 +1,15 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "icloud-mcp",
+  "displayName": "iCloud MCP",
+  "logo": "logo.svg",
+  "version": "3.4.0",
+  "description": "Manage Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari on macOS with write access.",
+  "author": {
+    "name": "Carlos Lorenzo",
+    "url": "https://github.com/MrGo2"
+  },
+  "homepage": "https://github.com/MrGo2/icloud-mcp",
+  "repository": "https://github.com/MrGo2/icloud-mcp",
+  "license": "MIT"
+}

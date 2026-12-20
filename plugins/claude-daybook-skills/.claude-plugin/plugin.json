@@ -1,0 +1,19 @@
+{
+  "name": "daybook-skills",
+  "version": "1.1.0",
+  "description": "Five skills for an existing local iCloud MCP server on macOS. No server included.",
+  "author": {
+    "name": "Carlos Lorenzo",
+    "url": "https://github.com/MrGo2"
+  },
+  "homepage": "https://github.com/MrGo2/icloud-mcp",
+  "repository": "https://github.com/MrGo2/icloud-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mail",
+    "calendar",
+    "reminders",
+    "macos",
+    "icloud"
+  ]
+}

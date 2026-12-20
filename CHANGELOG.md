@@ -1,5 +1,38 @@
 # Changelog
 
+## [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) — Calendar planning for marketplace plugins
+
+- Daybook now offers 36 read-only tools, including availability, meeting suggestions and calendar summaries. The five skills are unchanged.
+- Claude Code, Codex and Antigravity now pin iCloud MCP 3.4.0. The full edition exposes 65 tools. Invitations and calendar management require CLOUD mode.
+
+## [3.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.4.0) — Calendar planning, invitations and management
+
+The [calendar overview](docs/calendar-3.4.md) documents three development milestones delivered together. The server registers 65 standard tools, including 36 available in read-only mode.
+
+- **3.2** adds availability, free slots, conflicts, ranked suggestions and summaries through EventKit and CalDAV.
+- **3.3** adds CLOUD invitation and attendee queries plus confirmed scheduling changes for individual events. Explicit iTIP email mode supports requests, cancellations and Inbox replies through iCloud Mail.
+- **3.4** adds CLOUD calendar details, creation, renaming and conditional event moves. Calendar deletion is excluded.
+
+## [Daybook 1.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.2) — Plugin runtime update
+
+- Pin Daybook and the full server plugins for Claude Code, Codex and Antigravity to iCloud MCP 3.1.2. The five skills and permission settings are unchanged.
+
+## [3.1.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.2) — Tool descriptions and Safari retry safety
+
+- Clarify calendar selection, contact lookup, message targeting, mail operations and retry behavior across 20 standard tools and five optional iCloud Drive tools. Tool names and accepted arguments are unchanged.
+- Mark `close-safari-tab` as non-idempotent. Repeating the call can close another tab after indices change.
+- Document repository marketplaces for Claude Code and Codex and local Antigravity plugins. Plugin packages pin their own runtime versions independently.
+
+## [Daybook 1.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.1) — Claude Code plugin
+
+- Pin the read-only server to iCloud MCP 3.1.1 and refresh the npm lockfile. The five skills and permissions are unchanged.
+
+## [3.1.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.1.1) — CLOUD calendar selection and dependency fixes
+
+- CLOUD `create-event` selects the first calendar that supports events when `calendarUrl` is omitted. An empty, unknown or incompatible URL now fails before any write, without echoing the URL (#73).
+- CLOUD `list-calendars` marks collections that cannot hold events.
+- Require Zod 4.6.6 or later within 4.x (#75). Switch CLOUD Mail to aa-imap and safe-utf7 to remove the vulnerable semver dependency from npm installs and Claude Desktop bundles.
+
 ## [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) — Optional macOS skills
 
 - Review incoming mail and track requests awaiting replies alongside daily briefings, meeting preparation and reminder reviews.

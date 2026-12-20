@@ -1,0 +1,15 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "daybook",
+  "displayName": "Daybook",
+  "logo": "logo.svg",
+  "version": "1.2.0",
+  "description": "Plan the day with five skills and read-only iCloud MCP tools for local Apple apps on macOS.",
+  "author": {
+    "name": "Carlos Lorenzo",
+    "url": "https://github.com/MrGo2"
+  },
+  "homepage": "https://github.com/MrGo2/icloud-mcp",
+  "repository": "https://github.com/MrGo2/icloud-mcp",
+  "license": "MIT"
+}

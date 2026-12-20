@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "icloud": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-icloud@3.4.0"
+      ],
+      "env": {
+        "USE_LOCAL_MODE": "true",
+        "READ_ONLY": "false",
+        "ICLOUD_DRIVE_ENABLED": "false",
+        "ICLOUD_DRIVE_READ_TEXT": "false",
+        "ICLOUD_EMAIL": "",
+        "ICLOUD_APP_PASSWORD": ""
+      }
+    }
+  }
+}

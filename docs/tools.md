@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Tools](tools.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-The server registers 52 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 29 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
+The server registers 66 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 37 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
 
 [Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only)
 
@@ -60,14 +60,21 @@ In LOCAL mode, pass an optional `account` name from `list-folders` to list, sear
 
 ## Calendar
 
+See the [3.4 calendar overview](calendar-3.4.md) for compatibility and verification details.
+
+- [Planning](calendar-planning.md) covers `get-free-busy`, `find-free-slots`, `check-conflicts`, `suggest-meeting-times` and `get-calendar-summary`.
+- [CLOUD invitations](calendar-invitations.md) covers `list-invitations`, `get-attendee-status`, `add-attendees`, `remove-attendees` and `respond-invitation`.
+- [CLOUD calendar management](calendar-management.md) covers `get-calendar-details`, `create-calendar`, `rename-calendar` and `move-event`.
+
 See [CLOUD calendar operations](calendar.md) for single occurrences, alerts, availability and status.
 
 - **read-event** (CLOUD) returns attendees, alarms and series details for an `eventUrl`.
 - **list-events**: `count` (default 25, max 50), `daysAhead` (default 30, max 365), optional `start`, `end`, `offset` and `calendarNames`. In CLOUD, use `query` to search titles, locations and notes.
 - **create-event**: `summary`, `start`, `end` (strings, ISO 8601); `description`, `location` (optional); `calendarUrl` (cloud) or `calendarName` (local)
+  In cloud mode `create-event` writes only to calendars that hold events. Without `calendarUrl` it uses the first one; a `calendarUrl` that names no event calendar (a Reminders list, a typo) is refused. Copy the URL from `list-calendars`.
 - **update-event**: `eventUrl` (string); any of `summary`, `start`, `end`, `description`, `location`. In cloud mode, moving just the start also moves an existing end to preserve the duration
 - **delete-event**: `eventUrl` (string)
-- **list-calendars**: no input
+- **list-calendars**: no input. In CLOUD, use the `ref` of a calendar with `supportsEvents: true` as `calendarUrl`. Write permissions are checked by the provider.
 
 For timed events in CLOUD, `create-event` and `update-event` interpret a date-time without an offset in `ICLOUD_TIMEZONE`. With `America/Chicago`, `2026-12-20T10:00:00` means 10 AM in Chicago (16:00 UTC), even on a server set to UTC. An explicit offset or `Z` takes precedence. If the clock skips or repeats an hour, specify an explicit offset to identify the instant. LOCAL uses the Mac's time zone.
 
@@ -171,9 +178,9 @@ export ICLOUD_DRIVE_ALLOWED_PATHS='["/Users/yourname/Library/Mobile Documents/co
 
 Provide a JSON array of 1–16 absolute, canonical subdirectories of the default iCloud Drive folder. Shell shortcuts such as ~ are not expanded. Do not use a trailing slash, a symlink or the entire Drive. An invalid grant disables the whole module. Start with a narrowly scoped folder. Restart the server after changing or revoking grants. macOS permissions still apply.
 
-With Drive configured, the server registers 56 tools normally or 33 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
+With Drive configured, the server registers 70 tools normally or 41 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
 
-To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 57 and 34 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
+To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 71 and 42 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
 
 | Tool | Request | Response |
 | --- | --- | --- |

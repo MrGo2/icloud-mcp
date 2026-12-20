@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const Imap = require('imap');
+const Imap = require('aa-imap');
 const config = require('../config');
 const cloud = require('../email/imap-client');
 
@@ -209,6 +209,21 @@ test('#57 an incomplete FETCH cannot produce a short page with a stale total', a
   await assert.rejects(cloud.listEmailsPage('inbox', 2, 0), /Incomplete/);
   await assert.rejects(cloud.searchEmailsPage({}, 'inbox', 2, 0), /Incomplete/);
   assert.equal(state.closed, 2);
+});
+
+test('RFC 3501 section 5.1.3 mailbox names round trip and use modified UTF-7 for UID MOVE', async t => {
+  const state = offline(t);
+  state.canMove = false;
+  const folder = '~peter/mail/台北/日本語';
+  const wire = '~peter/mail/&U,BTFw-/&ZeVnLIqe-';
+  assert.equal(require('safe-utf7').imap.decode(wire), folder);
+  const commands = [];
+  t.mock.method(Imap.prototype, '_enqueue', (cmd, done) => {
+    commands.push(cmd);
+    done(null);
+  });
+  await cloud.moveEmail(1, 'inbox', folder);
+  assert.deepEqual(commands, [`UID MOVE 1 "${wire}"`]);
 });
 
 test('Draft and Sent use real IMAP APPEND without a client-generated date', async t => {

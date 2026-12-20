@@ -1,0 +1,19 @@
+{
+  "name": "icloud-mcp",
+  "version": "3.4.0",
+  "description": "Full local iCloud MCP server for macOS, including writes and deletions. No skills.",
+  "author": {
+    "name": "Carlos Lorenzo",
+    "url": "https://github.com/MrGo2"
+  },
+  "homepage": "https://github.com/MrGo2/icloud-mcp",
+  "repository": "https://github.com/MrGo2/icloud-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mail",
+    "calendar",
+    "reminders",
+    "macos",
+    "icloud"
+  ]
+}
