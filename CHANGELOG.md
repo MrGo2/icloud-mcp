@@ -1,5 +1,11 @@
 # Changelog
 
+## [Daybook 1.3.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.3.0) — Messages search and HTML email in the plugins
+
+- Daybook includes five planning skills and 37 tools in read-only mode. The full server plugin exposes 66 tools, including writes.
+- The Claude Code, Codex, Cursor and Antigravity server plugins now use iCloud MCP 3.5.0. The standalone skills and ChatGPT downloads remain at 1.1.0.
+- To search Messages on a Mac, grant Full Disk Access to the host and install a version of `imsg` that supports `messages.search`. Mail returns plain text unless you request HTML.
+
 ## [3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0) — Search Messages and read HTML email
 
 - [Search Messages](https://github.com/MrGo2/icloud-mcp/pull/91) across conversations by literal substring or exact text. This LOCAL tool works in read-only mode and requires macOS Full Disk Access and `imsg` with `messages.search` support. The server registers 66 tools by default or 37 in read-only mode, including `set-mode`.

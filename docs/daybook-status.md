@@ -1,11 +1,11 @@
 # Daybook distribution status
 
-Updated 2026-12-19. [Daybook Skills by MrGo2](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory) is live in Claude’s directory as a community plugin. The full Daybook plugin still needs organization verification. Both are available separately through the Git marketplace.
+Updated 2026-12-20. [Daybook Skills by MrGo2](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory) is live in Claude’s directory as a community plugin. The full Daybook plugin still needs organization verification. Both are available separately through the Git marketplace.
 
 ## Published on GitHub
 
-- [iCloud MCP 3.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.4.0) remains the server release on npm and the MCP Registry.
-- [Daybook 1.2.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.2.0) updates the Claude Code, Codex and Antigravity plugins to iCloud MCP 3.4.0. The standalone skills and ChatGPT downloads remain at 1.1.0.
+- [iCloud MCP 3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0) adds local Messages search and optional HTML email. The full server registers 66 tools by default.
+- [Daybook 1.3.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.3.0) updates the Claude Code, Codex, Cursor and Antigravity plugins to iCloud MCP 3.5.0 with 37 tools in read-only mode. The standalone skills and ChatGPT downloads remain at 1.1.0.
 - [Daybook 1.1.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.1.0) includes the Claude Code plugin, standalone skills for Claude Code and Codex, and a separate ChatGPT download. Codex discovered all five local skills. The maintainer confirmed the ChatGPT skills in ChatGPT. [CI](https://github.com/MrGo2/icloud-mcp/actions/runs/50267351400) checks the server and MCP Inspector.
 
 ## Distribution channels
@@ -21,7 +21,7 @@ Updated 2026-12-19. [Daybook Skills by MrGo2](https://claude.ai/customize/plugin
 | OpenBot | [Apple apps update for review](https://github.com/openbot-hub/openbot/pull/34972). |
 | PlugMCP | [Verified listing](https://plugmcp.ai/mcp/mrgo2-icloud-mcp) and [catalog update](https://github.com/plugmcp-ai/awesome-mcp-servers/pull/53). Check the install pin and environment settings on cached pages. |
 | Glama | [Server and tools](https://glama.ai/mcp/servers/MrGo2/icloud-mcp). The [calendar ranking](https://glama.ai/mcp/best/calendar) refreshes separately. |
-| PulseMCP | [Direct submissions paused](https://www.pulsemcp.com/submit). The upstream [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.MrGo2%2Ficloud-mcp/versions/3.4.0) is live. |
+| PulseMCP | [Direct submissions paused](https://www.pulsemcp.com/submit). Check the upstream [MCP Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.MrGo2%2Ficloud-mcp/versions/3.5.0). |
 
 ## Claude directory
 
