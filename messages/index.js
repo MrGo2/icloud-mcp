@@ -164,7 +164,7 @@ async function sendWithService({ to, body, file, service }) {
   }
   if (status.send_state === 'failed') return formatError(new Error(`Messages marked the ${actual} message as failed. ${unknown}`));
   const delivery = status.send_state === 'delivered' ? '' : ' Delivery is not confirmed.';
-  return formatSuccess(`Messages recorded the ${actual} message ${sent.guid} as ${status.send_state}.${delivery}`);
+  return formatSuccess(`The newest outgoing ${actual} message with this text, ${sent.guid}, is ${status.send_state}.${delivery}`);
 }
 
 const messagesTools = [
@@ -274,7 +274,7 @@ const messagesTools = [
       body: z.string().describe('Message content'),
       file: z.string().optional().describe('Path to file attachment (optional)'),
       service: z.enum(['auto', 'imessage', 'sms']).optional()
-        .describe('imessage or sms sends text only on that service via imsg and returns an error unless Messages records it there. Omit or use auto for the default route.')
+        .describe('imessage or sms sends text only on that service via imsg, then reports the state of the newest outgoing message with the same text there, or an error. Omit or use auto for the default route.')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
     handler: withErrorHandler(async ({ to, body, file, service }) => {

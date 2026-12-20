@@ -243,14 +243,14 @@ const tool = (name) => messagesTools.find(t => t.name === name);
       respond(probe, reply({ result: { ok: true, guid } }), reply({ result: { guid, service: recorded, send_state: 'sent' } }));
       const r = await sendCall({ to, body: 'hi', service });
       assert(!r.isError && scripts.length === 0);
-      match(r.content[0].text, new RegExp(`the ${recorded} message ${guid} as sent\\. Delivery is not confirmed\\.$`));
+      match(r.content[0].text, new RegExp(`^The newest outgoing ${recorded} message with this text, ${guid}, is sent\\. Delivery is not confirmed\\.$`));
       deepStrictEqual(requests.map(q => [q.method, q.params, q.timeout]), [
         ['message.send_status', { guid: probeGuid }, 30000],
         ['send', { to, text: 'hi', service, transport: 'applescript' }, 180000],
         ['message.send_status', { guid }, 30000]]);
     }
     respond(probe, reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'delivered' } }));
-    match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /as delivered\.$/);
+    match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /, is delivered\.$/);
     calls = [];
     const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' });
     assert(r.isError && calls.length === 0 && scripts.length === 0);
