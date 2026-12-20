@@ -260,7 +260,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
       [[{ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'failed' } }], /SMS message as failed/],
       [[{ result: { guid } }, { error: { code: -32002, message: 'Database unavailable' } }], /could not read the status of message .*: Database unavailable\. The message may have been sent/],
       [[{ result: { guid } }, { result: { guid, service: null, send_state: 'pending', status_fields: null } }], /could not read the status of message [^:]*\. The message may/],
-      [[{ result: { ok: true } }], /could not confirm the sms send without Full Disk Access/],
+      [[{ result: { ok: true, transport: 'applescript', service: 'SMS' } }], /could not confirm the sms send without Full Disk Access/],
       [[{ error: { code: -32001, message: 'Delivery outcome unknown', data: { detail: 'no receipt' } } }], /did not confirm the sms send: Delivery outcome unknown \(no receipt\)\./],
       [[{ error: { code: -32602, message: 'Invalid params', data: 'text or file is required' } }], /: Invalid params \(text or file is required\)\./]
     ]) {
