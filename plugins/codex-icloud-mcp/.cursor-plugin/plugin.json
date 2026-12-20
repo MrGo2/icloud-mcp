@@ -1,7 +1,7 @@
 {
   "name": "icloud-mcp",
   "displayName": "iCloud MCP by MrGo2",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "Work with Apple Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari on macOS. Can send messages, edit and delete data. Requires Node.js 24 or newer.",
   "author": { "name": "MrGo2" },
   "homepage": "https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-cursor.md",

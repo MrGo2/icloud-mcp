@@ -21,10 +21,21 @@ Pick one command. Installing a second server can duplicate tools, and a read-onl
 | Choose | Command | What it installs |
 | --- | --- | --- |
 | Daybook (recommended) | `claude plugin install daybook-by-mrgo2@icloud-mcp` | Five skills and the read-only local server. Claude Code installs the pinned npm dependency. |
-| Full server | `claude plugin install icloud-mcp@icloud-mcp` | Starts in LOCAL mode with 65 tools, including sending and deleting. Uses npx with a pinned package. Drive starts disabled and the plugin sets the two iCloud credential variables to empty strings. |
+| Full server | `claude plugin install icloud-mcp@icloud-mcp` | Starts in LOCAL mode with 66 tools, including sending and deleting. Uses npx with a pinned package. Drive starts disabled and the plugin sets the two iCloud credential variables to empty strings. |
 | Skills only | `claude plugin install daybook-skills@icloud-mcp` | Five skills for an existing LOCAL connection. Adds no server. The skills cannot change the permissions of your existing connection. |
 
 Restart Claude Code. Run `/mcp` to check the connection. Ask Claude to call `about` and confirm LOCAL mode before using the skills. For Daybook or skills only, type `/` and search for `daily-briefing`. If the server cannot start, check that Claude Code can find Node.js and npm on its PATH.
+
+### Testing a local checkout
+
+If you added the marketplace from a folder on your Mac, Claude Code [loads Daybook from that folder](https://code.claude.com/docs/en/plugins/loading#node-js-package-dependencies) and leaves its npm dependencies for you to install. From the repository root, run these commands after installation or a change to the lockfile.
+
+```sh
+npm ci --prefix plugins/daybook-by-mrgo2 --ignore-scripts
+claude mcp list
+```
+
+Look for `plugin:daybook-by-mrgo2:daybook` with the status `Connected`. If Claude reports `folder not trusted`, open `claude` in that folder, review the trust prompt and rerun the check if you accept. The GitHub installation above installs the dependencies automatically.
 
 ## Updates and removal
 

@@ -13,11 +13,11 @@ The [official catalog](https://hub.docker.com/r/mcp/docker-mcp-catalog/tags) con
 This shell command sends only the Dockerfile to Docker. It installs the published npm release at build time, runs as the unprivileged `node` user and defaults to read-only tools. No credentials or project files enter the build.
 
 ```sh
-docker build -t icloud-mcp-local:3.4.0 - <<'DOCKERFILE'
+docker build -t icloud-mcp-local:3.5.0 - <<'DOCKERFILE'
 FROM node:24-bookworm-slim
 USER node
 WORKDIR /home/node
-RUN npm install --ignore-scripts --omit=dev --no-audit --no-fund mcp-icloud@3.4.0 \
+RUN npm install --ignore-scripts --omit=dev --no-audit --no-fund mcp-icloud@3.5.0 \
     && npm cache clean --force
 ENV USE_LOCAL_MODE=false READ_ONLY=true
 ENTRYPOINT ["node", "node_modules/mcp-icloud/index.js"]
@@ -37,19 +37,19 @@ Configure a stdio client with the following server entry. Docker [keeps stdin op
         "run", "--rm", "-i", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--env", "ICLOUD_EMAIL", "--env", "ICLOUD_APP_PASSWORD",
-        "--env", "ICLOUD_TIMEZONE", "icloud-mcp-local:3.4.0"
+        "--env", "ICLOUD_TIMEZONE", "icloud-mcp-local:3.5.0"
       ]
     }
   }
 }
 ```
 
-1. Start without credentials and call only `about`. Expect version 3.4.0 and CLOUD mode. The server registers 36 tools in read-only mode, including `set-mode`. Calls for local-only services return an error in CLOUD.
+1. Start without credentials and call only `about`. Expect version 3.5.0 and CLOUD mode. The server registers 37 tools in read-only mode, including `set-mode`. Calls for local-only services return an error in CLOUD.
 2. For account access, supply `ICLOUD_EMAIL` and an [app-specific password](troubleshooting.md#app-specific-password-cloud-mode) as `ICLOUD_APP_PASSWORD` through the environment of the process launching Docker. Keep the values out of the JSON, shell history and source control. Anyone with Docker daemon access can inspect container environment variables. Use only a trusted Docker host.
 3. Set `ICLOUD_TIMEZONE` to your [IANA time zone](configuration.md) for local display. Restart the server and call `check-auth-status` before reading account data.
 
 Docker's `--read-only` protects the container filesystem. The server's separate `READ_ONLY=true` setting filters write tools. Neither setting prevents private data from reaching your MCP client.
 
-## Verification
+## Verification (3.5.0)
 
-We built the image on Docker Desktop for Mac (Linux ARM64 container) and tested the stdio handshake, `tools/list` and `about` with networking disabled and no credentials. The server reported 3.4.0, CLOUD mode, 35 tools marked read-only and `set-mode`. These checks cover startup and tool registration. They do not verify live iCloud authentication, a public image or Docker Catalog listing.
+We built the image with the published npm package on Docker Desktop for Mac (Linux ARM64 container). We tested the stdio handshake, `tools/list` and `about` with networking disabled and no credentials. The server reported 3.5.0, CLOUD mode, 36 tools marked read-only and `set-mode`. These checks cover startup and tool registration. They do not verify live iCloud authentication, a public image or Docker Catalog listing.

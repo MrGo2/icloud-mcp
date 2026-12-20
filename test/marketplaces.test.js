@@ -12,7 +12,9 @@ const skills = readdirSync(resolve(root, daybook, 'skills')).sort();
 
 test('Daybook uses an exact, locked runtime and five skills', () => {
   assert.match(runtime, /^\d+\.\d+\.\d+$/);
-  assert.equal(json(daybook + '/package-lock.json').packages['node_modules/mcp-icloud'].version, runtime);
+  const { packages } = json(daybook + '/package-lock.json');
+  assert.equal(packages[''].dependencies['mcp-icloud'], runtime);
+  assert.equal(packages['node_modules/mcp-icloud'].version, runtime);
   assert.equal(skills.length, 5);
 });
 
@@ -23,8 +25,12 @@ function checkPlugin(client, name, path, config) {
   assert.ok(manifest.description.trim());
 
   if (name === 'icloud-mcp') {
+    assert.equal(manifest.version, runtime, path);
     assert.ok(!existsSync(resolve(root, path, 'skills')));
   } else {
+    if (name === 'daybook') {
+      assert.equal(manifest.version, json(daybook + '/.claude-plugin/plugin.json').version, path);
+    }
     assert.deepEqual(readdirSync(resolve(root, path, 'skills')).sort(), skills);
     for (const skill of skills) {
       const file = '/skills/' + skill + '/SKILL.md';
@@ -80,6 +86,11 @@ test('Antigravity editions match the same skills, runtime and permissions', () =
   for (const name of ['daybook', 'daybook-skills', 'icloud-mcp']) {
     checkPlugin('antigravity', name, 'plugins/antigravity-' + name, 'mcp_config.json');
   }
+});
+
+test('Raycast imports only the pinned read-only Daybook server configuration', () => {
+  const { command, args, env } = json('plugins/codex-daybook/mcp.json').mcpServers.daybook;
+  assert.deepEqual(json('docs/raycast-icloud.json').mcpServers, { icloud: { command, args, env } });
 });
 
 test('Cursor uses the same pinned Agent Plugins and permissions as Codex', () => {

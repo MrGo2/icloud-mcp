@@ -1,11 +1,11 @@
 # iCloud MCP for Cursor
 
-MrGo2 maintains a [Git marketplace](../.cursor-plugin/marketplace.json) with two plugins for Apple apps on macOS. Choose one. Each starts `mcp-icloud@3.4.0` with Node.js 24 or newer and `npx` on your PATH. No iCloud password is needed.
+MrGo2 maintains a [Git marketplace](../.cursor-plugin/marketplace.json) with two plugins for Apple apps on macOS. Choose one. Each starts `mcp-icloud@3.5.0` with Node.js 24 or newer and `npx` on your PATH. No iCloud password is needed.
 
 | Plugin | Access | What to try |
 | --- | --- | --- |
-| [Daybook](../plugins/codex-daybook) | 36 tools in read-only mode and five skills | “Show today's meetings, conflicts and due reminders.” |
-| [iCloud MCP](../plugins/codex-icloud-mcp) | 65 tools, including sending mail, editing records and deleting events | “Show tomorrow's free time in my work calendar.” |
+| [Daybook](../plugins/codex-daybook) | 37 tools in read-only mode and five skills | “Show today's meetings, conflicts and due reminders.” |
+| [iCloud MCP](../plugins/codex-icloud-mcp) | 66 tools, including sending mail, editing records and deleting events | “Show tomorrow's free time in my work calendar.” |
 
 Start with Daybook for briefings, inbox triage, meeting prep, reminders and follow-ups. Read-only mode still allows access to sensitive data, including message bodies. Keep other write-enabled integrations disabled if you need a read-only session. See the [privacy guide](../PRIVACY.md).
 
@@ -33,7 +33,7 @@ Open **Customize**, select the **icloud-mcp** marketplace and install one plugin
 
 ## Check access
 
-1. Inspect the command and permissions before approving the MCP server. Ask Cursor to call `about` and check for version `3.4.0` and `LOCAL` mode.
+1. Inspect the command and permissions before approving the MCP server. Ask Cursor to call `about` and check for version `3.5.0` and `LOCAL` mode.
 2. Grant macOS access only for the apps you need. For a first Calendar check, ask for today's meetings.
 3. With Daybook, verify that tools such as `send-email` and `delete-event` are absent. The server keeps `set-mode` available to switch backends without changing Apple data. Daybook skills require LOCAL mode.
 

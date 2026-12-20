@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "daybook",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Five daily planning skills with a read-only local server for Apple apps on macOS. Requires Node.js 24 or newer."
 }
