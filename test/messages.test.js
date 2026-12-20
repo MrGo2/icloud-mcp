@@ -263,7 +263,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
       [[{ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'failed' } }], /SMS message as failed/],
       [[{ result: { guid } }, { error: { code: -32002, message: 'Database unavailable' } }], /could not read the status of message .*: Database unavailable\. The message may have been sent/],
       [[{ result: { guid } }, { result: { guid, service: null, send_state: 'pending', status_fields: null } }], /could not read the status of message [^:]*\. The message may/],
-      [[{ result: { ok: true, transport: 'applescript', service: 'SMS' } }], /could not confirm the sms send without Full Disk Access/],
+      [[{ result: { ok: true, transport: 'applescript', service: 'SMS' } }], /no message ID, so the sms send could not be confirmed and the message may have been sent/],
       [[{ error: { code: -32001, message: 'Delivery outcome unknown', data: { detail: 'no receipt' } } }], /did not confirm the sms send: Delivery outcome unknown \(no receipt\)\./],
       [[{ error: { code: -32602, message: 'Invalid params', data: 'text or file is required' } }], /: Invalid params \(text or file is required\)\./]
     ]) {
@@ -287,8 +287,8 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   await check('an explicit service sends nothing unless imsg can read the Messages database', async () => {
     for (const [run, expected] of [
       [reply({ error: { code: -32002, message: 'Database unavailable' } }), /^Error: Full Disk Access is required to confirm an explicit-service send; nothing was sent\.$/],
-      [reply({ error: { code: -32601, message: 'Method not found' } }), /could not check the Messages database: Method not found; nothing was sent\.$/],
-      [(opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb), /could not check the Messages database; nothing was sent\.$/],
+      [reply({ error: { code: -32601, message: 'Method not found' } }), /could not run the pre-send check: Method not found; nothing was sent\.$/],
+      [(opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb), /could not run the pre-send check; nothing was sent\.$/],
       [(opts, cb) => { process.nextTick(cb, Object.assign(new Error('x'), { code: 'ENOENT' })); return {}; }, /not found/]
     ]) {
       calls = []; scripts = [];

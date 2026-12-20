@@ -138,7 +138,7 @@ async function sendWithService({ to, body, file, service }) {
     // Without a readable Messages database imsg sends but cannot confirm, so refuse first.
     const probe = JSON.parse(await rpcImsg('message.send_status', { guid: '00000000-0000-4000-8000-000000000000' }));
     if (probe.error?.code === -32002) return formatError(new Error('Full Disk Access is required to confirm an explicit-service send; nothing was sent.'));
-    if (!probe.result) return formatError(new Error(`imsg could not check the Messages database${probe.error ? `: ${probe.error.message}` : ''}; nothing was sent.`));
+    if (!probe.result) return formatError(new Error(`imsg could not run the pre-send check${probe.error ? `: ${probe.error.message}` : ''}; nothing was sent.`));
     dispatched = true;
     // Leave room for imsg's own Messages automation timeout and receipt check.
     const send = JSON.parse(await rpcImsg('send', { to, text: body, service, transport: 'applescript' }, undefined, 180000));
@@ -147,7 +147,7 @@ async function sendWithService({ to, body, file, service }) {
       return formatError(new Error(`imsg did not confirm the ${service} send: ${send.error.message}${detail ? ` (${detail})` : ''}. ${unknown}`));
     }
     sent = send.result;
-    if (!sent?.guid) return formatError(new Error(`imsg could not confirm the ${service} send without Full Disk Access to the Messages database, so the message may have been sent. ${unknown}`));
+    if (!sent?.guid) return formatError(new Error(`imsg returned no message ID, so the ${service} send could not be confirmed and the message may have been sent. ${unknown}`));
     const reply = JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid }));
     if (!reply.result?.service) {
       return formatError(new Error(`imsg could not read the status of message ${sent.guid}${reply.error ? `: ${reply.error.message}` : ''}. The message may have been sent. ${unknown}`));
@@ -155,7 +155,7 @@ async function sendWithService({ to, body, file, service }) {
     status = reply.result;
   } catch (error) {
     if (error.code === 'ENOENT' && !dispatched) return formatError(new Error('The imsg CLI was not found. Install imsg or set ICLOUD_MCP_IMSG_PATH.'));
-    if (!dispatched) return formatError(new Error('imsg could not check the Messages database; nothing was sent.'));
+    if (!dispatched) return formatError(new Error('imsg could not run the pre-send check; nothing was sent.'));
     return formatError(new Error(`imsg failed or timed out, so the message may have been sent. ${unknown}`));
   }
   const actual = status.service;
