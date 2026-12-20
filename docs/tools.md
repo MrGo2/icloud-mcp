@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Tools](tools.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-The server registers 65 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 36 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
+The server registers 66 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 37 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
 
 [Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only)
 
@@ -144,12 +144,17 @@ CLOUD `update-contact` is experimental. Tests use a simulated CardDAV transport.
 
 ## Messages (local only)
 
-Reading requires the [`imsg`](https://github.com/steipete/imsg) CLI and Full Disk Access.
+Reading requires the [`imsg`](https://github.com/openclaw/imsg) CLI and Full Disk Access.
 
 - **list-chats**: `limit` (number, optional, max 1000), `since` (ISO 8601, optional — only chats active since that date, e.g. a weekly review)
 - **read-messages**: `chatId` (number); `limit` (number, optional); `start`, `end` (ISO 8601, optional); `attachments` (boolean, optional)
+- **search-messages**: `query` (required literal text); `match` (`contains` by default or `exact` for the whole message); `limit` (integer 1–100, default 50)
 - **send-message**: `to` (string), `body` (string), `file` (string, optional)
 - **react-message**: `chatId` (number), `type` (`love`, `like`, `dislike`, `laugh`, `emphasis`, `question`)
+
+`search-messages` searches across conversations using `imsg rpc`, including in read-only mode. Both match modes ignore case. Leading and trailing Unicode whitespace and U+FEFF are removed. Blank queries, malformed Unicode and NUL are rejected. For example, `{"query":"50%","limit":5}` looks for the literal text `50%`.
+
+Results contain `messages` in `imsg` order (newest first), with `id`, `chat_id`, `created_at`, `sender`, `is_from_me` and `text`. A chat ID can be zero and a sender can be empty. `mayHaveMore` means only that the page reached `limit`; there is no total or cursor. The server stops the search after 30 seconds or if either output stream exceeds 4 MiB.
 
 ## Safari (local only)
 
@@ -173,9 +178,9 @@ export ICLOUD_DRIVE_ALLOWED_PATHS='["/Users/yourname/Library/Mobile Documents/co
 
 Provide a JSON array of 1–16 absolute, canonical subdirectories of the default iCloud Drive folder. Shell shortcuts such as ~ are not expanded. Do not use a trailing slash, a symlink or the entire Drive. An invalid grant disables the whole module. Start with a narrowly scoped folder. Restart the server after changing or revoking grants. macOS permissions still apply.
 
-With Drive configured, the server registers 69 tools normally or 40 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
+With Drive configured, the server registers 70 tools normally or 41 with READ_ONLY=true. These four additional tools only inspect metadata and search the index. A switch to CLOUD leaves the roster intact and rejects Drive calls. macOS may synchronize independently.
 
-To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 70 and 41 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
+To allow the client to receive document contents, set ICLOUD_DRIVE_READ_TEXT=true as well and restart. This grants text access across **every authorized folder**, including in read-only mode. Use narrow grants. The fifth tool requires the Swift toolchain from Xcode or Command Line Tools on the Mac. The server runs a startup check of the Swift reader and its macOS download policy without opening a document. With the reader registered, counts are 71 and 42 respectively. Check contentReading with get-drive-status. Missing developer tools leave metadata access available. A failed read never falls back to opening the file in Node.
 
 | Tool | Request | Response |
 | --- | --- | --- |

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * list-chats / read-messages in LOCAL mode (issue #17).
+ * Messages reads and cross-conversation search.
  *
  * The imsg CLI is stubbed at child_process.execFile: no chat.db is read.
  */
 
 const path = require('path');
 const Module = require('module');
+const { deepStrictEqual, match } = require('node:assert/strict');
+const { execFile } = require('node:child_process');
 
 let pass = 0, fail = 0;
 async function check(name, fn) {
@@ -25,6 +27,7 @@ const CHATS = Array.from({ length: 300 }, (_, i) => ({
 
 let calls = [];
 let delayMs = 0;
+let rpc;
 const realRequire = Module.prototype.require;
 Module.prototype.require = function (id) {
   if (id === 'child_process') {
@@ -32,6 +35,7 @@ Module.prototype.require = function (id) {
       ...realRequire.apply(this, arguments),
       execFile: (cmd, args, opts, cb) => {
         calls.push(args);
+        if (args[0] === 'rpc') return rpc(opts, cb);
         const limit = Number(args[args.indexOf('--limit') + 1]);
         const out = args[0] === 'chats'
           ? CHATS.slice(0, limit).map(c => JSON.stringify(c)).join('\n')
@@ -49,7 +53,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
 
 (async () => {
   mode.setMode('local');
-  console.log('\nLOCAL list-chats / read-messages');
+  console.log('\nMessages reads and search');
 
   await check('list-chats without since keeps the old behaviour', async () => {
     calls = [];
@@ -85,6 +89,126 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     const elapsed = Date.now() - t;
     delayMs = 0;
     assert(elapsed < 600, 'took ' + elapsed + 'ms for 5 x 200ms calls');
+  });
+
+  const search = tool('search-messages');
+  const call = (args, ctx) => search.handler(search.inputSchema.parse(args), ctx);
+  await check('search is LOCAL only and rejects invalid inputs before launching imsg', async () => {
+    calls = [];
+    for (const query of [undefined, 1, '', ' \u0085\ufeff\u3000\n', 'a\0b', '\ud800', '\udfff']) {
+      assert(!search.inputSchema.safeParse({ query }).success);
+    }
+    for (const extra of [{ match: 'prefix' }, { chatId: 1 }, { method: 'send' },
+      { limit: 0 }, { limit: 101 }, { limit: 1.5 }, { limit: '50' }]) {
+      assert(!search.inputSchema.safeParse({ query: 'hello', ...extra }).success);
+    }
+    mode.setMode('cloud');
+    match((await call({ query: 'hello' })).content[0].text, /LOCAL/);
+    mode.setMode('local');
+    const cancelled = await call({ query: 'hello' }, { mcpReq: { signal: AbortSignal.abort() } });
+    match(cancelled.content[0].text, /cancelled/);
+    deepStrictEqual(calls, []);
+  });
+
+  const row = { id: 9, chat_id: 0, sender: '', is_from_me: true,
+    created_at: '2026-01-01T12:00:00.000Z', text: 'Hello\0🌙' };
+  const rows = [row, { ...row, id: 4, chat_id: 7, sender: 'test@example.org', is_from_me: false, text: 'hello' }];
+  const reply = body => JSON.stringify({ jsonrpc: '2.0', id: 1, ...body });
+  let request;
+  function respond(stdout) {
+    // Echo stdin through a real pipe. The callback waits for EOF.
+    rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], opts, (err, data) => {
+      request = { input: data.toString(), env: Object.keys(opts.env).sort() };
+      cb(err, Buffer.from(stdout));
+    });
+  }
+
+  await check('search sends one literal request and projects the ordered page', async () => {
+    const query = '--limit %_\\\n"🌙"';
+    calls = [];
+    const hits = rows.map(r => ({ ...r, text: query + ' ' + r.text }));
+    const messages = hits.map(r => ({ ...r, participants: ['private'], attachments: [], reply_to_text: 'private' }));
+    respond(reply({ result: { messages, extra: 'private' } }));
+    const result = await call({ query: '\u0085\ufeff ' + query + '\u3000\n' });
+    deepStrictEqual(calls, [['rpc']]);
+    deepStrictEqual(request.env, ['HOME', 'PATH']);
+    assert(request.input.endsWith('\n') && request.input.split('\n').length === 2);
+    deepStrictEqual(JSON.parse(request.input), { jsonrpc: '2.0', id: 1, method: 'messages.search',
+      params: { query, match: 'contains', limit: 50 } });
+    deepStrictEqual(result.structuredContent, { messages: hits, mayHaveMore: false });
+    deepStrictEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    respond(reply({ result: { messages: [rows[1]] } }));
+    deepStrictEqual((await call({ query: 'HELLO', match: 'exact', limit: 1 })).structuredContent,
+      { messages: [rows[1]], mayHaveMore: true });
+    deepStrictEqual(JSON.parse(request.input).params, { query: 'HELLO', match: 'exact', limit: 1 });
+    respond(reply({ result: { messages: [] } }));
+    deepStrictEqual((await call({ query: 'absent', limit: 100 })).structuredContent, { messages: [], mayHaveMore: false });
+  });
+
+  await check('search fails closed on invalid replies and never forwards diagnostics', async () => {
+    const result = { messages: [] };
+    const badUtf8 = Buffer.from(reply({ result: { messages: [row] } }));
+    badUtf8[badUtf8.indexOf('Hello')] = 0xff;
+    const data = { path: 'private', detail: 'private', retryable: true };
+    for (const [stdout, expected] of [
+      [badUtf8, /invalid/],
+      ['private', /invalid/], [reply({ id: 2, result }), /invalid/], [reply({ jsonrpc: '1.0', result }), /invalid/],
+      [reply({ result, error: { code: -32601, message: 'private' } }), /invalid/],
+      [reply({ result: { messages: [{ ...row, text: null }] } }), /invalid/],
+      [reply({ result: { messages: rows } }), /limit/],
+      [reply({ error: { code: -32002, message: 'Database unavailable', data } }), /Full Disk Access/],
+      ...[[-32601, /support/], [-32602, /parameters/], [-32603, /imsg search failed\.$/]]
+        .map(([code, re]) => [reply({ error: { code, message: 'private', data: 'private' } }), re])
+    ]) {
+      respond(stdout);
+      const r = await call({ query: 'private', limit: 1 });
+      assert(r.isError && !JSON.stringify(r).includes('private'));
+      match(r.content[0].text, expected);
+    }
+  });
+
+  await check('search handles missing imsg, timeout and both output limits without leaking diagnostics', async () => {
+    rpc = (opts, cb) => {
+      process.nextTick(cb, Object.assign(new Error('private'), { code: 'ENOENT' }));
+      return {};
+    };
+    const missing = await call({ query: 'private' });
+    assert(missing.isError && !JSON.stringify(missing).includes('private'));
+    match(missing.content[0].text, /not found.*ICLOUD_MCP_IMSG_PATH/);
+    for (const stream of ['stdout', 'stderr', null]) {
+      let child;
+      rpc = (opts, cb) => {
+        const script = stream ? `process.${stream}.write('private'.repeat(750000))` : 'setTimeout(() => {}, 2000)';
+        if (!stream) opts.timeout = Math.min(opts.timeout, 100);
+        child = execFile(process.execPath, ['-e', script], opts, cb);
+        return child;
+      };
+      const r = await call({ query: 'private' });
+      assert(child.killed && r.isError && !JSON.stringify(r).includes('private'));
+      match(r.content[0].text, stream ? /output limit/ : /timed out/);
+    }
+    respond(reply({ result: { messages: [] } }));
+    assert(!(await call({ query: 'hello' })).isError);
+  });
+
+  await check('search survives early stdin closure, cancellation and a subsequent request', async () => {
+    rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.stdin.resume(); process.exitCode = 1'], opts, cb);
+    match((await call({ query: 'hello' })).content[0].text, /exited unsuccessfully/);
+    rpc = (opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb);
+    assert((await call({ query: 'x'.repeat(1024 * 1024) })).isError);
+    const controller = new AbortController();
+    let child;
+    rpc = (opts, cb) => {
+      child = execFile(process.execPath, ['-e', 'setTimeout(() => {}, 2000)'], opts, cb);
+      return child;
+    };
+    const pending = call({ query: 'hello' }, { mcpReq: { signal: controller.signal } });
+    controller.abort();
+    const cancelled = await pending;
+    assert(cancelled.isError && child.killed);
+    match(cancelled.content[0].text, /cancelled/);
+    respond(reply({ result: { messages: [] } }));
+    assert(!(await call({ query: 'hello' })).isError);
   });
 
   console.log('\n' + '='.repeat(56));

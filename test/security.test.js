@@ -64,8 +64,9 @@ check('every tool has name, title, description, inputSchema, handler', () => {
 });
 check('every inputSchema field is a zod schema, not JSON Schema', () => {
   for (const t of tools) {
-    assert(t.inputSchema.type !== 'object', t.name + ': still a raw JSON Schema');
-    for (const [k, v] of Object.entries(t.inputSchema)) {
+    const shape = t.inputSchema instanceof z.ZodObject ? t.inputSchema.shape : t.inputSchema;
+    assert(shape.type !== 'object', t.name + ': still a raw JSON Schema');
+    for (const [k, v] of Object.entries(shape)) {
       assert(v && typeof v.safeParse === 'function', `${t.name}.${k} is not a zod schema`);
     }
   }

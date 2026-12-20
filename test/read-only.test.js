@@ -53,7 +53,7 @@ const names = tools => tools.map(tool => tool.name).sort();
 test('#47 default, false and yes keep the normal registry', async t => {
   const normal = await start(t);
   const all = names(await normal.list());
-  assert.equal(all.length, 65);
+  assert.equal(all.length, 66);
   assert.ok(all.includes('delete-event'));
   assert.ok(all.includes('update-contact'));
   // Missing eventUrl reaches validation without invoking the deletion handler.
@@ -75,10 +75,10 @@ test('#47 read-only registration survives set-mode', async t => {
 
   async function checkRegistry(mode) {
     const listed = names(await server.list());
-    assert.equal(listed.length, 36);
+    assert.equal(listed.length, 37);
     assert.deepEqual(listed, expected);
     for (const read of ['get-free-busy','find-free-slots','check-conflicts','suggest-meeting-times','get-calendar-summary',
-      'list-invitations','get-attendee-status','get-calendar-details','get-attachment', 'read-event', 'get-photo']) {
+      'list-invitations','get-attendee-status','get-calendar-details','get-attachment', 'read-event', 'get-photo', 'search-messages']) {
       assert.ok(listed.includes(read), read);
     }
     for (const write of ['add-attendees','remove-attendees','respond-invitation','move-event','rename-calendar','create-calendar',
@@ -98,6 +98,11 @@ test('#47 read-only registration survives set-mode', async t => {
   }
 
   await checkRegistry('CLOUD');
+  const search = all.find(tool => tool.name === 'search-messages');
+  assert.deepEqual(search.inputSchema.required, ['query']);
+  assert.equal(search.inputSchema.additionalProperties, false);
+  const invalid = await server.call('search-messages', { query: 'hello', chatId: 1 });
+  assert.match(invalid.result.content[0].text, /validation/i);
   const local = await server.call('set-mode', { mode: 'local' });
   if (process.platform === 'darwin') {
     assert.ok(!local.result.isError);

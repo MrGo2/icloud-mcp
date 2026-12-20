@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 65 tools by default, up to 5 extra Drive tools | macOS |
-| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 65 tools by default* | App-specific password |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 66 tools by default, up to 5 extra Drive tools | macOS |
+| **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 66 tools by default* | App-specific password |
 
 \* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, optional iCloud Drive, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (36 by default, 40 with Drive metadata, 41 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (37 by default, 41 with Drive metadata, 42 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -30,7 +30,7 @@ Use `set-mode` to switch between modes **without restarting**:
 | **Contacts** | Contacts framework (CNContactStore) | 9 |
 | **Reminders** | Reminders.app with optional EventKit reads | 7 |
 | **Notes** | Notes.app (AppleScript) | 5 |
-| **Messages** | Messages.app + `imsg` CLI | 4 |
+| **Messages** | Messages.app + `imsg` CLI | 5 |
 | **Safari** | Safari.app (AppleScript) | 4 |
 | **iCloud Drive** (optional) | Folder grants, Spotlight, Foundation and optional Swift reader | 4 or 5 |
 
@@ -139,7 +139,7 @@ icloud-mcp/
     └── error-handler.js
 ```
 
-## Tools (65 total by default)
+## Tools (66 total by default)
 
 ### Auth (3)
 - `about` - Server information
@@ -237,9 +237,10 @@ the contact.
 - `create-note` - Create note
 - `search-notes` - Search notes
 
-### Messages (4) - Local only
+### Messages (5) - Local only
 - `list-chats` - List recent conversations
 - `read-messages` - Read a conversation's history
+- `search-messages` - Search literal text across conversations via `imsg rpc` (`messages.search`). Available in read-only mode. A full page sets `mayHaveMore`, not a confirmed next page.
 - `send-message` - Send iMessage/SMS
 - `react-message` - Send a tapback reaction
 

@@ -135,7 +135,7 @@ In LOCAL mode, list or search Mail across folders with `allFolders` and narrow r
 | [Contacts](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#contacts) | macOS Contacts | iCloud Contacts | 9 |
 | [Reminders](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#reminders-local-only) | Yes | — | 7 |
 | [Notes](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#notes-local-only) | Yes | — | 5 |
-| [Messages](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#messages-local-only) | [Setup for reading](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages) | — | 4 |
+| [Messages](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#messages-local-only) | [Setup for reading and search](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages) | — | 5 |
 | [Safari](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#safari-local-only) | Yes | — | 4 |
 
 Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#authentication) complete the set. Use `about` to check the mode, `check-auth-status` to verify access and `set-mode` to switch backends on a configured Mac.
@@ -221,7 +221,7 @@ For other clients, use the same environment variables. See [installation and con
 
 ## Read-only mode
 
-Set `READ_ONLY=true` and restart the server to expose 35 read-only tools plus `set-mode` by default. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
+Set `READ_ONLY=true` and restart the server to expose only the read-only tools plus `set-mode`. The filter stays active when you switch modes. Tools that send, edit or delete data are unavailable. In LOCAL mode, `search-messages` can return matching text across conversations without a chat ID. If you separately authorize Drive text reading, the client can still receive the contents of supported files.
 
 To enable writes, remove `READ_ONLY` from the server environment and restart the client. Only the exact lowercase value `true` enables read-only mode.
 
@@ -235,7 +235,7 @@ When attaching files through Mail.app, the server writes private temporary files
 
 ## Tools
 
-- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for the 65 default tools and optional Drive tools.
+- [Tool reference](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) — arguments, paging, limits and examples for the default tools and optional Drive tools.
 - [Configuration](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md) — client setup and environment variables.
 - [Permissions and troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md) — macOS access, Mail performance and iCloud sign-in.
 

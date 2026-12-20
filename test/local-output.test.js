@@ -116,7 +116,14 @@ Module.prototype.require = function (id) {
   if (id === 'child_process') {
     return {
       ...realRequire.apply(this, arguments),
-      execFile: (cmd, args, opts, cb) => cb(null, JSON.stringify({ service: 'iMessage', id: 1, identifier: '+34600000000', name: 'Someone', last_message_at: soon }), '')
+      execFile: (cmd, args, opts, cb) => {
+        if (args[0] === 'rpc') {
+          const stdin = new (require('node:stream').PassThrough)();
+          stdin.on('finish', () => cb(null, Buffer.from('{"jsonrpc":"2.0","id":1,"result":{"messages":[]}}')));
+          return { pid: 1, stdin };
+        }
+        cb(null, JSON.stringify({ service: 'iMessage', id: 1, identifier: '+34600000000', name: 'Someone', last_message_at: soon }), '');
+      }
     };
   }
   return realRequire.apply(this, arguments);
@@ -147,6 +154,7 @@ const LIST_TOOLS = tools.filter(t => t.outputSchema && !separate.has(t.name)).ma
   // which would be a fault in the test rather than in the tool.
   const REQUIRED_ARGS = {
     'search-contacts': { query: 'ada' },
+    'search-messages': { query: 'hello', match: 'contains', limit: 50 },
     'search-emails': { query: 'hello', unreadOnly: true, account: 'iCloud' },
     'search-reminders': { query: 'milk' },
     'search-notes': { query: 'ideas' }
