@@ -1,6 +1,6 @@
 {
   "name": "icloud-mcp",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "Full local iCloud MCP server for macOS, including writes and deletions. No skills.",
   "author": {
     "name": "Carlos Lorenzo",

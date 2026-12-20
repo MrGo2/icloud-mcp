@@ -2,7 +2,7 @@
   "mcpServers": {
     "icloud": {
       "command": "npx",
-      "args": ["-y", "mcp-icloud@3.4.0"],
+      "args": ["-y", "mcp-icloud@3.5.0"],
       "env": {
         "USE_LOCAL_MODE": "true",
         "READ_ONLY": "true",
