@@ -221,8 +221,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   const send = tool('send-message');
   const sendCall = args => send.handler(require('zod').z.object(send.inputSchema).parse(args));
   const to = '+15555550100', guid = '6F2E1C3A-0000-4000-8000-000000000001';
-  const probeGuid = '00000000-0000-4000-8000-000000000000';
-  const probe = reply({ result: { guid: probeGuid, service: null, send_state: 'pending', status_fields: null } });
+  const probe = reply({ result: { version: '0.22.0', database: { ready: true } } });
 
   await check('send-message without service, or with auto, keeps the AppleScript route', async () => {
     assert(!send.inputSchema.service.safeParse('SMS').success);
@@ -245,7 +244,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
       assert(!r.isError && scripts.length === 0);
       match(r.content[0].text, new RegExp(`^The newest outgoing ${recorded} message with this text, ${guid}, is sent\\. Delivery is not confirmed\\.$`));
       deepStrictEqual(requests.map(q => [q.method, q.params, q.timeout]), [
-        ['message.send_status', { guid: probeGuid }, 30000],
+        ['status', {}, 30000],
         ['send', { to, text: 'hi', service, transport: 'applescript' }, 180000],
         ['message.send_status', { guid }, 30000]]);
     }
@@ -284,10 +283,11 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     deepStrictEqual(calls, [['rpc'], ['rpc']]);
   });
 
-  await check('an explicit service sends nothing unless imsg can read the Messages database', async () => {
+  await check('an explicit service sends nothing unless imsg 0.21.0 or later can read the Messages database', async () => {
     for (const [run, expected] of [
-      [reply({ error: { code: -32002, message: 'Database unavailable' } }), /^Error: Full Disk Access is required to confirm an explicit-service send; nothing was sent\.$/],
-      [reply({ error: { code: -32601, message: 'Method not found' } }), /could not run the pre-send check: Method not found; nothing was sent\.$/],
+      [reply({ result: { version: '0.22.0', database: { ready: false } } }), /^Error: Full Disk Access is required to confirm an explicit-service send; nothing was sent\.$/],
+      [reply({ result: { version: '0.20.0', database: { ready: true } } }), /^Error: An explicit service needs imsg 0\.21\.0 or later; nothing was sent\.$/],
+      [reply({ error: { code: -32601, message: 'Method not found' } }), /needs imsg 0\.21\.0 or later; nothing was sent\.$/],
       [(opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb), /could not run the pre-send check; nothing was sent\.$/],
       [(opts, cb) => { process.nextTick(cb, Object.assign(new Error('x'), { code: 'ENOENT' })); return {}; }, /not found/]
     ]) {

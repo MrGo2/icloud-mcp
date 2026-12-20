@@ -135,10 +135,15 @@ async function sendWithService({ to, body, file, service }) {
   const unknown = 'Check Messages before sending again.';
   let dispatched = false, sent, status;
   try {
-    // Without a readable Messages database imsg sends but cannot confirm, so refuse first.
-    const probe = JSON.parse(await rpcImsg('message.send_status', { guid: '00000000-0000-4000-8000-000000000000' }));
-    if (probe.error?.code === -32002) return formatError(new Error('Full Disk Access is required to confirm an explicit-service send; nothing was sent.'));
+    // Refuse first: before 0.21.0 imsg can send on, or match a receipt from, the other service,
+    // and without a readable Messages database it sends but cannot confirm.
+    const probe = JSON.parse(await rpcImsg('status', {}));
+    const [major, minor] = String(probe.result?.version).split('.').map(Number);
+    if (probe.error?.code === -32601 || (probe.result && !(major > 0 || (major === 0 && minor >= 21)))) {
+      return formatError(new Error('An explicit service needs imsg 0.21.0 or later; nothing was sent.'));
+    }
     if (!probe.result) return formatError(new Error(`imsg could not run the pre-send check${probe.error ? `: ${probe.error.message}` : ''}; nothing was sent.`));
+    if (probe.result.database?.ready !== true) return formatError(new Error('Full Disk Access is required to confirm an explicit-service send; nothing was sent.'));
     dispatched = true;
     // Leave room for imsg's own Messages automation timeout and receipt check.
     const send = JSON.parse(await rpcImsg('send', { to, text: body, service, transport: 'applescript' }, undefined, 180000));
