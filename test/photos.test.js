@@ -10,7 +10,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { z } = require('zod');
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'photos-test-'));
-process.env.HOME = home;
+process.env.HOME = process.env.TMPDIR = home;
 process.env.TZ = 'America/Los_Angeles';
 process.env.ICLOUD_PHOTOS_ENABLED = 'true';
 
