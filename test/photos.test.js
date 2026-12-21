@@ -355,6 +355,7 @@ test('Photos refuses CLOUD mode, a missing library, an unknown schema and denied
     console.error = log;
     mode.setMode('local');
   }
-  assert.ok(logged.length >= 4);
+  assert.deepEqual(logged.filter(line => / Error: /.test(line)), ['[search-photos] Error: VERSION',
+    '[list-photo-albums] Error: DENIED', '[view-photo] Error: NO_LIBRARY', '[search-photos] Error: DENIED']);
   assert.ok(logged.every(line => !line.includes(home)), 'stderr leaks a path');
 });

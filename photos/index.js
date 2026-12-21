@@ -12,10 +12,10 @@ const library = require('./library');
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const uuid = z.string().regex(/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/);
-// Date.parse keeps milliseconds only, as in calendar/planning.js.
+// Date.parse keeps milliseconds only.
 const time = z.union([z.iso.date(), z.iso.datetime({ local: true, offset: true })
   .refine(value => !/\.\d{4}/.test(value), 'Use millisecond precision or coarser')]);
-// A date alone is midnight on the Mac, as in Mail.
+// A date alone is midnight on the Mac.
 const instant = value => value === undefined ? undefined : Date.parse(value.length === 10 ? value + 'T00:00:00' : value);
 
 function tool(name, title, description, inputSchema, outputSchema, run) {
