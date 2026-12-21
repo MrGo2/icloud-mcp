@@ -169,7 +169,7 @@ Results contain `messages` in `imsg` order (newest first), with `id`, `chat_id`,
 
 ## Photos (optional, LOCAL only)
 
-Photos is off by default. Set `ICLOUD_PHOTOS_ENABLED=true` in the server environment and restart to add three read-only tools, including in read-only mode. They read the default library at `~/Pictures/Photos Library.photoslibrary` on the Mac that runs the server. The server host needs Full Disk Access. Photos shows no separate prompt.
+Photos is off by default. Set `ICLOUD_PHOTOS_ENABLED=true` in the server environment and restart to add three read-only tools, including in read-only mode. The desktop extension has no setting for it. They read the default library at `~/Pictures/Photos Library.photoslibrary` on the Mac that runs the server. The server host needs Full Disk Access. Photos shows no separate prompt.
 
 The server opens the library database read-only and returns the previews Photos already keeps on the Mac. It never opens originals, so nothing is downloaded from iCloud, and it never changes the library. Only library schema 5001 (verified on macOS 27.2) is supported. Other versions are refused, because a schema change could change which items count as hidden or deleted.
 

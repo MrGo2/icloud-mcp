@@ -271,7 +271,7 @@ test('view-photo refuses hidden items, videos, missing previews and oversized ou
   }
 });
 
-test('view-photo downsizes with sips and never enlarges', { skip: process.platform !== 'darwin' }, async () => {
+test('view-photo downsizes with sips and never enlarges', async () => {
   const source = path.join(home, 'source.png');
   const converted = path.join(home, 'source.jpeg');
   fs.writeFileSync(source, png(400, 200));
