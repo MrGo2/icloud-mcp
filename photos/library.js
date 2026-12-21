@@ -60,7 +60,8 @@ function withLibrary(read) {
   try {
     db = new DatabaseSync(path.join(root, 'database', 'Photos.sqlite'), { readOnly: true, timeout: 1000 });
   } catch {
-    throw new PhotosError('DENIED');
+    // Access is already proven by the plist read above.
+    throw new PhotosError('FAILED');
   }
   try {
     // SQLite's LIKE folds ASCII only.

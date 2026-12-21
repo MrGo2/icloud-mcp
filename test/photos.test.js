@@ -349,13 +349,13 @@ test('Photos refuses CLOUD mode, a missing library, an unknown schema and denied
     fs.renameSync(library + '.moved', library);
 
     fs.renameSync(path.join(database, 'Photos.sqlite'), path.join(database, 'Other.sqlite'));
-    assert.match(text(await call('search-photos')), /not readable/);
+    assert.match(text(await call('search-photos')), /request failed/);
     fs.renameSync(path.join(database, 'Other.sqlite'), path.join(database, 'Photos.sqlite'));
   } finally {
     console.error = log;
     mode.setMode('local');
   }
   assert.deepEqual(logged.filter(line => / Error: /.test(line)), ['[search-photos] Error: VERSION',
-    '[list-photo-albums] Error: DENIED', '[view-photo] Error: NO_LIBRARY', '[search-photos] Error: DENIED']);
+    '[list-photo-albums] Error: DENIED', '[view-photo] Error: NO_LIBRARY', '[search-photos] Error: FAILED']);
   assert.ok(logged.every(line => !line.includes(home)), 'stderr leaks a path');
 });
