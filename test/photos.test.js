@@ -309,18 +309,18 @@ test('view-photo refuses a photo hidden while it was resized', async () => {
 });
 
 test('view-photo reports a sips timeout and a cancelled request', async () => {
+  const controller = new AbortController();
   sips = (file, args, options, callback) => {
-    assert.equal(file, '/usr/bin/sips');
-    assert.ok(!args.some(arg => arg.startsWith(library)), 'sips reads a private copy');
+    assert.deepEqual([file, options.timeout, options.killSignal], ['/usr/bin/sips', 10000, 'SIGKILL']);
+    assert.ok(options.signal === controller.signal && !args.some(arg => arg.startsWith(library)), 'request signal, private copy');
     setImmediate(() => callback(Object.assign(new Error('killed'), { killed: true, signal: 'SIGKILL' })));
   };
   try {
-    const slow = await call('view-photo', { id: id(1), maxDimension: 128 });
+    const slow = await call('view-photo', { id: id(1), maxDimension: 128 }, { mcpReq: { signal: controller.signal } });
     assert.match(text(slow), /timed out/);
   } finally {
     sips = undefined;
   }
-  const controller = new AbortController();
   controller.abort();
   const cancelled = await call('view-photo', { id: id(1) }, { mcpReq: { signal: controller.signal } });
   assert.match(text(cancelled), /cancelled/);
