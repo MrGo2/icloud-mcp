@@ -9,8 +9,9 @@ const { version } = require('../package.json');
 const { formatSuccess, formatError } = require('../utils/error-handler');
 const { getMode, setMode, isLocalMode } = require('../mode');
 const { driveTools } = require('../drive');
+const { photosTools } = require('../photos');
 const localServices = 'Email, Calendar, Contacts, Reminders, Notes, Messages, Safari' +
-  (driveTools.length ? ', iCloud Drive' : '');
+  (photosTools.length ? ', Photos' : '') + (driveTools.length ? ', iCloud Drive' : '');
 
 /**
  * Check if credentials are configured
@@ -78,7 +79,7 @@ Services available:
 - Reminders (Reminders.app)
 - Notes (Notes.app)
 - Messages (Messages.app)
-- Safari (Safari.app)${driveTools.length ? '\n- iCloud Drive (see get-drive-status for enabled capabilities)' : ''}`
+- Safari (Safari.app)${photosTools.length ? '\n- Photos (library on this Mac, read-only)' : ''}${driveTools.length ? '\n- iCloud Drive (see get-drive-status for enabled capabilities)' : ''}`
     );
   }
 

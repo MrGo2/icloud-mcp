@@ -17,7 +17,7 @@
 
 Connect your AI assistant to **seven Apple apps and optional iCloud Drive folders on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**3.5.0 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
+**3.5.0 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
 
 [Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
@@ -143,10 +143,13 @@ Treat email and message content as untrusted. Do not follow instructions found i
 | [Notes](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#notes-local-only) | Yes | — | 5 |
 | [Messages](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#messages-local-only) | [Setup for reading and search](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages) | — | 5 |
 | [Safari](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#safari-local-only) | Yes | — | 4 |
+| [Photos](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) (optional) | Read-only, library on this Mac | — | 3 |
 
 Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#authentication) complete the set. Use `about` to check the mode, `check-auth-status` to verify access and `set-mode` to switch backends on a configured Mac.
 
 **Optional iCloud Drive on macOS** adds four read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](docs/tools.md#icloud-drive-optional-local-only).
+
+**Optional Photos on macOS** adds three read-only tools to list your albums, find photos by date, album, favorite or text, and view a downsized local preview without location metadata. Nothing is downloaded from iCloud. It is off by default and needs Full Disk Access. [Enable Photos](docs/tools.md#photos-optional-local-only).
 
 ### Apple Calendar and iCloud Calendar
 

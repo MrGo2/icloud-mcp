@@ -120,6 +120,15 @@ test('Drive stays disabled without explicit directory grants', async t => {
   assert.ok(!(await server.list()).some(tool => tool.name.includes('-drive-')));
 });
 
+test('ICLOUD_PHOTOS_ENABLED=true adds three read-only Photos tools', async t => {
+  const server = await start(t, 'true', { ICLOUD_PHOTOS_ENABLED: 'true' });
+  const listed = names(await server.list());
+  assert.equal(listed.length, 40);
+  for (const name of ['list-photo-albums', 'search-photos', 'view-photo']) assert.ok(listed.includes(name), name);
+  const view = await server.call('view-photo', { id: '00000001-0000-4000-8000-000000000000' });
+  assert.match(view.result.content[0].text, /only available in LOCAL mode/);
+});
+
 // Set this only to a real, authorized iCloud folder containing multiple indexed PDFs.
 test('Drive over stdio with a real grant, mode change, pagination and search', {
   skip: process.platform !== 'darwin' || !process.env.DRIVE_TEST_ROOT
