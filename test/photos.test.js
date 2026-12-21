@@ -110,8 +110,8 @@ const asset = db.prepare('INSERT INTO ZASSET VALUES (?, ?, ?, ?, 4000, 3000, ?, 
 const attrs = db.prepare('INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (?, ?, ?, ?, ?)');
 // n, date, kind (1 video), favorite, trashed, hidden, visibility, title, description
 for (const [n, date, kind, favorite, trashed, hidden, visibility, title, description] of [
-  [1, '2026-06-02T19:00:00Z', 0, 1, 0, 0, 0, 'Álbum de Agua', null],
-  [2, '2026-06-01T05:00:00.005Z', 0, 0, 0, 0, 0, null, null],
+  [1, '2026-06-02T19:00:00.002Z', 0, 1, 0, 0, 0, 'Álbum de Agua', null],
+  [2, '2026-06-01T05:00:00Z', 0, 0, 0, 0, 0, null, null],
   [3, '2026-06-03T12:00:00Z', 0, 0, 0, 1, 0, 'agua', null],
   [4, '2026-06-04T12:00:00Z', 0, 0, 1, 0, 0, null, null],
   [5, '2026-06-05T12:00:00Z', 0, 0, 0, 0, 2, null, null],
@@ -182,7 +182,7 @@ test('search-photos returns visible items newest first without location', async 
   assert.deepEqual(ids(result), [1, 2, 6, 7, 8, 9, 10]);
   assert.equal(result.structuredContent.totalAvailable, 7);
   assert.deepEqual(result.structuredContent.items[0], {
-    id: id(1), date: '2026-06-02T19:00:00.000Z', filename: 'IMG_0001.HEIC', mediaType: 'photo',
+    id: id(1), date: '2026-06-02T19:00:00.002Z', filename: 'IMG_0001.HEIC', mediaType: 'photo',
     width: 4000, height: 3000, favorite: true, albums: ['Meters']
   });
   assert.doesNotMatch(text(result), /47\.6|latitude/i);
@@ -195,7 +195,7 @@ test('search-photos dates use the Mac time zone and reject an empty window', asy
   assert.deepEqual(ids(await call('search-photos', { start: '2026-06-01' })), [1]);
   assert.deepEqual(ids(await call('search-photos', { start: '2026-06-01T00:00:00Z' })), [1, 2]);
   assert.deepEqual(ids(await call('search-photos', { start: '2026-05-15', end: '2026-06-01' })), [2, 6]);
-  assert.deepEqual(ids(await call('search-photos', { start: (await call('search-photos', { offset: 1, limit: 1 })).structuredContent.items[0].date, end: '2026-06-02' })), [2]);
+  assert.deepEqual(ids(await call('search-photos', { start: (await call('search-photos', { limit: 1 })).structuredContent.items[0].date, end: '2026-06-03' })), [1]);
   assert.deepEqual(ids(await call('search-photos', { end: '2026-05-10T05:00:00' })), [8, 9, 10]);
   const empty = await call('search-photos', { start: '2026-06-01', end: '2026-06-01' });
   assert.equal(empty.isError, true);

@@ -134,7 +134,7 @@ function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, li
     }
     const items = rows.map(row => ({
       id: row.id,
-      date: row.created === null ? null : new Date((row.created + EPOCH_2001) * 1000).toISOString(),
+      date: row.created === null ? null : new Date(row.created * 1000 + EPOCH_2001 * 1000).toISOString(),
       filename: row.filename,
       mediaType: row.kind === 1 ? 'video' : 'photo',
       width: row.width,
@@ -180,7 +180,7 @@ function stripJpeg(bytes) {
   }
   if (!width || !height) throw new PhotosError('INVALID');
   // Entropy-coded data escapes 0xFF as FF 00 and uses FF D0-D7 for restarts.
-  // Any other marker before EOI is a segment between progressive scans.
+  // Other markers before EOI start a segment whose payload is skipped, not scanned.
   const scan = i;
   for (let j = segmentEnd(i); j + 1 < bytes.length; j++) {
     if (bytes[j] !== 0xff) continue;
