@@ -105,13 +105,13 @@ db.exec(`
   CREATE TABLE Z_1KEYWORDS (Z_1ASSETATTRIBUTES INTEGER, Z_53KEYWORDS INTEGER);
   CREATE TABLE ZGENERICALBUM (Z_PK INTEGER PRIMARY KEY, ZUUID TEXT, ZTITLE TEXT, ZKIND INTEGER, ZTRASHEDSTATE INTEGER);
   CREATE TABLE Z_34ASSETS (Z_34ALBUMS INTEGER, Z_3ASSETS INTEGER);`);
-const seconds = iso => Date.parse(iso) / 1000 - 978307200;
+const seconds = iso => (Date.parse(iso) - 978307200000) / 1000;
 const asset = db.prepare('INSERT INTO ZASSET VALUES (?, ?, ?, ?, 4000, 3000, ?, ?, ?, ?, 47.6)');
 const attrs = db.prepare('INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (?, ?, ?, ?, ?)');
 // n, date, kind (1 video), favorite, trashed, hidden, visibility, title, description
 for (const [n, date, kind, favorite, trashed, hidden, visibility, title, description] of [
   [1, '2026-06-02T19:00:00Z', 0, 1, 0, 0, 0, 'Álbum de Agua', null],
-  [2, '2026-06-01T05:00:00Z', 0, 0, 0, 0, 0, null, null],
+  [2, '2026-06-01T05:00:00.005Z', 0, 0, 0, 0, 0, null, null],
   [3, '2026-06-03T12:00:00Z', 0, 0, 0, 1, 0, 'agua', null],
   [4, '2026-06-04T12:00:00Z', 0, 0, 1, 0, 0, null, null],
   [5, '2026-06-05T12:00:00Z', 0, 0, 0, 0, 2, null, null],
@@ -195,6 +195,7 @@ test('search-photos dates use the Mac time zone and reject an empty window', asy
   assert.deepEqual(ids(await call('search-photos', { start: '2026-06-01' })), [1]);
   assert.deepEqual(ids(await call('search-photos', { start: '2026-06-01T00:00:00Z' })), [1, 2]);
   assert.deepEqual(ids(await call('search-photos', { start: '2026-05-15', end: '2026-06-01' })), [2, 6]);
+  assert.deepEqual(ids(await call('search-photos', { start: (await call('search-photos', { offset: 1, limit: 1 })).structuredContent.items[0].date, end: '2026-06-02' })), [2]);
   assert.deepEqual(ids(await call('search-photos', { end: '2026-05-10T05:00:00' })), [8, 9, 10]);
   const empty = await call('search-photos', { start: '2026-06-01', end: '2026-06-01' });
   assert.equal(empty.isError, true);

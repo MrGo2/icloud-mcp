@@ -95,11 +95,11 @@ function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, li
     const params = [];
     if (start !== undefined) {
       where.push('a.ZDATECREATED >= ?');
-      params.push(start / 1000 - EPOCH_2001);
+      params.push((start - EPOCH_2001 * 1000) / 1000);
     }
     if (end !== undefined) {
       where.push('a.ZDATECREATED < ?');
-      params.push(end / 1000 - EPOCH_2001);
+      params.push((end - EPOCH_2001 * 1000) / 1000);
     }
     if (favoritesOnly) where.push('a.ZFAVORITE = 1');
     if (mediaType) {
