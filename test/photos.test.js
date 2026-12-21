@@ -125,6 +125,7 @@ for (const [n, date, kind, favorite, trashed, hidden, visibility, title, descrip
   attrs.run(n, n, title, 'IMG_000' + n + '.HEIC', description ? n : null);
   if (description) db.prepare('INSERT INTO ZASSETDESCRIPTION VALUES (?, ?)').run(n, description);
 }
+db.prepare('UPDATE ZASSET SET ZDATECREATED = 802119600.0029999 WHERE Z_PK = 1').run(); // just under .003Z, as Photos stores times
 db.prepare('INSERT INTO ZKEYWORD VALUES (1, ?)').run('50%_off');
 db.prepare('INSERT INTO Z_1KEYWORDS VALUES (2, 1)').run();
 for (const [pk, uuid, title, kind, trashed] of [[1, ALBUM.meters, 'Meters', 2, 0], [2, ALBUM.bills, 'Bills', 2, 0],

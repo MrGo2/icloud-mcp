@@ -12,7 +12,7 @@ const { execFile } = require('node:child_process');
 const VERIFIED_SCHEMAS = ['5001'];
 // Core Data stores dates as seconds since 2001-01-01 UTC.
 const EPOCH_2001 = 978307200;
-const VISIBLE = 'a.ZTRASHEDSTATE = 0 AND a.ZHIDDEN = 0 AND a.ZVISIBILITYSTATE = 0';
+const VISIBLE = 'a.ZTRASHEDSTATE = 0 AND a.ZHIDDEN = 0 AND a.ZVISIBILITYSTATE = 0 AND a.ZKIND IN (0, 1)';
 const USER_ALBUM = 'g.ZKIND = 2 AND g.ZTRASHEDSTATE = 0';
 const MAX_BYTES = 1024 * 1024;
 
@@ -93,7 +93,7 @@ function listAlbums(limit, offset) {
 function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, limit, offset }) {
   if (start !== undefined && end !== undefined && start >= end) throw new PhotosError('RANGE');
   return withLibrary(db => {
-    const where = [VISIBLE, 'a.ZKIND IN (0, 1)'];
+    const where = [VISIBLE];
     const params = [];
     if (start !== undefined) {
       where.push('a.ZDATECREATED >= ?');
@@ -182,7 +182,7 @@ function stripJpeg(bytes) {
   }
   if (!width || !height) throw new PhotosError('INVALID');
   // Entropy-coded data escapes 0xFF as FF 00 and uses FF D0-D7 for restarts.
-  // Other markers before EOI start a segment whose payload is skipped, not scanned.
+  // Before EOI, APPn and COM are refused; other markers start a segment that is skipped.
   const scan = i;
   for (let j = segmentEnd(i); j + 1 < bytes.length; j++) {
     if (bytes[j] !== 0xff) continue;
