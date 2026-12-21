@@ -20,7 +20,7 @@ const instant = value => value === undefined ? undefined : Date.parse(value.leng
 
 function tool(name, title, description, inputSchema, outputSchema, run) {
   return {
-    name, title, description, inputSchema, ...(outputSchema ? { outputSchema } : {}), annotations,
+    name, title, description, inputSchema, outputSchema, annotations,
     handler: async (args, ctx) => {
       if (!isLocalMode()) return formatError(new Error(`${name} is only available in LOCAL mode. Use set-mode to switch.`));
       const signal = ctx?.mcpReq?.signal;
@@ -57,7 +57,7 @@ const photosTools = process.env.ICLOUD_PHOTOS_ENABLED === 'true' ? [
       albumId: uuid.optional().describe('Album id from list-photo-albums'),
       favoritesOnly: z.boolean().optional().describe('Only favorites'),
       mediaType: z.enum(['photo', 'video']).optional(),
-      query: z.string().trim().min(1).max(100).optional()
+      query: z.string().max(100).regex(/\S/).trim().optional()
         .describe('Case-insensitive text in the title, caption or a keyword'),
       limit: z.number().int().min(1).max(100).default(25).describe('Maximum items to return (default 25)'),
       offset: offsetInput
