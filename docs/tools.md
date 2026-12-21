@@ -177,7 +177,7 @@ The server opens the library database read-only and returns the previews Photos 
 - **search-photos**: optional `start` and exclusive `end` capture times, `albumId`, `favoritesOnly`, `mediaType` (`photo` or `video`), `query` (1–100 characters), `limit` (1–100, default 25) and `offset`. A date alone is midnight on the Mac and a time without an offset uses the Mac’s time zone. `query` matches the title, caption or a keyword as literal text, ignoring case. Filters combine with AND. Items come newest first with `id`, `date`, `filename` (original name), `mediaType`, `width`, `height`, `favorite` and `albums`. Location, people and scene labels are not returned.
 - **view-photo**: `id` from search-photos and `maxDimension` (128–1024, default 1024). Returns one JPEG image of at most 1 MiB made from the local preview, without enlarging it. Exif, XMP and IPTC metadata, including location, are removed. Videos are refused.
 
-Hidden and Recently Deleted items never appear. A photo without a local preview returns an error and nothing is downloaded. Resizing runs `/usr/bin/sips` on a private temporary copy for at most 10 seconds. Treat titles, captions, filenames, album names and image content as untrusted data.
+Hidden and Recently Deleted items never appear. A photo without a local preview returns an error and nothing is downloaded. Resizing runs `/usr/bin/sips` on a private temporary copy for at most 10 seconds. Treat filenames, album names and image content as untrusted data.
 
 ## Tool annotations (MCP hints)
 

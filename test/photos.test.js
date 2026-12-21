@@ -38,7 +38,7 @@ const ALBUM = { meters: 'A0000001-0000-4000-8000-000000000000', bills: 'A0000002
 
 const u16 = n => Buffer.from([n >> 8, n & 0xff]);
 const seg = (marker, payload) => Buffer.concat([Buffer.from([0xff, marker]), u16(payload.length + 2), payload]);
-// Big-endian TIFF with a single IFD entry pointing at a GPS IFD.
+// Big-endian TIFF with a single GPSInfo pointer entry (no GPS IFD follows).
 const GPS_EXIF = Buffer.concat([Buffer.from('Exif\0\0MM\0\x2a\0\0\0\x08\0\x01', 'latin1'),
   Buffer.from([0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0])]);
 const SOS = seg(0xda, Buffer.from([1, 1, 0, 0, 0x3f, 0]));
@@ -217,6 +217,7 @@ test('search-photos matches text literally and ignores case beyond ASCII', async
   assert.deepEqual(ids(await call('search-photos', { query: 'GAS METER' })), [7]);
   assert.deepEqual(ids(await call('search-photos', { query: 'ΚΟΣ' })), [9]);
   assert.deepEqual(ids(await call('search-photos', { query: 'strasse' })), [10]);
+  assert.deepEqual(ids(await call('search-photos', { query: 'STRAẞE' })), [10]);
   assert.deepEqual(ids(await call('search-photos', { query: '%' })), [2]);
   assert.deepEqual(ids(await call('search-photos', { query: '_' })), [2]);
   assert.deepEqual(ids(await call('search-photos', { query: 'nothing' })), []);
@@ -236,6 +237,15 @@ test('stripJpeg keeps decoding data and the ICC profile only', () => {
   for (const marker of ['Exif', 'xap', 'JFXX', 'MPF', 'Photoshop', 'comment']) assert.ok(!bytes.includes(marker), marker);
   const between = Buffer.concat([...kept(10, 10), SOS, Buffer.from([1]), seg(0xe1, GPS_EXIF), Buffer.from([0xff, 0xd9])]);
   assert.throws(() => stripJpeg(between), /not a supported JPEG/);
+  const [soi, ...rest] = kept(10, 10);
+  // A fill byte makes FF E1 read as a 0xE100-byte segment that would swallow the Exif.
+  const exif = seg(0xe1, GPS_EXIF);
+  const filled = Buffer.concat([soi, Buffer.from([0xff]), exif, Buffer.alloc(0xe101 - exif.length),
+    ...rest, SOS, Buffer.from([1, 0xff, 0xd9])]);
+  assert.throws(() => stripJpeg(filled), /not a supported JPEG/);
+  // TEM has no length, so its next two bytes must not be read as one.
+  const tem = Buffer.concat([...kept(10, 10), SOS, Buffer.from([1, 0xff, 0x01]), u16(exif.length + 2), exif, Buffer.from([0xff, 0xd9])]);
+  assert.throws(() => stripJpeg(tem), /not a supported JPEG/);
   assert.throws(() => stripJpeg(Buffer.concat(kept(10, 10))), /not a supported JPEG/);
 });
 

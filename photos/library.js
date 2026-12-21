@@ -41,8 +41,8 @@ class PhotosError extends Error {
   }
 }
 
-// Upper case maps final and medial sigma alike, and ß to SS.
-const fold = text => text.toUpperCase().normalize('NFC');
+// Lower then upper case maps every sigma to Σ and both ß and ẞ to SS.
+const fold = text => text.toLowerCase().toUpperCase().normalize('NFC');
 const libraryRoot = () => path.join(os.homedir(), 'Pictures', 'Photos Library.photoslibrary');
 
 function withLibrary(read) {
@@ -154,8 +154,11 @@ function stripJpeg(bytes) {
   let width = 0;
   let height = 0;
   let i = 2;
+  // Fill bytes and markers without a length (TEM, RSTn, SOI, EOI) are refused.
   const segmentEnd = at => {
-    if (at + 4 > bytes.length || bytes[at] !== 0xff) throw new PhotosError('INVALID');
+    const marker = bytes[at + 1];
+    if (at + 4 > bytes.length || bytes[at] !== 0xff || marker < 0xc0 || marker === 0xff ||
+        (marker >= 0xd0 && marker <= 0xd9)) throw new PhotosError('INVALID');
     const end = at + 2 + bytes.readUInt16BE(at + 2);
     if (end > bytes.length) throw new PhotosError('INVALID');
     return end;
