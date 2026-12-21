@@ -311,7 +311,7 @@ test('view-photo refuses a photo hidden while it was resized', async () => {
 test('view-photo reports a sips timeout and a cancelled request', async () => {
   const controller = new AbortController();
   sips = (file, args, options, callback) => {
-    assert.deepEqual([file, options.timeout, options.killSignal], ['/usr/bin/sips', 10000, 'SIGKILL']);
+    assert.deepEqual([file, options.timeout, options.killSignal, options.env], ['/usr/bin/sips', 10000, 'SIGKILL', { PATH: '/usr/bin:/bin' }]);
     assert.ok(options.signal === controller.signal && !args.some(arg => arg.startsWith(library)), 'request signal, private copy');
     setImmediate(() => callback(Object.assign(new Error('killed'), { killed: true, signal: 'SIGKILL' })));
   };

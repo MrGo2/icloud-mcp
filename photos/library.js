@@ -201,7 +201,7 @@ async function resize(bytes, maxDimension, signal) {
     await fs.promises.writeFile(input, bytes, { mode: 0o600 });
     await new Promise((resolve, reject) => {
       execFile('/usr/bin/sips', ['-Z', String(maxDimension), input, '--out', output],
-        { signal, timeout: 10000, killSignal: 'SIGKILL' }, error => {
+        { signal, timeout: 10000, killSignal: 'SIGKILL', env: { PATH: '/usr/bin:/bin' } }, error => {
           if (!error) resolve();
           else reject(error.killed && !signal?.aborted ? new PhotosError('TIMEOUT') : error);
         });
