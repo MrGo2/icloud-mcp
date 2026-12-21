@@ -28,7 +28,7 @@ const MESSAGES = {
   VIDEO: 'Only photos can be viewed. Videos are not returned.',
   NO_PREVIEW: 'This photo has no local preview. Nothing was downloaded.',
   INVALID: 'The local preview is not a supported JPEG.',
-  TOO_LARGE: 'The image exceeds 1 MiB.',
+  TOO_LARGE: 'The image exceeds 1 MiB. Retry with a smaller maxDimension.',
   TIMEOUT: 'Resizing the preview timed out.',
   CANCELLED: 'Photos request cancelled.',
   FAILED: 'The Photos request failed.'
@@ -41,10 +41,12 @@ class PhotosError extends Error {
   }
 }
 
-const fold = text => text.normalize('NFC').toLowerCase();
+// Upper case maps final and medial sigma alike, and ß to SS.
+const fold = text => text.toUpperCase().normalize('NFC');
+const libraryRoot = () => path.join(os.homedir(), 'Pictures', 'Photos Library.photoslibrary');
 
 function withLibrary(read) {
-  const root = path.join(os.homedir(), 'Pictures', 'Photos Library.photoslibrary');
+  const root = libraryRoot();
   let plist;
   try {
     plist = fs.readFileSync(path.join(root, 'database', 'DataModelVersion.plist'), 'utf8');
@@ -63,7 +65,9 @@ function withLibrary(read) {
   try {
     // SQLite's LIKE folds ASCII only.
     db.function('photos_contains', (text, needle) => typeof text === 'string' && fold(text).includes(needle) ? 1 : 0);
-    return read(db, root);
+    // One snapshot for every statement, so a count and its page agree while Photos writes.
+    db.exec('BEGIN');
+    return read(db);
   } catch (error) {
     if (error instanceof PhotosError) throw error;
     const code = error.errcode & 0xff;
@@ -142,8 +146,8 @@ function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, li
   });
 }
 
-// Keep only what decoding needs plus the ICC profile. Exif, XMP and IPTC hold
-// GPS coordinates in most previews, and images appended after EOI are dropped.
+// Keep the decoding segments, the JFIF header and the ICC profile. Exif, XMP
+// and IPTC can hold GPS coordinates, and images appended after EOI are dropped.
 function stripJpeg(bytes) {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new PhotosError('INVALID');
   const kept = [bytes.subarray(0, 2)];
@@ -165,8 +169,10 @@ function stripJpeg(bytes) {
       width = bytes.readUInt16BE(i + 7);
     }
     const app = (marker >= 0xe0 && marker <= 0xef) || marker === 0xfe;
+    // A JFXX extension in APP0 can carry an embedded thumbnail with its own Exif.
+    const jfif = marker === 0xe0 && bytes.toString('latin1', i + 4, i + 9) === 'JFIF\0';
     const icc = marker === 0xe2 && bytes.toString('latin1', i + 4, i + 16) === 'ICC_PROFILE\0';
-    if (!app || marker === 0xe0 || icc) kept.push(bytes.subarray(i, end));
+    if (!app || jfif || icc) kept.push(bytes.subarray(i, end));
     i = end;
   }
   if (!width || !height) throw new PhotosError('INVALID');
@@ -203,14 +209,14 @@ async function resize(bytes, maxDimension, signal) {
   }
 }
 
+const visibleKind = id =>
+  withLibrary(db => db.prepare(`SELECT a.ZKIND kind FROM ZASSET a WHERE a.ZUUID = ? AND ${VISIBLE}`).get(id)?.kind);
+
 async function viewPhoto(id, maxDimension, signal) {
-  const { kind, root } = withLibrary((db, root) => ({
-    kind: db.prepare(`SELECT a.ZKIND kind FROM ZASSET a WHERE a.ZUUID = ? AND ${VISIBLE}`).get(id)?.kind,
-    root
-  }));
+  const kind = visibleKind(id);
   if (kind === undefined) throw new PhotosError('NOT_FOUND');
   if (kind !== 0) throw new PhotosError('VIDEO');
-  const derivatives = path.join(root, 'resources', 'derivatives');
+  const derivatives = path.join(libraryRoot(), 'resources', 'derivatives');
   let source;
   for (const file of [
     path.join(derivatives, id[0], id + '_1_105_c.jpeg'),
@@ -229,6 +235,8 @@ async function viewPhoto(id, maxDimension, signal) {
     image = stripJpeg(await resize(image.bytes, maxDimension, signal));
   }
   if (image.bytes.length > MAX_BYTES) throw new PhotosError('TOO_LARGE');
+  // The photo may have been hidden or deleted while it was read and resized.
+  if (visibleKind(id) !== 0) throw new PhotosError('NOT_FOUND');
   return image.bytes;
 }
 

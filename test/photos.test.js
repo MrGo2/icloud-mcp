@@ -25,6 +25,7 @@ Module.prototype.require = function (id) {
 const mode = require('../mode');
 const { photosTools } = require('../photos');
 const { stripJpeg } = require('../photos/library');
+mode.setMode('local');
 
 const library = path.join(home, 'Pictures', 'Photos Library.photoslibrary');
 const database = path.join(library, 'database');
@@ -56,6 +57,7 @@ function jpeg(width, height, data = Buffer.from([0x12, 0xff, 0x00, 0x34, 0xff, 0
   const image = Buffer.concat([soi,
     seg(0xe1, GPS_EXIF),
     seg(0xe1, Buffer.from('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>', 'latin1')),
+    seg(0xe0, Buffer.concat([Buffer.from('JFXX\0\x10', 'latin1'), Buffer.from([0xff, 0xd8]), seg(0xe1, GPS_EXIF)])),
     seg(0xe2, Buffer.from('MPF\0mpf', 'latin1')),
     seg(0xed, Buffer.from('Photoshop 3.0\0', 'latin1')),
     seg(0xfe, Buffer.from('comment')),
@@ -116,8 +118,8 @@ for (const [n, date, kind, favorite, trashed, hidden, visibility, title, descrip
   [6, '2026-05-20T12:00:00Z', 1, 0, 0, 0, 0, null, null],
   [7, '2026-05-10T12:00:00Z', 0, 0, 0, 0, 0, null, 'Gas meter reading'],
   [8, '2026-04-01T12:00:00Z', 0, 0, 0, 0, 0, null, null],
-  [9, '2026-03-01T12:00:00Z', 0, 0, 0, 0, 0, null, null],
-  [10, '2026-02-01T12:00:00Z', 0, 0, 0, 0, 0, null, null]
+  [9, '2026-03-01T12:00:00Z', 0, 0, 0, 0, 0, 'ΚΟΣΜΟΣ', null],
+  [10, '2026-02-01T12:00:00Z', 0, 0, 0, 0, 0, 'Straße', null]
 ]) {
   asset.run(n, id(n), seconds(date), kind, favorite, trashed, hidden, visibility);
   attrs.run(n, n, title, 'IMG_000' + n + '.HEIC', description ? n : null);
@@ -213,6 +215,8 @@ test('search-photos matches text literally and ignores case beyond ASCII', async
   assert.deepEqual(ids(await call('search-photos', { query: 'ÁLBUM' })), [1]);
   assert.deepEqual(ids(await call('search-photos', { query: 'agua' })), [1]);
   assert.deepEqual(ids(await call('search-photos', { query: 'GAS METER' })), [7]);
+  assert.deepEqual(ids(await call('search-photos', { query: 'ΚΟΣ' })), [9]);
+  assert.deepEqual(ids(await call('search-photos', { query: 'strasse' })), [10]);
   assert.deepEqual(ids(await call('search-photos', { query: '%' })), [2]);
   assert.deepEqual(ids(await call('search-photos', { query: '_' })), [2]);
   assert.deepEqual(ids(await call('search-photos', { query: 'nothing' })), []);
@@ -229,7 +233,7 @@ test('stripJpeg keeps decoding data and the ICC profile only', () => {
   assert.deepEqual([width, height], [600, 400]);
   assert.deepEqual(bytes, Buffer.concat([...kept(600, 400), SOS,
     Buffer.from([0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56]), seg(0xc4, Buffer.alloc(5, 3)), SOS, Buffer.from([0x78, 0xff, 0xd9])]));
-  for (const marker of ['Exif', 'xap', 'MPF', 'Photoshop', 'comment']) assert.ok(!bytes.includes(marker), marker);
+  for (const marker of ['Exif', 'xap', 'JFXX', 'MPF', 'Photoshop', 'comment']) assert.ok(!bytes.includes(marker), marker);
   const between = Buffer.concat([...kept(10, 10), SOS, Buffer.from([1]), seg(0xe1, GPS_EXIF), Buffer.from([0xff, 0xd9])]);
   assert.throws(() => stripJpeg(between), /not a supported JPEG/);
   assert.throws(() => stripJpeg(Buffer.concat(kept(10, 10))), /not a supported JPEG/);
@@ -271,6 +275,25 @@ test('view-photo downsizes with sips and never enlarges', { skip: process.platfo
   assert.deepEqual([stripJpeg(same).width, stripJpeg(same).height], [400, 200]);
   assert.equal(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('icloud-mcp-photo-')).length, before);
   fs.rmSync(path.join(derivatives, '0', id(8) + '_1_105_c.jpeg'));
+});
+
+test('view-photo refuses a photo hidden while it was resized', async () => {
+  sips = (file, args, options, callback) => {
+    fs.copyFileSync(args[2], args[4]);
+    const writer = new DatabaseSync(path.join(database, 'Photos.sqlite'));
+    writer.prepare('UPDATE ZASSET SET ZHIDDEN = 1 WHERE Z_PK = 1').run();
+    writer.close();
+    setImmediate(callback, null);
+  };
+  try {
+    const hidden = await call('view-photo', { id: id(1), maxDimension: 128 });
+    assert.match(text(hidden), /Photo not found/);
+  } finally {
+    sips = undefined;
+    const writer = new DatabaseSync(path.join(database, 'Photos.sqlite'));
+    writer.prepare('UPDATE ZASSET SET ZHIDDEN = 0 WHERE Z_PK = 1').run();
+    writer.close();
+  }
 });
 
 test('view-photo reports a sips timeout and a cancelled request', async () => {

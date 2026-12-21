@@ -9,7 +9,7 @@ async function start(t, flag, driveEnv = {}) {
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'index.js')], {
     env: {
       USE_LOCAL_MODE: 'false', ICLOUD_EMAIL: '', ICLOUD_APP_PASSWORD: '',
-      ICLOUD_DRIVE_ENABLED: 'false', ICLOUD_DRIVE_READ_TEXT: 'false', ...driveEnv,
+      ICLOUD_DRIVE_ENABLED: 'false', ICLOUD_DRIVE_READ_TEXT: 'false', ICLOUD_PHOTOS_ENABLED: 'false', ...driveEnv,
       ...(flag === undefined ? {} : { READ_ONLY: flag })
     },
     timeout: driveEnv.ICLOUD_DRIVE_ENABLED ? 90000 : 20000
