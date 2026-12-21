@@ -14,7 +14,7 @@ const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint
 const uuid = z.string().regex(/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/);
 // Date.parse keeps milliseconds only.
 const time = z.union([z.iso.date(), z.iso.datetime({ local: true, offset: true })
-  .refine(value => !/\.\d{4}/.test(value), 'Use millisecond precision or coarser')]);
+  .regex(/^[^.]*(\.\d{1,3}(\D.*)?)?$/, 'Use millisecond precision or coarser')]);
 // A date alone is midnight on the Mac.
 const instant = value => value === undefined ? undefined : Date.parse(value.length === 10 ? value + 'T00:00:00' : value);
 
