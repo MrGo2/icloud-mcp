@@ -117,8 +117,8 @@ function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, li
     if (query !== undefined) {
       where.push(`(photos_contains(attr.ZTITLE, ?)
         OR EXISTS (SELECT 1 FROM ZASSETDESCRIPTION d WHERE d.Z_PK = attr.ZASSETDESCRIPTION AND photos_contains(d.ZLONGDESCRIPTION, ?))
-        OR EXISTS (SELECT 1 FROM Z_1KEYWORDS k JOIN ZKEYWORD w ON w.Z_PK = k.Z_53KEYWORDS
-          WHERE k.Z_1ASSETATTRIBUTES = attr.Z_PK AND photos_contains(w.ZTITLE, ?)))`);
+        OR EXISTS (SELECT 1 FROM Z_1KEYWORDS k WHERE k.Z_1ASSETATTRIBUTES = attr.Z_PK
+          AND k.Z_53KEYWORDS IN (SELECT w.Z_PK FROM ZKEYWORD w WHERE photos_contains(w.ZTITLE, ?))))`);
       const needle = fold(query);
       params.push(needle, needle, needle);
     }
