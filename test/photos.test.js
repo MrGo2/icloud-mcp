@@ -158,6 +158,8 @@ test('every Photos tool is read-only and validates its bounds', () => {
   assert.ok(!parse('search-photos', { query: '   ' }).success);
   assert.ok(!parse('search-photos', { query: 'x'.repeat(101) }).success);
   assert.ok(!parse('search-photos', { start: 'June 1' }).success);
+  assert.ok(!parse('search-photos', { start: '2026-06-01T00:00:00.0001Z' }).success);
+  assert.ok(parse('search-photos', { start: '2026-06-01T00:00:00.001Z' }).success);
   assert.ok(!parse('search-photos', { albumId: 'Meters' }).success);
   assert.ok(!parse('view-photo', { id: ALBUM.meters.toLowerCase() }).success);
   assert.ok(!parse('view-photo', { id: '../' + id(1) }).success);
