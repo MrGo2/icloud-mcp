@@ -44,6 +44,8 @@ class PhotosError extends Error {
 // Lower then upper case maps every sigma to Σ and both ß and ẞ to SS.
 const fold = text => text.toLowerCase().toUpperCase().normalize('NFC');
 const libraryRoot = () => path.join(os.homedir(), 'Pictures', 'Photos Library.photoslibrary');
+// Nearest millisecond whose search bound is not after the stored time.
+const dateMs = created => { const ms = Math.round(created * 1000); return ms / 1000 > created ? ms - 1 : ms; };
 
 function withLibrary(read) {
   const root = libraryRoot();
@@ -134,7 +136,7 @@ function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, li
     }
     const items = rows.map(row => ({
       id: row.id,
-      date: row.created === null ? null : new Date(row.created * 1000 + EPOCH_2001 * 1000).toISOString(),
+      date: row.created === null ? null : new Date(dateMs(row.created) + EPOCH_2001 * 1000).toISOString(),
       filename: row.filename,
       mediaType: row.kind === 1 ? 'video' : 'photo',
       width: row.width,

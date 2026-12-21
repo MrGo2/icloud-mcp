@@ -119,7 +119,7 @@ for (const [n, date, kind, favorite, trashed, hidden, visibility, title, descrip
   [7, '2026-05-10T12:00:00Z', 0, 0, 0, 0, 0, null, 'Gas meter reading'],
   [8, '2026-04-01T12:00:00Z', 0, 0, 0, 0, 0, null, null],
   [9, '2026-03-01T12:00:00Z', 0, 0, 0, 0, 0, 'ΚΟΣΜΟΣ', null],
-  [10, '2026-02-01T12:00:00Z', 0, 0, 0, 0, 0, 'Straße', null]
+  [10, '1983-11-06T07:32:23.609Z', 0, 0, 0, 0, 0, 'Straße', null]
 ]) {
   asset.run(n, id(n), seconds(date), kind, favorite, trashed, hidden, visibility);
   attrs.run(n, n, title, 'IMG_000' + n + '.HEIC', description ? n : null);
@@ -197,6 +197,7 @@ test('search-photos dates use the Mac time zone and reject an empty window', asy
   assert.deepEqual(ids(await call('search-photos', { start: '2026-05-15', end: '2026-06-01' })), [2, 6]);
   assert.deepEqual(ids(await call('search-photos', { start: (await call('search-photos', { limit: 1 })).structuredContent.items[0].date, end: '2026-06-03' })), [1]);
   assert.deepEqual(ids(await call('search-photos', { end: '2026-05-10T05:00:00' })), [8, 9, 10]);
+  assert.deepEqual((await call('search-photos', { end: '2001-01-01' })).structuredContent.items.map(item => item.date), ['1983-11-06T07:32:23.609Z']);
   const empty = await call('search-photos', { start: '2026-06-01', end: '2026-06-01' });
   assert.equal(empty.isError, true);
   assert.match(text(empty), /start must be earlier than end/);
