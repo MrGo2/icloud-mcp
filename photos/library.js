@@ -60,7 +60,6 @@ function withLibrary(read) {
   try {
     db = new DatabaseSync(path.join(root, 'database', 'Photos.sqlite'), { readOnly: true, timeout: 1000 });
   } catch {
-    // The plist read above proves permission, so this is not a Full Disk Access problem.
     throw new PhotosError('FAILED');
   }
   try {
