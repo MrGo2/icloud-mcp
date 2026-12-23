@@ -41,7 +41,7 @@ function setup(t, names = ['INBOX', 'Archive', 'Deleted Messages']) {
     move(m, args) { events.push(['move', m.id(), args.to.name()]); },
     Mailbox: x => x, outgoingMessages: [], OutgoingMessage: outgoing,
     ToRecipient: x => x, CcRecipient: x => x, BccRecipient: x => x, Attachment: x => x,
-    reply(m, options) {events.push(['reply', m.id(),options.replyToAll]); return outgoing({}, true);},
+    reply(m, options) {events.push(['reply', m.id(),options.replyToAll]); return outgoing({content:'quoted'}, true);},
     close(m, options) {events.push(['close',options.saving]);},
     save(m) {events.push(['save',m.content()]);},
     send(m) {events.push(['send',m.content()]);return true;}
