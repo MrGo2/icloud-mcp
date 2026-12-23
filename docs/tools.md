@@ -39,7 +39,7 @@ Copy the message’s `ref` into `uid` and keep its folder and LOCAL account toge
 | **get-attachment** | Supply the same message details to list files. Add `index` starting at 1 for text, an image or an embedded resource (up to 10 MiB per file). |
 | **send-email** | Send immediately with `to`, `subject`, `body` and optional `cc`, `bcc`, `attachments` and CLOUD-only `isHtml`. |
 | **save-draft** | Use the send fields with optional recipients. Saves for review without sending. |
-| **reply-email** | Send immediately with `uid`, `folder` and `body`. Optionally add `replyAll` or `attachments`. LOCAL uses Mail’s reply preferences. CLOUD quotes the original text and requires its Message-ID for threading. A reply to a note sent only to yourself keeps you as the sole recipient. |
+| **reply-email** | Send immediately with `uid`, `folder` and `body`. Optionally add `replyAll` or `attachments`. Both modes quote the original text. CLOUD requires its Message-ID for threading. A reply to a note sent only to yourself keeps you as the sole recipient. |
 | **mark-as-read** | Use one `uid` or up to 100 `uids` from one folder and account. Set `isRead` to false for unread. LOCAL stops on the first failure and reports confirmed changes. |
 | **flag-email** | Set `flagged` to true or false for a message. |
 | **move-email** | Supply `uid`, source `folder` and an existing `destination` in the same account. |
