@@ -128,13 +128,12 @@ function rpcImsg(method, params, signal, timeout = 30000) {
 
 const SERVICE_NAMES = { imessage: ['imessage', 'imessagelite'], sms: ['sms', 'rcs'] };
 
-// One AppleScript send through imsg, then one status read of the outgoing row imsg matched.
-// Never resent. For auto, returns null when imsg cannot run, so the caller can use AppleScript.
+// One AppleScript send through imsg, then, when imsg returns a message ID, one status read of the
+// row it matched. Never resent. For auto, returns null when imsg cannot run, so the caller can use AppleScript.
 async function sendWithService({ to, body, file, service }) {
   const auto = service === 'auto';
-  if (file && !auto) return formatError(new Error('An explicit service cannot send a file; nothing was sent.'));
   const unknown = 'Check Messages before sending again.';
-  let dispatched = false, ready, sent, status;
+  let dispatched = false, sent, status;
   try {
     // An explicit service is refused unless imsg is 0.21.0 or later (earlier versions can send on,
     // or match a receipt from, the other service) and can read the Messages database to confirm.
@@ -145,8 +144,7 @@ async function sendWithService({ to, body, file, service }) {
       return formatError(new Error('An explicit service needs imsg 0.21.0 or later; nothing was sent.'));
     }
     if (!probe.result) return formatError(new Error(`imsg could not run the pre-send check${probe.error ? `: ${probe.error.message}` : ''}; nothing was sent.`));
-    ready = probe.result.database?.ready === true;
-    if (!auto && !ready) return formatError(new Error('Full Disk Access is required to confirm an explicit-service send; nothing was sent.'));
+    if (!auto && probe.result.database?.ready !== true) return formatError(new Error('Full Disk Access is required to confirm an explicit-service send; nothing was sent.'));
     dispatched = true;
     // Leave room for imsg's own Messages automation timeout and receipt check.
     const send = JSON.parse(await rpcImsg('send', { to, text: body, ...(file && { file }), service, transport: 'applescript' }, undefined, 180000));
@@ -155,7 +153,7 @@ async function sendWithService({ to, body, file, service }) {
       return formatError(new Error(`imsg did not confirm the ${service} send: ${send.error.message}${detail ? ` (${detail})` : ''}. ${unknown}`));
     }
     sent = send.result;
-    if (!sent?.guid && !ready) return formatSuccess('Messages accepted the message. imsg cannot confirm it without Full Disk Access.');
+    if (auto && !sent?.guid) return formatSuccess('Messages accepted the message, but imsg could not confirm it.');
     if (!sent?.guid) return formatError(new Error(`imsg returned no message ID, so the ${service} send could not be confirmed and the message may have been sent. ${unknown}`));
     const reply = JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid }));
     if (!reply.result?.service) {
@@ -285,7 +283,7 @@ const messagesTools = [
       body: z.string().describe('Message content'),
       file: z.string().optional().describe('Path to file attachment (optional)'),
       service: z.enum(['auto', 'imessage', 'sms']).optional()
-        .describe('imessage or sms sends text only on that service via imsg, then reports the state of the newest outgoing message with the same text there, or an error. Omit or use auto for the default route.')
+        .describe('imessage or sms sends on that service only via imsg, then reports the state of the newest outgoing message with the same text, or attachment, there, or an error. Omit or use auto for the default route.')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
     handler: withErrorHandler(async ({ to, body, file, service }) => {
@@ -294,12 +292,12 @@ const messagesTools = [
       if (service === 'imessage' || service === 'sms') return sendWithService({ to, body, file, service });
       const viaImsg = await sendWithService({ to, body, file, service: 'auto' });
       if (viaImsg) return viaImsg;
-      if (file) return formatError(new Error('Sending a file needs imsg 0.14.0 or later; nothing was sent.'));
+      if (file) return formatError(new Error('Sending a file needs a working imsg 0.14.0 or later; nothing was sent.'));
       try {
         const result = await localClient.sendMessage({ to, body });
         return formatSuccess(JSON.stringify(result, null, 2));
       } catch (error) {
-        throw new Error(`${error.message}. The message may have been sent. Check Messages before sending again.`);
+        throw new Error(`${error.message.trim()}. The message may have been sent. Check Messages before sending again.`);
       }
     }, 'send-message')
   },

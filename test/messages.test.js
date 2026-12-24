@@ -248,8 +248,14 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     respond(reply({ result: { version: '0.14.0', database: { ready: false } } }), reply({ result: { ok: true, transport: 'applescript' } }));
     const unconfirmed = await sendCall({ to, body: 'hi', file: '/tmp/sample.png' });
     assert(!unconfirmed.isError && scripts.length === 0);
-    match(unconfirmed.content[0].text, /^Messages accepted the message\. imsg cannot confirm it without Full Disk Access\.$/);
+    match(unconfirmed.content[0].text, /^Messages accepted the message, but imsg could not confirm it\.$/);
     deepStrictEqual(requests.map(q => q.method), ['status', 'send']);
+    respond(probe);
+    const answerProbe = rpc;
+    let launches = 0;
+    rpc = (opts, cb) => launches++ ? execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb) : answerProbe(opts, cb);
+    match((await sendCall({ to, body: 'hi' })).content[0].text, /may have been sent/);
+    assert(scripts.length === 0);
     calls = [];
     mode.setMode('cloud');
     match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /LOCAL/);
@@ -269,12 +275,12 @@ const tool = (name) => messagesTools.find(t => t.name === name);
       answer();
       const f = await sendCall({ to, body: 'hi', file: '/tmp/sample.png' });
       assert(f.isError && scripts.length === 1);
-      match(f.content[0].text, /^Error: Sending a file needs imsg 0\.14\.0 or later; nothing was sent\.$/);
+      match(f.content[0].text, /^Error: Sending a file needs a working imsg 0\.14\.0 or later; nothing was sent\.$/);
       deepStrictEqual(calls, [['rpc'], ['rpc']]);
     }
     calls = []; scripts = [];
     rpc = missing;
-    scriptError = new Error('Messages got an error');
+    scriptError = new Error('Messages got an error\n');
     const r = await sendCall({ to, body: 'hi' });
     scriptError = undefined;
     assert(r.isError && scripts.length === 1);
@@ -296,10 +302,11 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     }
     respond(probe, reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'delivered' } }));
     match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /, is delivered\.$/);
-    calls = [];
-    const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' });
-    assert(r.isError && calls.length === 0 && scripts.length === 0);
-    match(r.content[0].text, /^Error: An explicit service cannot send a file; nothing was sent\.$/);
+    respond(probe, reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'sent' } }));
+    match((await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service: 'sms' })).content[0].text, /is sent\. Delivery is not confirmed\. The attachment is not confirmed separately\.$/);
+    deepStrictEqual(requests[1].params, { to, text: 'hi', file: '/tmp/sample.png', service: 'sms', transport: 'applescript' });
+    respond(probe, reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'sent' } }));
+    match((await sendCall({ to, body: '', file: '/tmp/sample.png', service: 'sms' })).content[0].text, /^The newest outgoing SMS message with this attachment, .*, is sent\. Delivery is not confirmed\.$/);
   });
 
   await check('an explicit service errors without a retry unless Messages records it there', async () => {
