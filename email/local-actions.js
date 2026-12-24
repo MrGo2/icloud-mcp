@@ -116,7 +116,7 @@ function localActions({ jxa, lookupArgs, runMailJSON, selectMessage }) {
     const create = replyTo ? selectMessage + `
       const out = mail.reply(m, { openingWindow: false, replyToAll: ARGS.replyAll });
       // Mail ignores new content once a reply's content has been read.
-      const original = String(m.content() || '');
+      const original = String(m.content() || '').replace(/\\ufffc/g, '').trim(); // U+FFFC marks an image.
       out.content = ARGS.body + (original && '\\n\\n' + original.split('\\n').map(line => '> ' + line).join('\\n'));
       const plain = text => String(text || '').replace(/\\s+/g, '');
       if (!plain(out.content()).startsWith(plain(ARGS.body))) {

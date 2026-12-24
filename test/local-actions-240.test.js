@@ -48,7 +48,7 @@ function setup(t, names = ['INBOX', 'Archive', 'Deleted Messages']) {
   };
   t.mock.method(exec,'runJXA',async script => vm.runInNewContext(script,{Application: () => mail,Path: f => f}));
   delete require.cache[require.resolve('../email/local-client')];
-  return { mail, events, local: require('../email/local-client') };
+  return { mail, msg, events, local: require('../email/local-client') };
 }
 
 test('LOCAL move, trash and flag are scoped to the resolved account', async t => {
@@ -124,6 +124,15 @@ test('LOCAL native reply-all preserves the quoted text and sends once', async t 
   assert.equal(events.length,2);
   assert.equal(events[1][0],'send');
   assert.equal(events[1][1],'body\n\n> original\n> second line');
+});
+
+test('LOCAL reply leaves image placeholders and blank originals out of the quote', async t => {
+  for (const [content, sent] of [['\n\ufffc\ntext\ufffc\n\nend\n', 'body\n\n> text\n> \n> end'], ['\n\ufffc\n \n', 'body']]) {
+    const { local, msg, events } = setup(t);
+    msg.content = () => content;
+    await local.composeLocal({body:'body',replyTo:{uid:30372,account:'iCloud'}});
+    assert.equal(events[1][1], sent);
+  }
 });
 
 test('LOCAL reply refuses to send when Mail drops the body', async t => {
