@@ -12,9 +12,6 @@ const { runAppleScript, escapeAppleScript } = require('../utils/applescript');
  * @returns {Promise<Object>} - Send result
  */
 async function sendMessage({ to, body }) {
-  // Determine if it's a phone number or email
-  const isPhone = /^[\d\s\-\+\(\)]+$/.test(to.replace(/\s/g, ''));
-
   const script = `
     tell application "Messages"
       set targetService to 1st account whose service type = iMessage
@@ -24,30 +21,8 @@ async function sendMessage({ to, body }) {
     return "sent"
   `;
 
-  try {
-    await runAppleScript(script);
-    return { success: true, message: `Message sent to ${to}` };
-  } catch (error) {
-    // Try alternative approach for phone numbers
-    if (isPhone) {
-      const altScript = `
-        tell application "Messages"
-          set targetService to 1st account whose service type = iMessage
-          set theBuddy to buddy "${escapeAppleScript(to)}" of targetService
-          send "${escapeAppleScript(body)}" to theBuddy
-        end tell
-        return "sent"
-      `;
-
-      try {
-        await runAppleScript(altScript);
-        return { success: true, message: `Message sent to ${to}` };
-      } catch (e) {
-        throw error;
-      }
-    }
-    throw error;
-  }
+  await runAppleScript(script);
+  return { success: true, message: `Messages accepted the message to ${to}. Delivery is not confirmed.` };
 }
 
 /**
