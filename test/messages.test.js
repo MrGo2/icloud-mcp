@@ -250,6 +250,8 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     assert(!unconfirmed.isError && scripts.length === 0);
     match(unconfirmed.content[0].text, /^Messages accepted the message, but imsg could not confirm it\.$/);
     deepStrictEqual(requests.map(q => q.method), ['status', 'send']);
+    respond(reply({ result: { version: '0.15.9', database: { ready: true } } }), reply({ result: { ok: true, transport: 'applescript' } }));
+    match((await sendCall({ to, body: '', file: '/tmp/sample.png' })).content[0].text, /^Messages accepted the message, but imsg could not confirm it\.$/);
     respond(probe);
     const answerProbe = rpc;
     let launches = 0;
