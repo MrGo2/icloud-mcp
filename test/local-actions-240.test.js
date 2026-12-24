@@ -9,7 +9,7 @@ function setup(t, names = ['INBOX', 'Archive', 'Deleted Messages']) {
   const events = [];
   const msg = {
     id: () => 30372, exists: () => true, mailbox: () => boxes[0],
-    source: () => 'Subject: Test message\r\n\r\nbody',
+    source: () => 'Subject: Test message\r\n\r\nbody', content: () => 'original\nsecond line',
     set flaggedStatus(value) { events.push(['flag',value]); }
   };
   const boxes = names.map(name => ({
@@ -27,13 +27,13 @@ function setup(t, names = ['INBOX', 'Archive', 'Deleted Messages']) {
   }
   const acct = account('iCloud', '1'), other = account('Work','2');
   const accounts = [acct, other];
-  function outgoing({body, content}) {
-    let text = body || content || '';
+  function outgoing({content}, reply = false) {
+    let text = content || '', cached = false;
     const files = [];
-    const read = Object.assign(() => text, { attachments: Object.assign(() => files, {
+    const read = Object.assign(() => { cached = reply; return text; }, { attachments: Object.assign(() => files, {
       push(a) { files.push(a); events.push(['attachment', a.fileName, fs.readFileSync(a.fileName, 'utf8')]); }
     }) });
-    return {get content() {return read;}, set content(value) { text = value; },
+    return {get content() {return read;}, set content(value) { if (!cached) text = value; }, // Mail drops this after a read.
       toRecipients: [], ccRecipients: [], bccRecipients: []};
   }
   const mail = {
@@ -41,13 +41,14 @@ function setup(t, names = ['INBOX', 'Archive', 'Deleted Messages']) {
     move(m, args) { events.push(['move', m.id(), args.to.name()]); },
     Mailbox: x => x, outgoingMessages: [], OutgoingMessage: outgoing,
     ToRecipient: x => x, CcRecipient: x => x, BccRecipient: x => x, Attachment: x => x,
-    reply(m, options) {events.push(['reply', m.id(),options.replyToAll]); return outgoing({body:'quoted'});},
+    reply(m, options) {events.push(['reply', m.id(),options.replyToAll]); return outgoing({content:'quoted'}, true);},
+    close(m, options) {events.push(['close',options.saving]);},
     save(m) {events.push(['save',m.content()]);},
     send(m) {events.push(['send',m.content()]);return true;}
   };
   t.mock.method(exec,'runJXA',async script => vm.runInNewContext(script,{Application: () => mail,Path: f => f}));
   delete require.cache[require.resolve('../email/local-client')];
-  return { mail, events, local: require('../email/local-client') };
+  return { mail, msg, events, local: require('../email/local-client') };
 }
 
 test('LOCAL move, trash and flag are scoped to the resolved account', async t => {
@@ -122,7 +123,37 @@ test('LOCAL native reply-all preserves the quoted text and sends once', async t 
   assert.deepEqual(events[0],['reply',30372,true]);
   assert.equal(events.length,2);
   assert.equal(events[1][0],'send');
-  assert.match(events[1][1],/^body\s+quoted$/);
+  assert.equal(events[1][1],'body\n\n> original\n> second line');
+});
+
+test('LOCAL reply leaves image placeholders and blank originals out of the quote', async t => {
+  for (const [content, sent] of [['\n\ufffc\ntext\ufffc\n\nend\n', 'body\n\n> text\n> \n> end'], ['\n\ufffc\n \n', 'body']]) {
+    const { local, msg, events } = setup(t);
+    msg.content = () => content;
+    await local.composeLocal({body:'body',replyTo:{uid:30372,account:'iCloud'}});
+    assert.equal(events[1][1], sent);
+  }
+});
+
+test('LOCAL reply refuses to send when Mail drops the body', async t => {
+  const { local, mail, events } = setup(t);
+  const reply = mail.reply;
+  mail.reply = (...args) => { const out = reply(...args); out.content(); return out; };
+  await assert.rejects(local.composeLocal({body:'body',replyTo:{uid:30372,account:'iCloud'}}), /unconfirmed/);
+  assert.deepEqual(events.map(x => x[0]),['reply','close']);
+  assert.equal(events[1][1],'no');
+});
+
+test('LOCAL reply accepts whitespace that Mail trims from the body', async t => {
+  const { local, mail, events } = setup(t);
+  const reply = mail.reply;
+  mail.reply = (...args) => {
+    const out = reply(...args), set = Object.getOwnPropertyDescriptor(out, 'content').set;
+    Object.defineProperty(out, 'content', { set: value => set(value.replace(/^ +/gm, '')) });
+    return out;
+  };
+  await local.composeLocal({body:'one\r\n  two',replyTo:{uid:30372,account:'iCloud'}});
+  assert.deepEqual(events.map(x => x[0]),['reply','send']);
 });
 
 test('LOCAL rejects path components and cleans temp files on failure', async t => {
