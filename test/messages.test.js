@@ -30,10 +30,15 @@ let calls = [];
 let delayMs = 0;
 let rpc;
 let scripts = [];
+let scriptError;
 const realRequire = Module.prototype.require;
 Module.prototype.require = function (id) {
   if (id === '../utils/applescript') {
-    return { ...realRequire.apply(this, arguments), runAppleScript: async script => { scripts.push(script); return 'sent'; } };
+    return { ...realRequire.apply(this, arguments), runAppleScript: async script => {
+      scripts.push(script);
+      if (scriptError) throw scriptError;
+      return 'sent';
+    } };
   }
   if (id === 'child_process') {
     return {
@@ -223,17 +228,58 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   const to = '+15555550100', guid = '6F2E1C3A-0000-4000-8000-000000000001';
   const probe = reply({ result: { version: '0.22.0', database: { ready: true } } });
 
-  await check('send-message without service, or with auto, keeps the AppleScript route', async () => {
+  await check('send-message without service, or with auto, sends once through imsg, file included', async () => {
     assert(!send.inputSchema.service.safeParse('SMS').success);
     for (const service of [undefined, 'auto']) {
       calls = []; scripts = [];
-      assert(!(await sendCall({ to, body: 'hi', service })).isError);
-      assert(scripts.length === 1 && calls.length === 0);
+      respond(probe, reply({ result: { ok: true, guid } }), reply({ result: { guid, service: 'iMessage', send_state: 'sent' } }));
+      const r = await sendCall({ to, body: 'hi', file: '/tmp/sample.png', service });
+      assert(!r.isError && scripts.length === 0);
+      match(r.content[0].text, new RegExp(`^The newest outgoing iMessage message with this text, ${guid}, is sent\\. Delivery is not confirmed\\. The attachment is not confirmed separately\\.$`));
+      deepStrictEqual(requests.map(q => [q.method, q.params]), [
+        ['status', {}],
+        ['send', { to, text: 'hi', file: '/tmp/sample.png', service: 'auto', transport: 'applescript' }],
+        ['message.send_status', { guid }]]);
     }
+    respond(probe, reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'delivered' } }));
+    match((await sendCall({ to, body: '', file: '/tmp/sample.png' })).content[0].text, /^The newest outgoing SMS message with this attachment, .*, is delivered\.$/);
+    respond(probe, reply({ result: { guid } }), reply({ result: { guid, service: 'SMS', send_state: 'failed' } }));
+    match((await sendCall({ to, body: 'hi' })).content[0].text, /SMS message as failed\. Check Messages before sending again\.$/);
+    respond(reply({ result: { version: '0.14.0', database: { ready: false } } }), reply({ result: { ok: true, transport: 'applescript' } }));
+    const unconfirmed = await sendCall({ to, body: 'hi', file: '/tmp/sample.png' });
+    assert(!unconfirmed.isError && scripts.length === 0);
+    match(unconfirmed.content[0].text, /^Messages accepted the message\. imsg cannot confirm it without Full Disk Access\.$/);
+    deepStrictEqual(requests.map(q => q.method), ['status', 'send']);
+    calls = [];
     mode.setMode('cloud');
     match((await sendCall({ to, body: 'hi', service: 'sms' })).content[0].text, /LOCAL/);
     mode.setMode('local');
-    assert(scripts.length === 1 && calls.length === 0);
+    assert(scripts.length === 0 && calls.length === 0);
+  });
+
+  await check('without a usable imsg, send-message sends text once with AppleScript and refuses a file', async () => {
+    const missing = (opts, cb) => { process.nextTick(cb, Object.assign(new Error('x'), { code: 'ENOENT' })); return {}; };
+    for (const run of [missing, (opts, cb) => execFile(process.execPath, ['-e', 'process.exit(1)'], opts, cb), reply({ error: { code: -32601, message: 'Method not found' } })]) {
+      calls = []; scripts = [];
+      const answer = () => typeof run === 'string' ? respond(run) : rpc = run;
+      answer();
+      const r = await sendCall({ to, body: 'hi' });
+      assert(!r.isError && scripts.length === 1);
+      match(r.content[0].text, /Messages accepted the message to .*\. Delivery is not confirmed\./);
+      answer();
+      const f = await sendCall({ to, body: 'hi', file: '/tmp/sample.png' });
+      assert(f.isError && scripts.length === 1);
+      match(f.content[0].text, /^Error: Sending a file needs imsg 0\.14\.0 or later; nothing was sent\.$/);
+      deepStrictEqual(calls, [['rpc'], ['rpc']]);
+    }
+    calls = []; scripts = [];
+    rpc = missing;
+    scriptError = new Error('Messages got an error');
+    const r = await sendCall({ to, body: 'hi' });
+    scriptError = undefined;
+    assert(r.isError && scripts.length === 1);
+    deepStrictEqual(calls, [['rpc']]);
+    match(r.content[0].text, /Messages got an error\. The message may have been sent\. Check Messages before sending again\.$/);
   });
 
   await check('an explicit service sends once through imsg and reports the recorded state', async () => {
