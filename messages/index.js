@@ -265,7 +265,7 @@ const messagesTools = [
     handler: withErrorHandler(async ({ chatId, type }) => {
       const modeError = requireLocalMode('react-message');
       if (modeError) return modeError;
-      const result = await runImsg(['react', '--chat-id', String(chatId), '--type', type]);
+      const result = await runImsg(['react', '--chat-id', String(chatId), '--reaction', type]);
       return formatSuccess(JSON.stringify(result, null, 2));
     }, 'react-message')
   }
