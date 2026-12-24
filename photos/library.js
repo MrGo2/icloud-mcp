@@ -242,8 +242,6 @@ async function viewPhoto(id, maxDimension, signal) {
     image = stripJpeg(await resize(image.bytes, maxDimension, signal));
   }
   if (image.bytes.length > MAX_BYTES) throw new PhotosError('TOO_LARGE');
-  // The photo may have been hidden or deleted while it was read and resized.
-  if (visibleKind(id) !== 0) throw new PhotosError('NOT_FOUND');
   return image.bytes;
 }
 

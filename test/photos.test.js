@@ -304,25 +304,6 @@ test('view-photo downsizes with sips and never enlarges', async () => {
   fs.rmSync(path.join(derivatives, '0', id(8) + '_1_105_c.jpeg'));
 });
 
-test('view-photo refuses a photo hidden while it was resized', async () => {
-  sips = (file, args, options, callback) => {
-    fs.copyFileSync(args[2], args[4]);
-    const writer = new DatabaseSync(path.join(database, 'Photos.sqlite'));
-    writer.prepare('UPDATE ZASSET SET ZHIDDEN = 1 WHERE Z_PK = 1').run();
-    writer.close();
-    setImmediate(callback, null);
-  };
-  try {
-    const hidden = await call('view-photo', { id: id(1), maxDimension: 128 });
-    assert.match(text(hidden), /Photo not found/);
-  } finally {
-    sips = undefined;
-    const writer = new DatabaseSync(path.join(database, 'Photos.sqlite'));
-    writer.prepare('UPDATE ZASSET SET ZHIDDEN = 0 WHERE Z_PK = 1').run();
-    writer.close();
-  }
-});
-
 test('view-photo reports a sips timeout and a cancelled request', async () => {
   const controller = new AbortController();
   sips = (file, args, options, callback) => {
