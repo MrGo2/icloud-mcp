@@ -1,7 +1,7 @@
 /**
  * Messages Module
  * MCP tool definitions for Messages.app
- * Send via AppleScript, read via imsg CLI
+ * Send and read via the imsg CLI; send via AppleScript without it
  */
 
 const { z } = require('zod');
@@ -138,7 +138,6 @@ async function sendViaImsg({ to, body, file, service }) {
     const [major, minor] = String(probe.result?.version).split('.').map(Number);
     if (!(major > 0 || (major === 0 && minor >= 21))) return null;
     dispatched = true;
-    // Leave room for imsg's own Messages automation timeout and receipt check.
     const send = JSON.parse(await rpcImsg('send', { to, text: body, ...(file && { file }), service, transport: 'applescript' }, undefined, 180000));
     if (send.error) {
       const detail = typeof send.error.data === 'string' ? send.error.data : send.error.data?.detail;
@@ -280,7 +279,7 @@ const messagesTools = [
       if (modeError) return modeError;
       const viaImsg = await sendViaImsg({ to, body, file, service });
       if (viaImsg) return viaImsg;
-      if (file || service !== 'auto') return formatError(new Error('A file or an explicit service needs imsg 0.21.0 or later; nothing was sent.'));
+      if (file || service !== 'auto') return formatError(new Error('A file or an explicit service needs a working imsg 0.21.0 or later; nothing was sent.'));
       try {
         const result = await localClient.sendMessage({ to, body });
         return formatSuccess(JSON.stringify(result, null, 2));

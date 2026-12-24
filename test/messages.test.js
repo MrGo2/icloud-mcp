@@ -289,7 +289,7 @@ const tool = (name) => messagesTools.find(t => t.name === name);
         const r = await sendCall({ to, body: 'hi', ...args });
         assert(r.isError !== sent && scripts.length === (sent ? 1 : 0));
         deepStrictEqual(calls, [['rpc']]);
-        match(r.content[0].text, sent ? /Messages accepted the message to .*\. Delivery is not confirmed\./ : /^Error: A file or an explicit service needs imsg 0\.21\.0 or later; nothing was sent\.$/);
+        match(r.content[0].text, sent ? /Messages accepted the message to .*\. Delivery is not confirmed\./ : /^Error: A file or an explicit service needs a working imsg 0\.21\.0 or later; nothing was sent\.$/);
       }
     }
     calls = []; scripts = [];

@@ -48,6 +48,8 @@ in LOCAL mode, it writes the supplied bytes to private temporary files for
 Mail.app and removes the directory after the operation, including on errors.
 An abrupt shutdown can leave temporary files behind. Mail.app and iCloud
 retain messages, drafts and attachments according to your account settings.
+A file sent with `send-message` stays in a copy that `imsg` makes under
+`~/Library/Messages/Attachments/imsg/`.
 
 ## Third parties
 
