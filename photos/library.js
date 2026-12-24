@@ -137,7 +137,8 @@ function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, li
     }
     const items = rows.map(row => ({
       id: row.id,
-      date: row.created === null ? null : new Date(dateMs(row.created) + EPOCH_2001 * 1000).toISOString(),
+      // toJSON is toISOString, but null instead of a RangeError for a time outside Date's range.
+      date: row.created === null ? null : new Date(dateMs(row.created) + EPOCH_2001 * 1000).toJSON(),
       filename: row.filename,
       mediaType: row.kind === 1 ? 'video' : 'photo',
       width: row.width,

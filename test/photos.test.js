@@ -204,6 +204,18 @@ test('search-photos dates use the Mac time zone and reject an empty window', asy
   assert.match(text(empty), /start must be earlier than end/);
 });
 
+test('search-photos returns a null date for a capture time outside the Date range', async () => {
+  const writer = new DatabaseSync(path.join(database, 'Photos.sqlite'));
+  writer.prepare('UPDATE ZASSET SET ZDATECREATED = 82665413681585 WHERE Z_PK = 8').run();
+  try {
+    const [item] = (await call('search-photos', { limit: 1 })).structuredContent.items;
+    assert.deepEqual([item.id, item.date], [id(8), null]);
+  } finally {
+    writer.prepare('UPDATE ZASSET SET ZDATECREATED = ? WHERE Z_PK = 8').run(seconds('2026-04-01T12:00:00Z'));
+    writer.close();
+  }
+});
+
 test('search-photos filters combine and refuse an unknown album', async () => {
   assert.deepEqual(ids(await call('search-photos', { favoritesOnly: true })), [1]);
   assert.deepEqual(ids(await call('search-photos', { mediaType: 'video' })), [6]);
