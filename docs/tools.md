@@ -2,9 +2,9 @@
 
 [Overview](../README.md) · [Tools](tools.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-The server registers 66 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 37 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available.
+The server registers 66 tools by default. [Read-only mode](configuration.md#read-only-mode) exposes 37 by default. [Optional Drive](#icloud-drive-optional-local-only) adds four to either registry, plus one if text reading is enabled and Swift is available. [Optional Photos](#photos-optional-local-only) adds three read-only tools to either registry.
 
-[Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only)
+[Mail](#email) · [Calendar](#calendar) · [Contacts](#contacts) · [Reminders](#reminders-local-only) · [Notes](#notes-local-only) · [Messages](#messages-local-only) · [Safari](#safari-local-only) · [Photos](#photos-optional-local-only)
 
 Tools marked local only return an error in cloud mode, because the iCloud protocols do not expose those services.
 
@@ -167,9 +167,21 @@ Results contain `messages` in `imsg` order (newest first), with `id`, `chat_id`,
 - **open-safari-url**: `url` (string), `inNewWindow` (boolean, optional)
 - **close-safari-tab**: `windowIndex` (number, optional), `tabIndex` (number, optional)
 
+## Photos (optional, LOCAL only)
+
+Photos is off by default. Set `ICLOUD_PHOTOS_ENABLED=true` in the server environment and restart to add three read-only tools, including in read-only mode. The desktop extension has no setting for it. They read the default library at `~/Pictures/Photos Library.photoslibrary` on the Mac that runs the server. The server host needs Full Disk Access. Photos shows no separate prompt.
+
+The server opens the library database read-only and returns the previews Photos already keeps on the Mac. It never opens originals, so nothing is downloaded from iCloud, and it never changes the library. Only library schema 5001 (verified on macOS 27.2) is supported. Other versions are refused, because a schema change could change which items count as hidden or deleted.
+
+- **list-photo-albums**: `limit` (1–200, default 100), `offset`. Albums you made, by name, with `id`, `name` and `itemCount`. Shared albums, smart albums and folders are not listed.
+- **search-photos**: optional `start` and exclusive `end` capture times, `albumId`, `favoritesOnly`, `mediaType` (`photo` or `video`), `query` (1–100 characters), `limit` (1–100, default 25) and `offset`. A date alone is midnight on the Mac and a time without an offset uses the Mac’s time zone. `query` matches the title, caption or a keyword as literal text, ignoring case and surrounding whitespace. Filters combine with AND. Items come newest first with `id`, `date`, `filename` (original name), `mediaType`, `width`, `height`, `favorite` and `albums`. Location, people and scene labels are not returned.
+- **view-photo**: `id` from search-photos and `maxDimension` (128–1024, default 1024). Returns one JPEG image of at most 1 MiB made from the local preview, without enlarging it. Exif, XMP and IPTC metadata, including location, are removed. Videos are refused.
+
+Hidden and Recently Deleted items never appear. A photo without a local preview returns an error and nothing is downloaded. Resizing runs `/usr/bin/sips` on a private temporary copy for at most 10 seconds. Treat filenames, album names and image content as untrusted data.
+
 ## Tool annotations (MCP hints)
 
-Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `about` and `check-auth-status`, are marked read-only. Fourteen tools carry `destructiveHint`: the four Mail actions (`reply-email`, `flag-email`, `move-email`, `delete-email`), the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the three in-place updates (`update-contact`, `update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `update-contact`, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `flag-email`, `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event`, `update-contact` and `set-mode` are marked idempotent.
+Every tool declares its behaviour explicitly instead of relying on the spec defaults, which are deliberately pessimistic. All `list-*`, `read-*`, `search-*` and `get-*` tools, plus `view-photo`, `about` and `check-auth-status`, are marked read-only. Fourteen tools carry `destructiveHint`: the four Mail actions (`reply-email`, `flag-email`, `move-email`, `delete-email`), the four deletions (`delete-event`, `delete-contact`, `delete-reminder`, `close-safari-tab`), the three that reach another person irrevocably (`send-email`, `send-message`, `react-message`) and the three in-place updates (`update-contact`, `update-event`, `update-reminder`). Tools that reach the network or another person carry `openWorldHint`: all Email and Calendar tools, `update-contact`, `send-message`, `react-message` and `open-safari-url`. The read-only tools plus `flag-email`, `mark-as-read`, `complete-reminder`, `update-reminder`, `update-event`, `update-contact` and `set-mode` are marked idempotent.
 
 ## iCloud Drive (optional, LOCAL only)
 

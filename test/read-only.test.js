@@ -9,7 +9,7 @@ async function start(t, flag, driveEnv = {}) {
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'index.js')], {
     env: {
       USE_LOCAL_MODE: 'false', ICLOUD_EMAIL: '', ICLOUD_APP_PASSWORD: '',
-      ICLOUD_DRIVE_ENABLED: 'false', ICLOUD_DRIVE_READ_TEXT: 'false', ...driveEnv,
+      ICLOUD_DRIVE_ENABLED: 'false', ICLOUD_DRIVE_READ_TEXT: 'false', ICLOUD_PHOTOS_ENABLED: 'false', ...driveEnv,
       ...(flag === undefined ? {} : { READ_ONLY: flag })
     },
     timeout: driveEnv.ICLOUD_DRIVE_ENABLED ? 90000 : 20000
@@ -118,6 +118,15 @@ test('#47 read-only registration survives set-mode', async t => {
 test('Drive stays disabled without explicit directory grants', async t => {
   const server = await start(t, 'true', { ICLOUD_DRIVE_ENABLED: 'true', ICLOUD_DRIVE_ALLOWED_PATHS: '[]' });
   assert.ok(!(await server.list()).some(tool => tool.name.includes('-drive-')));
+});
+
+test('ICLOUD_PHOTOS_ENABLED=true adds three read-only Photos tools', async t => {
+  const server = await start(t, 'true', { ICLOUD_PHOTOS_ENABLED: 'true' });
+  const listed = names(await server.list());
+  assert.equal(listed.length, 40);
+  for (const name of ['list-photo-albums', 'search-photos', 'view-photo']) assert.ok(listed.includes(name), name);
+  const view = await server.call('view-photo', { id: '00000001-0000-4000-8000-000000000000' });
+  assert.match(view.result.content[0].text, /only available in LOCAL mode/);
 });
 
 // Set this only to a real, authorized iCloud folder containing multiple indexed PDFs.

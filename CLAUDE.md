@@ -6,12 +6,12 @@ This MCP server provides Claude with access to Apple services via two modes:
 
 | Mode | Description | Services | Requirements |
 |------|-------------|----------|--------------|
-| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 66 tools by default, up to 5 extra Drive tools | macOS |
+| **LOCAL** (default) | macOS frameworks and app automation | 7 services and 66 tools by default, up to 5 extra Drive tools and 3 extra Photos tools | macOS |
 | **CLOUD** | iCloud protocols (IMAP/SMTP, CalDAV, CardDAV) | 3 services, 66 tools by default* | App-specific password |
 
-\* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, optional iCloud Drive, Contact account and group listing) return an error when called.
+\* In CLOUD mode, local-only tools (Reminders, Notes, Messages, Safari, optional Photos and iCloud Drive, Contact account and group listing) return an error when called.
 
-At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (37 by default, 41 with Drive metadata, 42 with the Drive reader). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
+At startup, only literal `READ_ONLY=true` filters registration to tools with `readOnlyHint: true` plus `set-mode` (37 by default, 41 with Drive metadata, 42 with the Drive reader; optional Photos adds 3). Excluded tools cannot be called. Switching backends preserves the filter. Restart after changing the flag.
 
 ### Runtime Mode Switching
 
@@ -33,6 +33,7 @@ Use `set-mode` to switch between modes **without restarting**:
 | **Messages** | Messages.app + `imsg` CLI | 5 |
 | **Safari** | Safari.app (AppleScript) | 4 |
 | **iCloud Drive** (optional) | Folder grants, Spotlight, Foundation and optional Swift reader | 4 or 5 |
+| **Photos** (optional, read-only) | Photos.sqlite via `node:sqlite` and local previews via `sips` | 3 |
 
 All services honour the mode. Email and Calendar route through
 `local-client.js` in LOCAL mode and IMAP/SMTP/CalDAV in CLOUD mode.
@@ -127,6 +128,9 @@ icloud-mcp/
 │   └── index.js
 ├── messages/             # Messages (local only)
 │   ├── local-client.js
+│   └── index.js
+├── photos/               # Optional read-only Photos (local only)
+│   ├── library.js        # Read-only database, previews and metadata removal
 │   └── index.js
 ├── drive/                # Optional macOS metadata, search and text reader
 ├── safari/               # Safari (local only)
@@ -253,6 +257,16 @@ the Homebrew prefixes, then `PATH`.
 - `open-safari-url` - Open URL
 - `close-safari-tab` - Close tab
 
+### Photos (3) - Local only, opt-in
+Registered only with `ICLOUD_PHOTOS_ENABLED=true`. All three are read-only.
+- `list-photo-albums` - Albums the user made, with visible item counts
+- `search-photos` - Filter by capture time, album, favorites, media type or text in title, caption and keywords. No location
+- `view-photo` - One JPEG from the local preview, at most 1024 px and 1 MiB, with Exif, XMP and IPTC removed. Never downloads
+
+Reads `~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite` read-only and
+refuses any `LibrarySchemaVersion` other than 5001. Hidden, trashed and invisible
+assets are excluded everywhere. Errors use fixed messages so no path leaks.
+
 ## Permissions (macOS)
 
 When first used, macOS will prompt for access to:
@@ -267,12 +281,15 @@ Grant access in **System Settings > Privacy & Security > Automation**.
 `list-events` also asks once for **Privacy & Security > Calendars** (EventKit),
 and all LOCAL Contacts tools use **System Settings → Privacy & Security → Contacts**.
 Grant these permissions to the server’s host app (Claude Desktop, terminal…).
+Optional Photos tools read the library database directly and need **Full Disk Access**
+for the host; Photos shows no prompt of its own.
 
 ## Limitations
 
 | Feature | Status | Reason |
 |---------|--------|--------|
 | iCloud Drive | LOCAL only, opt-in | get-drive-status, list-drive-files, search-drive-files and get-drive-file-info require explicit subfolder grants. read-drive-file also requires ICLOUD_DRIVE_READ_TEXT=true and a working Swift reader. |
+| Photos | LOCAL only, opt-in, read-only | ICLOUD_PHOTOS_ENABLED=true and Full Disk Access. Local previews only, library schema 5001. |
 | Find My | ❌ | Internal API only |
 | Read Messages | ✅ | Via `imsg` CLI (needs Full Disk Access) |
 | Edit Notes | ⚠️ Limited | AppleScript limitation |
