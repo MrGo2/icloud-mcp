@@ -103,12 +103,12 @@ const searchReply = z.object({
   error: z.object({ code: z.int(), message: z.string() }).optional()
 }).refine(reply => !!reply.result !== !!reply.error);
 
-function searchImsg({ query, match, limit }, signal) {
+function rpcImsg(method, params, signal, timeout = 30000) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const child = execFile(resolveImsg(), ['rpc'], {
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
-      timeout: 30000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, encoding: 'buffer'
+      timeout, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, encoding: 'buffer'
     }, (error, stdout) => {
       signal?.removeEventListener('abort', stop);
       if (error) reject(error);
@@ -121,9 +121,48 @@ function searchImsg({ query, match, limit }, signal) {
       stop();
       reject(error);
     });
-    const request = { jsonrpc: '2.0', id: 1, method: 'messages.search', params: { query, match, limit } };
+    const request = { jsonrpc: '2.0', id: 1, method, params };
     child.stdin.end(JSON.stringify(request) + '\n');
   });
+}
+
+const SERVICE_NAMES = { imessage: ['imessage', 'imessagelite'], sms: ['sms', 'rcs'] };
+
+// One send through imsg 0.21.0 or later, then, when imsg returns a message ID, one status read of
+// the row it matched. Never resent. Returns null, having sent nothing, when imsg cannot be used.
+async function sendViaImsg({ to, body, file, service }) {
+  const unknown = 'Check Messages before sending again.';
+  let dispatched = false, sent, status;
+  try {
+    const probe = JSON.parse(await rpcImsg('status', {}));
+    const [major, minor] = String(probe.result?.version).split('.').map(Number);
+    if (!(major > 0 || (major === 0 && minor >= 21))) return null;
+    dispatched = true;
+    // Leave room for imsg's own Messages automation timeout and receipt check.
+    const send = JSON.parse(await rpcImsg('send', { to, text: body, ...(file && { file }), service, transport: 'applescript' }, undefined, 180000));
+    if (send.error) {
+      const detail = typeof send.error.data === 'string' ? send.error.data : send.error.data?.detail;
+      return formatError(new Error(`imsg did not confirm the send: ${send.error.message}${detail ? ` (${detail})` : ''}. ${unknown}`));
+    }
+    sent = send.result;
+    if (!sent?.guid) return formatSuccess('Messages accepted the message, but imsg could not confirm it.');
+    const reply = JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid }));
+    if (!reply.result?.service) {
+      return formatError(new Error(`imsg could not read the status of message ${sent.guid}${reply.error ? `: ${reply.error.message}` : ''}. The message may have been sent. ${unknown}`));
+    }
+    status = reply.result;
+  } catch {
+    if (!dispatched) return null;
+    return formatError(new Error(`imsg failed or timed out, so the message may have been sent. ${unknown}`));
+  }
+  const actual = status.service;
+  if (SERVICE_NAMES[service] && !SERVICE_NAMES[service].includes(actual.toLowerCase())) {
+    return formatError(new Error(`Messages recorded the message on ${actual}, not ${service}. ${unknown}`));
+  }
+  if (status.send_state === 'failed') return formatError(new Error(`Messages marked the ${actual} message as failed. ${unknown}`));
+  const delivery = status.send_state === 'delivered' ? '' : ' Delivery is not confirmed.';
+  const attachment = file && body ? ' The attachment is not confirmed separately.' : '';
+  return formatSuccess(`The newest outgoing ${actual} message with this ${body ? 'text' : 'attachment'}, ${sent.guid}, is ${status.send_state}.${delivery}${attachment}`);
 }
 
 const messagesTools = [
@@ -198,7 +237,7 @@ const messagesTools = [
       const signal = ctx?.mcpReq?.signal;
       let reply;
       try {
-        const stdout = await searchImsg(args, signal);
+        const stdout = await rpcImsg('messages.search', args, signal);
         reply = searchReply.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(stdout)));
       } catch (error) {
         if (signal?.aborted) return formatError(new Error('Messages search cancelled.'));
@@ -227,29 +266,26 @@ const messagesTools = [
   {
     name: 'send-message',
     title: 'Send Message',
-    description: 'Sends an iMessage or SMS to a phone number or email handle, with an optional file attachment. The message is delivered as soon as the tool runs; there is no draft step and no recall.',
+    description: 'Sends an iMessage or SMS to a phone number or email handle, with an optional file attachment (needs imsg). The message is sent as soon as the tool runs; there is no draft step and no recall. For a number that does not use iMessage, pass service sms.',
     inputSchema: {
       to: z.string().describe('Recipient phone number (with country code) or email'),
       body: z.string().describe('Message content'),
-      file: z.string().optional().describe('Path to file attachment (optional)')
+      file: z.string().optional().describe('Path to file attachment (optional)'),
+      service: z.enum(['auto', 'imessage', 'sms']).optional()
+        .describe('auto (default) lets Messages history pick. imessage or sms sends on that service only and is an error if Messages records it elsewhere. Needs imsg, like file.')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
-    handler: withErrorHandler(async ({ to, body, file }) => {
+    handler: withErrorHandler(async ({ to, body, file, service = 'auto' }) => {
       const modeError = requireLocalMode('send-message');
       if (modeError) return modeError;
+      const viaImsg = await sendViaImsg({ to, body, file, service });
+      if (viaImsg) return viaImsg;
+      if (file || service !== 'auto') return formatError(new Error('A file or an explicit service needs imsg 0.21.0 or later; nothing was sent.'));
       try {
         const result = await localClient.sendMessage({ to, body });
         return formatSuccess(JSON.stringify(result, null, 2));
       } catch (error) {
-        // Fallback to imsg CLI
-        try {
-          const args = ['send', '--to', to, '--text', body];
-          if (file) args.push('--file', file);
-          const result = await runImsg(args);
-          return formatSuccess(JSON.stringify(result, null, 2));
-        } catch (e) {
-          throw new Error(`${error.message} (imsg fallback also failed: ${e.message})`);
-        }
+        throw new Error(`${error.message.trim()}. The message may have been sent. Check Messages before sending again.`);
       }
     }, 'send-message')
   },

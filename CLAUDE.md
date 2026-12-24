@@ -241,7 +241,7 @@ the contact.
 - `list-chats` - List recent conversations
 - `read-messages` - Read a conversation's history
 - `search-messages` - Search literal text across conversations via `imsg rpc` (`messages.search`). Available in read-only mode. A full page sets `mayHaveMore`, not a confirmed next page.
-- `send-message` - Send iMessage/SMS
+- `send-message` - Send iMessage/SMS once, never resent. With imsg 0.21.0+ it sends via `imsg rpc` with optional `file` and `service` (`auto` by default, or `imessage`/`sms`) and reports the newest matching message's state when Full Disk Access allows; otherwise AppleScript, text only.
 - `react-message` - Send a tapback reaction
 
 Reading needs the `imsg` CLI. It is looked up via `ICLOUD_MCP_IMSG_PATH`, then
