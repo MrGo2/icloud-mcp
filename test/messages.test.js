@@ -91,6 +91,12 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     assert(elapsed < 600, 'took ' + elapsed + 'ms for 5 x 200ms calls');
   });
 
+  await check('react-message passes the Tapback with the flag imsg accepts', async () => {
+    calls = [];
+    assert(!(await tool('react-message').handler({ chatId: 7, type: 'love' })).isError);
+    deepStrictEqual(calls, [['react', '--chat-id', '7', '--reaction', 'love']]);
+  });
+
   const search = tool('search-messages');
   const call = (args, ctx) => search.handler(search.inputSchema.parse(args), ctx);
   await check('search is LOCAL only and rejects invalid inputs before launching imsg', async () => {
