@@ -1,0 +1,172 @@
+import { writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  client, confirm, digest, event, isOwner, number, output, path, publisher,
+  repoId, report, requireThat, sha, trusted
+} from './github.mjs';
+import { checksFor, codexReview, mainChecks, waitForMain } from './checks.mjs';
+import { plainText } from './issues.mjs';
+
+export function changeClass(files) {
+  const paths = files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean));
+  if (!paths.length || paths.some(p => p.startsWith('.') || p.includes('/.') ||
+    /^(?:auth|plugins|scripts|node_modules)\/|^(?:package|manifest|server)\.json|lock\.|^SECURITY\.md/.test(p))) {
+    return 'protected';
+  }
+  if (paths.every(p => /^(?:README|docs\/[a-zA-Z0-9_/-]+)\.md$/.test(p))) return 'docs';
+  if (paths.some(p => /^(?:email|messages|photos|calendar|contacts|notes|reminders|safari|drive)\//.test(p))) {
+    return 'device';
+  }
+  return 'code';
+}
+
+export function sameRevision(p, expected) {
+  return p.state === 'open' && !p.draft && !p.merged && p.base.ref === 'main' &&
+    p.base.repo.id === repoId && p.head.sha === expected.head &&
+    p.base.sha === expected.base && p.merge_commit_sha === expected.combined;
+}
+
+async function current(api, n) {
+  const endpoint = path + '/pulls/' + number(n);
+  let pr = await api(endpoint);
+  for (let i = 0; pr.state === 'open' && pr.mergeable === null && i < 3; i++) {
+    await delay(2000);
+    pr = await api(endpoint);
+  }
+  return pr;
+}
+
+function revision(p) {
+  return { head: p.head.sha, base: p.base.sha, combined: p.merge_commit_sha };
+}
+
+export async function preparePull() {
+  trusted();
+  const api = client(process.env.GH_TOKEN);
+  const n = number(process.env.SUBJECT);
+  const pr = await current(api, n);
+  if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' ||
+      (event().pull_request && event().pull_request.head.sha !== pr.head.sha)) {
+    report('PR #' + n + ' ignored. Closed, draft or superseded.');
+    return;
+  }
+  const files = await api.list(path + '/pulls/' + n + '/files');
+  const context = JSON.stringify({
+    number: n, title: pr.title, body: pr.body, ...revision(pr),
+    files: files.map(({ filename, previous_filename, status, patch }) =>
+      ({ filename, previous_filename, status, patch }))
+  });
+  requireThat(context.length <= 110000 && files.length === pr.changed_files &&
+    files.every(f => f.patch && f.patch.split('\n').filter(l => /^[+-]/.test(l)).length === f.changes),
+  'Oversize, incomplete or binary diff requires manual review');
+  requireThat((await current(api, n)).head.sha === pr.head.sha, 'Pull request advanced');
+  writeFileSync('review-context.json', context, { flag: 'wx' });
+  output('revision', JSON.stringify(revision(pr)));
+  report('PR #' + n + ' · ' + pr.head.sha + ' · ' + changeClass(files) + '. Diff read as text only.');
+}
+
+function verdict() {
+  const data = JSON.parse(process.env.ANSWER);
+  requireThat(['clear', 'changes', 'uncertain'].includes(data.verdict) &&
+    typeof data.device === 'boolean', 'Invalid review');
+  if (data.verdict === 'changes') plainText(data.comment);
+  return data;
+}
+
+async function unresolved(api, n) {
+  const result = await api.query('query($n:Int!){repository(owner:"MrGo2",name:"icloud-mcp"){' +
+    'pullRequest(number:$n){reviewDecision reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}' +
+    'latestReviews(first:100){pageInfo{hasNextPage} nodes{state}}}}}', { n });
+  const pr = result.repository.pullRequest;
+  return pr.reviewDecision === 'CHANGES_REQUESTED' || pr.reviewThreads.pageInfo.hasNextPage ||
+    pr.latestReviews.pageInfo.hasNextPage || pr.reviewThreads.nodes.some(t => !t.isResolved) ||
+    pr.latestReviews.nodes.some(r => r.state === 'CHANGES_REQUESTED');
+}
+
+async function evidence(api, pr, expected) {
+  if (!sameRevision(pr, expected) || expected.base !== process.env.GITHUB_SHA) return 'revision changed';
+  if (pr.mergeable !== true || !sha.test(expected.combined)) return 'no clean merge tree';
+  const n = number(pr.number);
+  const [base, combined, comments, files, blocked] = await Promise.all([
+    api(path + '/git/ref/heads/main'), api(path + '/git/commits/' + expected.combined),
+    api.list(path + '/issues/' + n + '/comments'), api.list(path + '/pulls/' + n + '/files'),
+    unresolved(api, n)
+  ]);
+  if (base.object.sha !== expected.base || combined.parents.length !== 2 ||
+      combined.parents[0].sha !== expected.base || combined.parents[1].sha !== expected.head ||
+      files.length !== pr.changed_files) return 'merge parents changed';
+  if (blocked) return 'unresolved review';
+  const codex = codexReview(comments, expected.head);
+  if (codex !== 'clean') return 'Codex ' + codex;
+  const ci = await checksFor(api, {
+    ...expected, branch: pr.head.ref, source: pr.head.repo.id, event: 'pull_request'
+  });
+  if (ci !== 'passed') return 'CI ' + ci;
+  if (pr.mergeable_state !== 'clean') return 'branch protection or stale base';
+  if (await mainChecks(api, expected.base) !== 'passed') return 'main not validated';
+  const kind = changeClass(files);
+  if (kind === 'protected') return 'maintainer review of sensitive paths';
+  const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+  if ((kind !== 'docs' || verdict().device) && (!manual || process.env.VERIFIED_MERGE !== expected.combined)) {
+    return kind === 'device' || verdict().device ? 'missing device verification' : 'missing functional verification';
+  }
+  return 'passed';
+}
+
+export async function evaluatePull() {
+  trusted();
+  const api = client(process.env.GH_TOKEN);
+  const n = number(process.env.SUBJECT);
+  const expected = JSON.parse(process.env.REVISION);
+  const result = verdict();
+  report('PR #' + n + ' · Claude ' + result.verdict + (result.device ? ' · device test required' : '') + '.');
+  if (result.verdict !== 'clear') {
+    if (result.verdict === 'changes') output('operation', 'feedback');
+    return;
+  }
+  const preview = process.env.PREVIEW === 'true';
+  let reason;
+  for (let i = 0; i < (preview ? 1 : 25); i++) {
+    if (i) await delay(25000);
+    reason = await evidence(api, await current(api, n), expected);
+    if (!['CI pending', 'Codex missing', 'Codex pending', 'Codex different revision'].includes(reason)) break;
+  }
+  report('PR #' + n + ' · ' + reason + '.');
+  if (reason === 'passed' && !preview) output('operation', 'merge');
+}
+
+export async function publishPull() {
+  const writer = await publisher();
+  const read = client(process.env.GH_TOKEN);
+  const n = number(process.env.SUBJECT);
+  const expected = JSON.parse(process.env.REVISION);
+  const pr = await current(read, n);
+  const result = verdict();
+  if (!sameRevision(pr, expected) || expected.base !== process.env.GITHUB_SHA) {
+    report('PR #' + n + ' already closed, changed or superseded.');
+    return;
+  }
+  if (result.verdict === 'changes' && process.env.OPERATION === 'feedback') {
+    const endpoint = path + '/issues/' + n + '/comments';
+    const marker = '<!-- icloud-mcp:review:' + expected.head + ' -->';
+    const posted = comments => comments.some(c => isOwner(c.user) && c.body?.endsWith(marker));
+    const list = () => read.list(endpoint);
+    if (posted(await list())) return;
+    await confirm(() => writer(endpoint, 'POST', { body: plainText(result.comment) + '\n\n' + marker }), list, posted);
+    report('Confirmed feedback on PR #' + n + '.');
+    return;
+  }
+  requireThat(result.verdict === 'clear' && process.env.OPERATION === 'merge', 'No integration decision');
+  requireThat(await evidence(read, pr, expected) === 'passed', 'Evidence changed. Integration held.');
+  const latest = await current(read, n);
+  requireThat(sameRevision(latest, expected) && latest.mergeable_state === 'clean', 'Pull request changed');
+  const merged = await confirm(() => writer(path + '/pulls/' + n + '/merge', 'PUT',
+    { sha: expected.head, merge_method: 'merge' }), () => current(read, n),
+  p => p.merged && isOwner(p.merged_by) && p.head.sha === expected.head);
+  const [before, after] = await Promise.all([expected.combined, merged.merge_commit_sha]
+    .map(id => read(path + '/git/commits/' + id)));
+  requireThat(before.tree.sha === after.tree.sha && digest(before.parents.map(p => p.sha)) ===
+    digest(after.parents.map(p => p.sha)), 'Merged tree differs. Hold distribution and review main.');
+  await waitForMain(read, merged.merge_commit_sha);
+  report('PR #' + n + ' integrated. Main verified at ' + merged.merge_commit_sha + '.');
+}

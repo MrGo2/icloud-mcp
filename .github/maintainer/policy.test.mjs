@@ -1,0 +1,114 @@
+// Public event metadata only. Discussion text and reporter identities are intentionally omitted.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { desired } from './board.mjs';
+import { codexReview, latestChecks } from './checks.mjs';
+import { confirm, isOwner, owner, ownerId } from './github.mjs';
+import { conversation, labelChanges } from './issues.mjs';
+import { changeClass, sameRevision } from './pulls.mjs';
+import { checkServer, versionOf } from './release.mjs';
+
+const reporter = { id: 'reporter', type: 'User' };
+const bot = { id: 41898282, type: 'Bot', login: 'github-actions[bot]' };
+const prior = id => ({ id, user: bot, performed_via_github_app: { id: 15368 } });
+
+test('official ownership distinguishes the private lab from the historical bot', () => {
+  assert.equal(isOwner({ id: ownerId, login: owner, type: 'User' }), true);
+  assert.equal(isOwner(bot), false);
+});
+
+test('#97 has an existing answer to its opening event', () => {
+  const thread = conversation({ id: 7160174432, state: 'open', user: reporter }, [prior(7917715626)]);
+  assert.equal(thread.handled, true);
+});
+
+test('#98 resumes on the reporter reply, once per event, without re-requesting the setup', () => {
+  const issue = { id: 7194214768, state: 'open', user: reporter };
+  const botAnswer = prior(7963599961);
+  const messages = [botAnswer, { id: 7965415826, user: reporter }];
+  const first = conversation(issue, [botAnswer]);
+  const next = conversation(issue, messages);
+  assert.equal(first.handled, true);
+  assert.equal(next.handled, false);
+  assert.equal(next.last, 7965415826);
+  assert.notEqual(first.marker, next.marker);
+  assert.deepEqual(conversation(issue, messages), next);
+  assert.deepEqual(labelChanges(['enhancement', 'priority:low', 'needs-info'],
+    { type: 'enhancement', priority: 'low', status: 'investigate' }, true), { add: [], remove: true });
+});
+
+test('the recorded #98 reply is read back without repeating a write', async () => {
+  const id = 7963599961;
+  let attempts = 0;
+  const receipt = await confirm(() => { attempts++; }, () => id, value => value === id);
+  assert.equal(receipt, id);
+  assert.equal(attempts, 1);
+});
+
+test('project distinguishes #28, #29, #97 and #100', () => {
+  assert.equal(desired({ __typename: 'Issue', state: 'CLOSED', stateReason: 'COMPLETED' }), 'Hecho');
+  assert.equal(desired({ __typename: 'Issue', state: 'CLOSED', stateReason: 'NOT_PLANNED' }), 'Aparcado');
+  assert.equal(desired({ __typename: 'Issue', state: 'OPEN' }), 'Pendiente');
+  assert.equal(desired({ __typename: 'PullRequest', state: 'OPEN', isDraft: false }), 'En revisión');
+});
+
+const head100 = '3cd2ff74f5c602f34d83da98e39f4be882405efc';
+const completed = commit_sha => ({
+  user: { id: 199175422, type: 'Bot' }, performed_via_github_app: { id: 1144995 },
+  body: '<!-- codex-review-state:v1 ' + JSON.stringify({
+    code_review: { commit_sha, has_any_findings: false, has_unresolved_findings: false, status: 'completed' }
+  }) + ' -->'
+});
+
+test('Codex summaries match #100 but predate the final commits of #86 and #94', () => {
+  assert.equal(codexReview([completed(head100)], head100), 'clean');
+  for (const [reviewed, head] of [
+    ['b3864e2381055e30191888ee7bb1c5d18bd796f6', 'd0ff4f6b10e7f87fbf7c662ed38f47193a20492c'],
+    ['5109f8f52828a9663343601d97d31e8620298b47', '573a1646e537e0956a0126c54ceffe417fa31077']
+  ]) assert.equal(codexReview([completed(reviewed)], head), 'different revision');
+});
+
+test('the most recent check for each job wins on #100', () => {
+  const checks = [
+    [159633563155, 'test', 'cancelled'], [159651687425, 'test', 'success'],
+    [159651687985, 'inspector', 'success'], [159651686967, 'catalogs', 'success']
+  ].map(([id, name, conclusion]) => ({ id, name, conclusion, app: { id: 15368 }, head_sha: head100 }));
+  const selected = latestChecks(checks, head100);
+  assert.equal(selected.length, 3);
+  assert.ok(selected.every(c => c.conclusion === 'success'));
+  assert.equal(selected[0].id, 159651687425);
+});
+
+test('#65 has no qualifying checks and #76 lacks catalogs', () => {
+  const head = 'a0b7e59e640f8982066b675c82d3fba2eb409717';
+  const checks = [[155470363586, 'inspector'], [155470363328, 'test']].map(([id, name]) =>
+    ({ id, name, app: { id: 15368 }, head_sha: head, conclusion: 'success' }));
+  assert.equal(latestChecks([], '0ebdf7245a1b4751e09496b5b0bb93419131f9c7').filter(Boolean).length, 0);
+  assert.equal(latestChecks(checks, head).filter(Boolean).length, 2);
+});
+
+test('closed #101 is ineligible even with a clean review', () => {
+  const head = '12f3ee5a786e97e30d57298775eb9c4aca8de6ff';
+  assert.equal(codexReview([completed(head)], head), 'clean');
+  assert.equal(sameRevision({ state: 'closed' }, { head }), false);
+});
+
+test('the four external contributions need checks beyond ordinary CI', () => {
+  for (const paths of [
+    ['email/compose.js', 'email/local-actions.js', 'docs/tools.md'],
+    ['messages/index.js', 'test/messages.test.js'],
+    ['messages/index.js', 'messages/local-client.js', 'docs/troubleshooting.md']
+  ]) assert.equal(changeClass(paths.map(filename => ({ filename }))), 'device');
+  assert.equal(changeClass([{ filename: 'photos/library.js' }, { filename: 'auth/index.js' },
+    { filename: 'package.json' }]), 'protected');
+});
+
+test('the server, package, and desktop releases describe the same version', () => {
+  const read = file => JSON.parse(readFileSync(file, 'utf8'));
+  const version = read('package.json').version;
+  checkServer(read('server.json'), version);
+  assert.equal(read('manifest.json').version, version);
+  assert.equal(versionOf('v3.5.0'), '3.5.0');
+  assert.throws(() => versionOf('daybook-v1.3.0'), /Invalid release tag/);
+});

@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     # macOS runner: mode.js hard-blocks LOCAL mode on other platforms, and the
@@ -13,19 +16,24 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      - name: Verify the maintenance policies against recorded events
+        run: node --test .github/maintainer/*.test.mjs
 
       - name: Test
         run: pnpm test
@@ -39,19 +47,23 @@ jobs:
           {"jsonrpc":"2.0","method":"notifications/initialized"}
           {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
           RPC
+      - name: Verified checkout ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
   inspector:
     # Independent check that the server speaks MCP: the official inspector
     # lists tools over stdio in CLOUD mode without Apple credentials.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: pnpm
@@ -60,4 +72,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Inspector smoke (tools/list)
-        run: pnpm dlx @modelcontextprotocol/inspector --cli node index.js --method tools/list
+        run: pnpm dlx @modelcontextprotocol/inspector@2.21.0 --cli node index.js --method tools/list
+
+      - name: Verified checkout ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

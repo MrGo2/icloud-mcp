@@ -1,0 +1,128 @@
+import { appendFileSync, readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
+
+export const repo = 'MrGo2/icloud-mcp';
+export const owner = 'MrGo2';
+export const ownerId = 145497268;
+export const repoId = 1133758283;
+export const main = 'refs/heads/main';
+export const path = '/repos/' + repo;
+export const sha = /^[a-f0-9]{40}$/;
+export const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
+
+export function requireThat(condition, reason) {
+  if (!condition) throw new Error(reason);
+}
+
+export function number(value) {
+  const n = Number(value);
+  requireThat(Number.isSafeInteger(n) && n > 0 && String(n) === String(value), 'Invalid identifier');
+  return n;
+}
+
+export function event() {
+  return JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+}
+
+export function output(name, value) {
+  const text = String(value);
+  requireThat(/^[a-z_]+$/.test(name) && !/[\r\n]/.test(text), 'Invalid workflow output');
+  appendFileSync(process.env.GITHUB_OUTPUT, name + '=' + text + '\n');
+}
+
+export function report(message) {
+  // Call with fixed messages and validated IDs only. Job summaries are public.
+  console.log(message);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n\n');
+}
+
+export const isOwner = user => user?.id === ownerId && user.login === owner && user.type === 'User';
+
+export function trusted({ release = false } = {}) {
+  const env = process.env;
+  requireThat(env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === repo &&
+    env.GITHUB_REPOSITORY_ID === String(repoId) && sha.test(env.GITHUB_SHA), 'Unexpected repository');
+  const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+  if (manual || release) requireThat(env.GITHUB_ACTOR_ID === String(ownerId) &&
+    env.GITHUB_TRIGGERING_ACTOR === owner, 'Owner access required');
+  if (release) {
+    requireThat(env.GITHUB_EVENT_NAME === 'push' && /^refs\/tags\/v\d+\.\d+\.\d+$/.test(env.GITHUB_REF),
+      'Expected a version tag');
+  } else {
+    requireThat(env.GITHUB_REF === main &&
+      ['issues', 'issue_comment', 'pull_request_target', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME),
+    'Maintenance runs on main only');
+  }
+}
+
+export function client(token) {
+  requireThat(token, 'Authorization unavailable. Check the protected environment and expiry.');
+  async function api(endpoint, method = 'GET', body) {
+    const url = new URL(endpoint, 'https://api.github.com');
+    requireThat(url.origin === 'https://api.github.com' || url.origin === 'https://uploads.github.com',
+      'Unexpected API host');
+    const write = method !== 'GET';
+    const file = Buffer.isBuffer(body);
+    const response = await fetch(url, {
+      method, redirect: 'error', signal: AbortSignal.timeout(file ? 90000 : 30000),
+      headers: {
+        Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json',
+        'Content-Type': file ? 'application/octet-stream' : 'application/json',
+        'User-Agent': 'icloud-mcp-maintainer'
+      },
+      body: write && body !== undefined ? (file ? body : JSON.stringify(body)) : undefined
+    });
+    if (!response.ok) {
+      // Avoid copying API inputs, private repository names or response bodies into public logs.
+      throw Object.assign(new Error('GitHub API ' + method + ' returned HTTP ' + response.status),
+        { status: response.status });
+    }
+    const expiry = response.headers.get('github-authentication-token-expiration');
+    if (expiry && Date.parse(expiry) < Date.now() + 14 * 86400000 && !api.warned) {
+      console.log('::warning::Renew the protected environment credential within 14 days.');
+      api.warned = true;
+    }
+    return response.status === 204 ? null : response.json();
+  }
+  api.query = async (query, variables = {}) => {
+    const result = await api('/graphql', 'POST', { query, variables });
+    requireThat(result.data && !result.errors?.length, 'Incomplete GitHub GraphQL response');
+    return result.data;
+  };
+  api.list = async (endpoint, key) => {
+    const all = [];
+    for (let page = 1; page <= 30; page++) {
+      const data = await api(endpoint + (endpoint.includes('?') ? '&' : '?') + 'per_page=100&page=' + page);
+      const batch = key ? data[key] : data;
+      requireThat(Array.isArray(batch), 'Unexpected API page');
+      all.push(...batch);
+      if (batch.length < 100) return all;
+    }
+    throw new Error('Review the oversized result manually');
+  };
+  return api;
+}
+
+export async function publisher(options) {
+  trusted(options);
+  const api = client(process.env.MAINTAINER_TOKEN);
+  requireThat(isOwner(await api('/user')), 'Publishing identity does not match the repository owner');
+  return api;
+}
+
+// A timeout after sending a request is ambiguous. Read back the result, never resend here.
+export async function confirm(write, read, matches) {
+  let failure;
+  try {
+    await write();
+  } catch (error) {
+    failure = error;
+  }
+  for (const wait of [0, 1000, 3000, 6000]) {
+    if (wait) await delay(wait);
+    const result = await read();
+    if (matches(result)) return result;
+  }
+  throw failure ?? new Error('Write not confirmed. Reconcile remote state before retrying.');
+}

@@ -1,0 +1,32 @@
+# iCloud MCP maintenance
+
+These Node scripts run in the repository’s existing GitHub Actions workflows. They are excluded from the npm package and the desktop bundle. The server does not read maintenance credentials.
+
+## Responsibilities
+
+- **Issue triage** reads the latest thread, labels, release, references in Git history, and recent issues. A new comment from the original reporter resumes an open issue. The publisher checks the thread again, preserves existing priority and type labels, and records a receipt in the response. A reply from the maintainer or the previous triage service prevents a second opening reply. Unclear or sensitive reports require private review.
+- **Claude Code** can propose a small correction. The owner can also request one by commenting `@claude fix` on an issue. A separate hosted macOS job checks the unchanged suite, reproduces an assertion failure, applies the proposed edit, then runs the targeted and full tests. The writer reconstructs the edits on a fresh checkout. Only a draft PR on a dedicated branch is allowed. Existing proposals are never overwritten.
+- **CI** and **Plugin marketplaces** run pull request code with read-only permissions. Each required job records the commit actually checked out. These jobs never receive publishing credentials or Apple accounts.
+- **Claude Code Review** checks out the trusted base and reads the proposed diff as text, including for forks. Native Codex reviews retain their own attribution. The integration decision checks the exact head, base and merge commit, the expected GitHub Actions workflows, completed successful checks, unresolved discussions, and the most recent authenticated Codex result. An older review, an omitted job or a changed revision puts integration on hold.
+- **Release** runs on an owner version tag. It verifies the tag on main, tests, package contents, descriptors and changelog. It stages the package through npm trusted publishing. After 2FA approval it checks the downloadable npm archive and commit, MCP registration, desktop bundle, draft attachment and public download. Distribution credentials and the GitHub release author are separate.
+
+## Protected configuration
+
+Keep personal credentials in protected environments. Restrict `icloud-project` to main and `icloud-publisher` to main and release tags. Use an owner token with the least required permissions for each job and rotate before expiry. The analysis job uses the existing `CLAUDE_CODE_OAUTH_TOKEN` subscription credential. No paid API fallback is configured.
+
+| Environment | Secret | Environment variable |
+| --- | --- | --- |
+| `icloud-publisher` | `MAINTAINER_TOKEN` for issue, pull request and content writes on this repository and its private lab | `MAINTAINER_LAB_ID` |
+| `icloud-project` | `PROJECTS_TOKEN` with personal Projects access | `MAINTAINER_PROJECT_NUMBER` |
+
+The repository variables `MAINTAINER_BOARD`, `MAINTAINER_REPLIES`, `MAINTAINER_FIXES` and `MAINTAINER_MERGE` must each be `true` for the corresponding operation. Keep them off until the protected checks succeed. Missing credentials stop publication. The release path never substitutes the Actions bot.
+
+## Checks and recovery
+
+1. On main, run **Claude Code** in **identity** mode twice. Verify one private discussion with a single reply under the expected owner. **board** reconciles open and linked items and verifies the result. A second run should report zero changes. **distribution** verifies the current public version without publishing.
+2. Run **Issue triage** with an issue number for a read-only preview. For a missed event, rerun the original job after checking the latest conversation. A newer reporter message takes precedence. Do not retry an uncertain outbound mail or message.
+3. Run **Claude Code Review** in **preview** mode for a read-only assessment. Use **resume** after a delayed review or check. Only narrowly scoped documentation changes can integrate without additional functional confirmation. For code, the owner must supply the exact tested merge SHA in **verified_merge** after independent verification. Use isolated accounts and controlled recipients for device tests. Sensitive paths require direct review. An integration rechecks main before reporting success.
+4. If main fails, hold further integration and distribution. Investigate on a separate branch and submit the correction or revert through a PR. If a submission to npm is uncertain, check Staged Packages first. After approval, rerun only failed jobs. A pending approval beyond 350 minutes leaves the publication job recoverable. A conflicting asset or package requires investigation.
+5. For a pause, disable the affected repository variable and cancel its active runs. To halt distribution, disable the Release workflow before creating any tag. Rotate compromised or expired credentials in the corresponding environment and repeat the protected checks.
+
+For local verification use Node 24, `node --test .github/maintainer/*.test.mjs test/marketplaces.test.js`, `pnpm test` and `actionlint`. The policy tests use public event metadata with discussion text and reporter identities removed.
