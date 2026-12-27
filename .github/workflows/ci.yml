@@ -11,6 +11,9 @@ permissions:
 
 jobs:
   test:
+    outputs:
+      counts: ${{ steps.readme.outputs.counts }}
+      changed: ${{ steps.readme.outputs.changed }}
     # macOS runner: mode.js hard-blocks LOCAL mode on other platforms, and the
     # suites exercise mode switching. Free for public repos.
     # The standard ARM pool has repeatedly timed out before checkout.
@@ -39,15 +42,14 @@ jobs:
       - name: Test
         run: pnpm test
 
-      - name: Verify the installed Daybook server stays read-only
+      - name: Install the pinned Daybook server
         working-directory: plugins/daybook-by-mrgo2
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          node server.cjs <<'RPC' | jq -es 'map(select(.id == 2))[0].result.tools | length == 37 and all(.name == "set-mode" or .annotations.readOnlyHint == true) and any(.name == "search-messages")'
-          {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}
-          {"jsonrpc":"2.0","method":"notifications/initialized"}
-          {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
-          RPC
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Verify Daybook is read-only and compare README with the running servers
+        id: readme
+        run: node .github/maintainer/readme-measure.mjs
+
       - name: Verified checkout ${{ github.sha }}
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
@@ -77,3 +79,31 @@ jobs:
 
       - name: Verified checkout ${{ github.sha }}
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+  readme:
+    needs: [test, inspector]
+    if: >-
+      github.repository_id == '1133758283' && github.event_name == 'push' &&
+      github.actor_id == '145497268' && github.triggering_actor == 'MrGo2' &&
+      github.ref == 'refs/heads/main' && needs.test.outputs.changed == 'true' &&
+      vars.MAINTAINER_MERGE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: icloud-readme
+      cancel-in-progress: false
+    environment:
+      name: icloud-publisher
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the main checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Recompute README and open one owner PR for this revision
+        env:
+          README_COUNTS: ${{ needs.test.outputs.counts }}
+          MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}
+        run: node .github/maintainer/maintain.mjs publishReadme

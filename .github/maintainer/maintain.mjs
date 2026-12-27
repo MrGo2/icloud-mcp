@@ -1,6 +1,7 @@
 import {
   client, confirm, isOwner, number, path, privateLab, publisher, repoId, report, requireThat, serverRelease, trusted
 } from './github.mjs';
+import { publishReadme } from './readme.mjs';
 import { sync } from './board.mjs';
 import { prepareIssue, publishIssue, validateIssue } from './issues.mjs';
 import { preparePull, evaluatePull, publishPull } from './pulls.mjs';
@@ -54,7 +55,7 @@ async function audit() {
 }
 
 const commands = new Map(Object.entries({
-  identity, sync, prepareIssue, validateIssue, publishIssue, preparePull, evaluatePull, publishPull,
+  identity, sync, publishReadme, prepareIssue, validateIssue, publishIssue, preparePull, evaluatePull, publishPull,
   prepareFix, inspectFix, unpackFix, reproduce, draft, audit, releaseIdentity, stage, waitForApproval, bundle, publishRelease
 }));
 const command = commands.get(process.argv[2]);

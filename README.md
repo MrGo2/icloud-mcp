@@ -15,9 +15,11 @@
 
 # iCloud MCP for Apple apps
 
-Connect your AI assistant to **seven Apple apps and optional iCloud Drive folders on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
+Connect your AI assistant to **seven Apple apps on macOS, with optional Photos and iCloud Drive access** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**3.6.0 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
+<!-- sync:summary -->
+**Source 3.6.0 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
+<!-- /sync:summary -->
 
 [Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
@@ -27,12 +29,12 @@ Connect your AI assistant to **seven Apple apps and optional iCloud Drive folder
 
 **Using ChatGPT?** [Download the five Daybook skills](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.1.0/daybook-chatgpt-1.1.0.zip) and [follow the upload guide](https://github.com/MrGo2/icloud-mcp/tree/main/plugins/daybook-chatgpt). They use content you share or compatible apps you authorize. They do not start the local server.
 
-On a Mac with Node.js 24 or newer, run **one** command below. Both start in [read-only mode](#read-only-mode). On Windows or Linux, start with [CLOUD setup](#cloud-setup).
+On a Mac with Node.js 24 or newer, run **one** command below. These commands install the [latest release on npm](https://www.npmjs.com/package/mcp-icloud), which can lag behind the source version above. Both start in [read-only mode](#read-only-mode). On Windows or Linux, start with [CLOUD setup](#cloud-setup).
 
 **Codex**
 
 ```bash
-codex mcp add icloud --env USE_LOCAL_MODE=true --env READ_ONLY=true -- npx -y mcp-icloud@3.6.0
+codex mcp add icloud --env USE_LOCAL_MODE=true --env READ_ONLY=true -- npx -y mcp-icloud@latest
 ```
 
 If you use a directory's **Copy config** option, [check the Codex environment table](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md#read-only-codex-setup) before relying on read-only mode.
@@ -40,7 +42,7 @@ If you use a directory's **Copy config** option, [check the Codex environment ta
 **Claude Code**
 
 ```bash
-claude mcp add --transport stdio icloud --env READ_ONLY=true -- npx -y mcp-icloud
+claude mcp add --transport stdio icloud --env READ_ONLY=true -- npx -y mcp-icloud@latest
 ```
 
 Ask this in a new session.
@@ -54,10 +56,10 @@ On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Cale
 With Node.js 24 or newer and the [Cline CLI](https://github.com/cline/cline/blob/main/docs/cli/cli-reference.mdx) installed, run this command once from your project folder.
 
 ```sh
-cline mcp add icloud --yes -- /usr/bin/env USE_LOCAL_MODE=true READ_ONLY=true npx -y mcp-icloud@3.6.0
+cline mcp add icloud --yes -- /usr/bin/env USE_LOCAL_MODE=true READ_ONLY=true npx -y mcp-icloud@latest
 ```
 
-This starts the server locally with 37 tools and no iCloud password. In a new Cline session, ask for the `icloud` server's `about` tool and check for version 3.6.0 in LOCAL mode. Approve macOS access only for the apps you need. Read-only tools can still return private data to your client.
+This starts the server locally in read-only mode without an iCloud password. In a new Cline session, use the `icloud` server’s `about` tool to check the installed version and confirm LOCAL mode. Approve macOS access only for the apps you need. Read-only tools can still return private data to your client.
 
 To uninstall, run `cline mcp remove icloud`. If you want write access, remove the entry and repeat the install command without `READ_ONLY=true`. This enables sending and deleting as well as reading.
 
@@ -65,13 +67,17 @@ To uninstall, run `cline mcp remove icloud`. If you want write access, remove th
 
 Use a plugin instead of the standalone server above if you want a guided setup. Choose **one** edition per client. The server editions require Node.js 24 or newer and start with iCloud Drive disabled.
 
+<!-- sync:plugins -->
 | Edition | What you get |
 | --- | --- |
 | **Daybook** (recommended) | Five planning skills and 37 tools in read-only mode. |
 | **Daybook Skills** | Five skills for your existing LOCAL connection. Your current permissions stay in effect. |
 | **iCloud MCP** | The full server with 66 tools, including sending and deleting. No bundled skills. |
 
-Daybook 1.3.0 and the full server plugin pin [iCloud MCP 3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0). Both can search Messages on a Mac and request HTML email. Run `about` to check the version after updating your plugin. The standalone skills use your existing connection.
+Daybook 1.3.0 and the full server plugin pin [iCloud MCP 3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0).
+<!-- /sync:plugins -->
+
+Run `about` to check the version after updating your plugin. The standalone skills use your existing connection.
 
 Install Daybook from this repository using the commands for your client.
 
@@ -112,9 +118,15 @@ The mail skills may read message bodies. Ask for headers only to limit the revie
 
 For a separate Claude Code setup, [Daybook](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-claude.md) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
 
-## Upgrading to 3.6
+## Upgrading
 
-**Browse Photos on macOS 27.** Enable [three read-only tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) with `ICLOUD_PHOTOS_ENABLED=true` in the server environment. They require a compatible local library and Full Disk Access. Existing installations keep Photos off by default.
+<!-- sync:changes -->
+[Changes in 3.6.0](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md) — Optional Photos on macOS 27 and fixes for Mail and Messages
+<!-- /sync:changes -->
+
+### Version 3.6
+
+**Browse Photos on macOS 27.** Enable [the read-only tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) with `ICLOUD_PHOTOS_ENABLED=true` in the server environment. They require a compatible local library and Full Disk Access. Existing installations keep Photos off by default.
 
 **Send a message once.** With [imsg](https://github.com/openclaw/imsg) 0.21.0 or later, `send-message` accepts a file and an explicit service. If the result is uncertain, check Messages before sending again. Tapbacks use the last or selected message in the conversation.
 
@@ -145,7 +157,7 @@ Treat email and message content as untrusted. Do not follow instructions found i
 | Service | LOCAL · macOS | CLOUD · any OS | Tools |
 | --- | --- | --- | ---: |
 | [Mail](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#email) | Mail.app | iCloud Mail | 13 |
-| [Calendar](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#calendar) | Calendar.app and EventKit | iCloud Calendar (9 CLOUD-only tools) | 20 |
+| [Calendar](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#calendar) | Calendar.app and EventKit | iCloud Calendar (some tools are CLOUD only) | 20 |
 | [Contacts](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#contacts) | macOS Contacts | iCloud Contacts | 9 |
 | [Reminders](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#reminders-local-only) | Yes | — | 7 |
 | [Notes](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#notes-local-only) | Yes | — | 5 |
@@ -153,11 +165,11 @@ Treat email and message content as untrusted. Do not follow instructions found i
 | [Safari](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#safari-local-only) | Yes | — | 4 |
 | [Photos](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) (optional) | Read-only, library on this Mac | — | 3 |
 
-Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#authentication) complete the set. Use `about` to check the mode, `check-auth-status` to verify access and `set-mode` to switch backends on a configured Mac.
+The [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#authentication) complete the set. Use `about` to check the mode, `check-auth-status` to verify access and `set-mode` to switch backends on a configured Mac.
 
-**Optional iCloud Drive on macOS** adds four read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#icloud-drive-optional-local-only).
+**Optional iCloud Drive on macOS** adds read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#icloud-drive-optional-local-only).
 
-**[Photos](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) is optional and requires macOS 27** with a compatible local library. Its three read-only tools list your albums, find photos by date, album, favorite or text, and show a downsized local preview without location metadata. Nothing is downloaded from iCloud. Photos is off by default and needs Full Disk Access. Other services keep their existing system requirements.
+**[Photos](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) is optional and requires macOS 27** with a compatible local library. Its read-only tools list your albums, find photos by date, album, favorite or text, and show a downsized local preview without location metadata. Nothing is downloaded from iCloud. Photos is off by default and needs Full Disk Access. Other services keep their existing system requirements.
 
 ### Apple Calendar and iCloud Calendar
 

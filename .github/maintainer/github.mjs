@@ -54,14 +54,18 @@ export async function privateLab(api) {
   return '/repos/' + lab.full_name;
 }
 
-export function trusted({ release = false } = {}) {
+export function trusted({ release = false, readme = false } = {}) {
   const env = process.env;
   requireThat(env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === repo &&
     env.GITHUB_REPOSITORY_ID === String(repoId) && sha.test(env.GITHUB_SHA), 'Unexpected repository');
   const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
-  if (manual || release) requireThat(env.GITHUB_ACTOR_ID === String(ownerId) &&
+  if (manual || release || readme) requireThat(env.GITHUB_ACTOR_ID === String(ownerId) &&
     env.GITHUB_TRIGGERING_ACTOR === owner, 'Owner access required');
-  if (release) {
+  if (readme) {
+    requireThat(!release && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === main &&
+      env.GITHUB_WORKFLOW_REF === repo + '/.github/workflows/ci.yml@' + main &&
+      event().after === env.GITHUB_SHA, 'Expected a main push in CI');
+  } else if (release) {
     requireThat(env.GITHUB_EVENT_NAME === 'push' && /^refs\/tags\/v\d+\.\d+\.\d+$/.test(env.GITHUB_REF),
       'Expected a version tag');
   } else {
@@ -140,4 +144,41 @@ export async function confirm(write, read, matches) {
     if (matches(result)) return result;
   }
   throw failure ?? new Error('Write not confirmed. Reconcile remote state before retrying.');
+}
+
+export function recoverable(commit, base, tree) {
+  return isOwner(commit.author) && commit.commit.tree.sha === tree &&
+    commit.parents.length === 1 && commit.parents[0].sha === base;
+}
+
+// Both proposal types create a new branch. A retry can recover the exact tree but never replace a ref.
+export async function propose(api, { base, head, updates, fresh, message, draft, title, body }) {
+  const existing = () => api.list(path + '/pulls?state=all&head=' + owner + ':' + head);
+  if ((await existing()).length) return report('An earlier proposal exists. No duplicate PR.');
+  await fresh();
+  const parent = await api(path + '/git/commits/' + base);
+  const tree = await api(path + '/git/trees', 'POST', {
+    base_tree: parent.tree.sha,
+    tree: [...updates].map(([file, content]) => ({ path: file, mode: '100644', type: 'blob', content }))
+  });
+  const ref = async () => {
+    try { return await api(path + '/git/ref/heads/' + head); }
+    catch (e) { if (e.status !== 404) throw e; return null; }
+  };
+  let branch = await ref();
+  if (!branch) {
+    const commit = await api(path + '/git/commits', 'POST', {
+      message, tree: tree.sha, parents: [base]
+    });
+    branch = await confirm(() => api(path + '/git/refs', 'POST',
+      { ref: 'refs/heads/' + head, sha: commit.sha }), ref, value => value?.object.sha === commit.sha);
+  }
+  const stored = await api(path + '/commits/' + branch.object.sha);
+  requireThat(recoverable(stored, base, tree.sha), 'Existing branch differs. Do not overwrite.');
+  await fresh();
+  const results = await confirm(() => api(path + '/pulls', 'POST', {
+    base: 'main', head, draft, title, body: typeof body === 'function' ? body(stored.sha) : body
+  }), existing, list => list.length === 1 && isOwner(list[0].user) &&
+    list[0].base.ref === 'main' && list[0].head.sha === stored.sha);
+  report('Verified ' + (draft ? 'draft ' : '') + 'PR #' + number(results[0].number) + '.');
 }
