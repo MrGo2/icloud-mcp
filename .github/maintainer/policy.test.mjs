@@ -53,6 +53,20 @@ test('project distinguishes #28, #29, #97 and #100', () => {
   assert.equal(desired({ __typename: 'PullRequest', state: 'OPEN', isDraft: false }), 'En revisión');
 });
 
+test('the board uses the trusted default checkout after a fork merges (#99)', () => {
+  const workflow = readFileSync(new URL('../workflows/claude-code-review.yml', import.meta.url), 'utf8');
+  const board = workflow.match(/^  board:\n((?:    .*\n|\n)+)/m)?.[1];
+  assert.ok(board);
+  assert.match(board, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(board, /uses: actions\/checkout@/);
+  // On the closed event GITHUB_SHA was also the merge commit of the fork PR.
+  assert.doesNotMatch(board, /^\s*(?:ref|repository|allow-unsafe-pr-checkout):/m);
+  assert.match(board, /persist-credentials: false/);
+  const check = board.indexOf('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"');
+  assert.ok(check > board.indexOf('uses: actions/checkout@') && check < board.indexOf('PROJECTS_TOKEN:'));
+  assert.equal(desired({ __typename: 'PullRequest', state: 'MERGED' }, 'En revisión'), 'Hecho');
+});
+
 const head100 = '3cd2ff74f5c602f34d83da98e39f4be882405efc';
 const completed = commit_sha => ({
   user: { id: 199175422, type: 'Bot' }, performed_via_github_app: { id: 1144995 },
