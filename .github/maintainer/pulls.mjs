@@ -2,9 +2,10 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   client, confirm, digest, event, isOwner, number, output, path, privateLab, publisher,
-  repoId, report, requireThat, sha, trusted
+  owner, ownerId, repoId, report, requireThat, sha, trusted
 } from './github.mjs';
-import { checksFor, codexReview, mainChecks, waitForMain } from './checks.mjs';
+import { checksFor, codexReview, jobReference, mainChecks, waitForMain } from './checks.mjs';
+import { matchesProposal, matchesReadmeCommit } from './readme.mjs';
 import { plainText } from './issues.mjs';
 import { analysis, received, relay } from './handoff.mjs';
 
@@ -79,7 +80,8 @@ async function unresolved(api, n) {
     'pullRequest(number:$n){reviewDecision reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}' +
     'latestReviews(first:100){pageInfo{hasNextPage} nodes{state}}}}}', { n });
   const pr = result.repository.pullRequest;
-  return pr.reviewDecision === 'CHANGES_REQUESTED' || pr.reviewThreads.pageInfo.hasNextPage ||
+  return ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision) ||
+    pr.reviewThreads.pageInfo.hasNextPage ||
     pr.latestReviews.pageInfo.hasNextPage || pr.reviewThreads.nodes.some(t => !t.isResolved) ||
     pr.latestReviews.nodes.some(r => r.state === 'CHANGES_REQUESTED');
 }
@@ -96,6 +98,35 @@ async function functionalEvidence(writer, pr, expected, kind) {
     record.kind === kind && record.result === 'passed' &&
     [record.test, record.environment, record.observed].every(s => typeof s === 'string' && s.trim().length >= 5),
   'No matching functional test evidence for this merge');
+}
+
+// A pull_request_target job is itself a pending check on the PR head (#110).
+// The three required jobs, their checkout and their workflows are verified by checksFor.
+export function onlyReviewRunning(checks, status, head, run, job) {
+  if (status.state !== 'success' && !(status.total_count === 0 && status.state === 'pending')) return false;
+  const pending = checks.filter(c => c.status !== 'completed');
+  if (pending.length !== 1 || !['claude-review', 'decision'].includes(job)) return false;
+  const [self] = pending;
+  if (self.status !== 'in_progress' || self.name !== job || self.app?.id !== 15368) return false;
+  const ref = jobReference(self);
+  return ref.run === run && ref.job === self.id && checks.every(c => c.head_sha === head &&
+    (c === self || c.conclusion === 'success' ||
+      (c.app?.id === 15368 && c.name === 'readme' && c.conclusion === 'skipped')));
+}
+
+export async function readyToMerge(api, pr, expected, env = process.env) {
+  if (!sameRevision(pr, expected) || pr.mergeable !== true) return false;
+  if (pr.mergeable_state === 'clean') return true;
+  if (pr.mergeable_state !== 'unstable' ||
+      env.GITHUB_EVENT_NAME !== 'pull_request_target' || env.GITHUB_ACTOR_ID !== String(ownerId) ||
+      env.GITHUB_TRIGGERING_ACTOR !== owner || !matchesProposal(pr, expected.base) ||
+      pr.changed_files !== 1 || pr.commits !== 1) return false;
+  const commit = path + '/commits/' + expected.head;
+  const [checks, status, source] = await Promise.all([
+    api.list(commit + '/check-runs?filter=latest', 'check_runs'), api(commit + '/status'), api(commit)
+  ]);
+  return matchesReadmeCommit(source, expected.base, expected.head) &&
+    onlyReviewRunning(checks, status, expected.head, number(env.GITHUB_RUN_ID), env.GITHUB_JOB);
 }
 
 async function evidence(api, pr, expected, writer) {
@@ -117,7 +148,7 @@ async function evidence(api, pr, expected, writer) {
     ...expected, branch: pr.head.ref, source: pr.head.repo.id, event: 'pull_request'
   });
   if (ci !== 'passed') return 'CI ' + ci;
-  if (pr.mergeable_state !== 'clean') return 'branch protection or stale base';
+  if (!await readyToMerge(api, pr, expected)) return 'branch protection or stale base';
   if (await mainChecks(api, expected.base) !== 'passed') return 'main not validated';
   const kind = changeClass(files);
   if (kind === 'protected') return 'maintainer review of sensitive paths';
@@ -183,7 +214,7 @@ export async function publishPull() {
   requireThat(result.verdict === 'clear' && process.env.OPERATION === 'merge', 'No integration decision');
   requireThat(await evidence(read, pr, expected, writer) === 'passed', 'Evidence changed. Integration held.');
   const latest = await current(read, n);
-  requireThat(sameRevision(latest, expected) && latest.mergeable_state === 'clean', 'Pull request changed');
+  requireThat(await readyToMerge(read, latest, expected), 'Pull request changed');
   const merged = await confirm(() => writer(path + '/pulls/' + n + '/merge', 'PUT',
     { sha: expected.head, merge_method: 'merge' }), () => current(read, n),
   p => p.merged && isOwner(p.merged_by) && p.head.sha === expected.head);

@@ -150,6 +150,12 @@ export function matchesProposal(pr, base) {
     pr.head.ref === branch(base) && pr.title === title && pr.body === proposalBody(base, pr.head.sha);
 }
 
+export function matchesReadmeCommit(commit, base, head) {
+  return commit.sha === head && isOwner(commit.author) && commit.parents.length === 1 &&
+    commit.parents[0].sha === base && commit.commit.message === message && commit.files?.length === 1 &&
+    commit.files[0].filename === 'README.md' && commit.files[0].status === 'modified';
+}
+
 // Only supersede untouched one-commit README proposals after their replacement exists.
 async function retireOlder(api, base, fresh) {
   const active = await api.list(path + '/pulls?state=open&base=main');
@@ -159,9 +165,7 @@ async function retireOlder(api, base, fresh) {
     const previous = pr.head.ref.slice(branch('').length);
     if (previous === base || !matchesProposal(pr, previous)) continue;
     const commit = await api(path + '/commits/' + pr.head.sha);
-    if (!isOwner(commit.author) || commit.parents.length !== 1 || commit.parents[0].sha !== previous ||
-        commit.commit.message !== message || commit.files.length !== 1 ||
-        commit.files[0].filename !== 'README.md' || commit.files[0].status !== 'modified') continue;
+    if (!matchesReadmeCommit(commit, previous, pr.head.sha)) continue;
     const endpoint = path + '/pulls/' + number(pr.number);
     const get = () => api(endpoint);
     const latest = await get();
