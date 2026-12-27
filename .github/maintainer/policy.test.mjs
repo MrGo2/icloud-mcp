@@ -100,6 +100,7 @@ test('the v3.6.0 tag must not shadow the main CI test at the same commit', () =>
   const job = release.match(/^  test:\n((?:    .*\n|\n)+)/m)?.[1];
   assert.ok(job);
   const title = job.match(/^    name: (.+)$/m)?.[1] ?? 'test';
+  assert.equal(title, 'Test release package');
   const checks = [
     [161358532947, 'test'], [161358532619, 'inspector'], [161358533145, 'catalogs'], [161359948368, title]
   ].map(([id, name]) => ({ id, name, app: { id: 15368 }, head_sha: head }));
