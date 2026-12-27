@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.6.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.0) — Optional Photos on macOS 27 and fixes for Mail and Messages
+
+- [Browse Photos](https://github.com/MrGo2/icloud-mcp/pull/96) with three local, read-only tools. List albums, search photos and videos, and view a downsized local preview. The tools are off by default and require macOS 27, a compatible local library and Full Disk Access.
+- [Reply in Mail](https://github.com/MrGo2/icloud-mcp/pull/99) with the response text preserved above the quoted original. The local client checks the attachment count before sending.
+- [Send a message once](https://github.com/MrGo2/icloud-mcp/pull/102) with an optional attachment and an explicit service using `imsg` 0.21.0 or later. The server validates the receipt and disables automatic retries over SMS. Check Messages before retrying an uncertain send. A text receipt does not verify its attachment separately.
+- [React in Messages](https://github.com/MrGo2/icloud-mcp/pull/100) using the supported `--reaction` option for all six standard Tapbacks. Messages targets the last or selected message.
+
+Thanks to [@sirfergy](https://github.com/sirfergy) for these contributions.
+
 ## [Daybook 1.3.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.3.0) — Messages search and HTML email in the plugins
 
 - Daybook includes five planning skills and 37 tools in read-only mode. The full server plugin exposes 66 tools, including writes.

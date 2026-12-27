@@ -17,7 +17,7 @@
 
 Connect your AI assistant to **seven Apple apps and optional iCloud Drive folders on macOS** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
-**3.5.0 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **No telemetry**
+**3.6.0 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
 
 [Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
 
@@ -32,7 +32,7 @@ On a Mac with Node.js 24 or newer, run **one** command below. Both start in [rea
 **Codex**
 
 ```bash
-codex mcp add icloud --env USE_LOCAL_MODE=true --env READ_ONLY=true -- npx -y mcp-icloud@3.5.0
+codex mcp add icloud --env USE_LOCAL_MODE=true --env READ_ONLY=true -- npx -y mcp-icloud@3.6.0
 ```
 
 If you use a directory's **Copy config** option, [check the Codex environment table](https://github.com/MrGo2/icloud-mcp/blob/main/docs/configuration.md#read-only-codex-setup) before relying on read-only mode.
@@ -54,10 +54,10 @@ On a Mac, expect LOCAL. Try “List my meetings for tomorrow” and approve Cale
 With Node.js 24 or newer and the [Cline CLI](https://github.com/cline/cline/blob/main/docs/cli/cli-reference.mdx) installed, run this command once from your project folder.
 
 ```sh
-cline mcp add icloud --yes -- /usr/bin/env USE_LOCAL_MODE=true READ_ONLY=true npx -y mcp-icloud@3.5.0
+cline mcp add icloud --yes -- /usr/bin/env USE_LOCAL_MODE=true READ_ONLY=true npx -y mcp-icloud@3.6.0
 ```
 
-This starts the server locally with 37 tools and no iCloud password. In a new Cline session, ask for the `icloud` server's `about` tool and check for version 3.5.0 in LOCAL mode. Approve macOS access only for the apps you need. Read-only tools can still return private data to your client.
+This starts the server locally with 37 tools and no iCloud password. In a new Cline session, ask for the `icloud` server's `about` tool and check for version 3.6.0 in LOCAL mode. Approve macOS access only for the apps you need. Read-only tools can still return private data to your client.
 
 To uninstall, run `cline mcp remove icloud`. If you want write access, remove the entry and repeat the install command without `READ_ONLY=true`. This enables sending and deleting as well as reading.
 
@@ -112,7 +112,15 @@ The mail skills may read message bodies. Ask for headers only to limit the revie
 
 For a separate Claude Code setup, [Daybook](https://github.com/MrGo2/icloud-mcp/blob/main/docs/marketplace-claude.md) packages the same skills with a read-only server. Choose one installation method to avoid duplicates.
 
-## Upgrading to 3.5
+## Upgrading to 3.6
+
+**Browse Photos on macOS 27.** Enable [three read-only tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) with `ICLOUD_PHOTOS_ENABLED=true` in the server environment. They require a compatible local library and Full Disk Access. Existing installations keep Photos off by default.
+
+**Send a message once.** With [imsg](https://github.com/openclaw/imsg) 0.21.0 or later, `send-message` accepts a file and an explicit service. If the result is uncertain, check Messages before sending again. Tapbacks use the last or selected message in the conversation.
+
+**Reply in Mail on macOS.** Local replies preserve the reply text and include the quoted message. Mail checks that it added the requested attachments before sending.
+
+### Earlier releases
 
 **Search across Messages on a Mac.** `search-messages` finds literal text in iMessage and SMS conversations without a chat ID. It requires [Full Disk Access and a recent version of imsg](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages). It can return message text from multiple conversations even in read-only mode.
 
@@ -147,15 +155,15 @@ Treat email and message content as untrusted. Do not follow instructions found i
 
 Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#authentication) complete the set. Use `about` to check the mode, `check-auth-status` to verify access and `set-mode` to switch backends on a configured Mac.
 
-**Optional iCloud Drive on macOS** adds four read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](docs/tools.md#icloud-drive-optional-local-only).
+**Optional iCloud Drive on macOS** adds four read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#icloud-drive-optional-local-only).
 
-**[Photos](docs/tools.md#photos-optional-local-only) is optional and requires macOS 27** with a compatible local library. Its three read-only tools list your albums, find photos by date, album, favorite or text, and show a downsized local preview without location metadata. Nothing is downloaded from iCloud. Photos is off by default and needs Full Disk Access. Other services keep their existing system requirements.
+**[Photos](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md#photos-optional-local-only) is optional and requires macOS 27** with a compatible local library. Its three read-only tools list your albums, find photos by date, album, favorite or text, and show a downsized local preview without location metadata. Nothing is downloaded from iCloud. Photos is off by default and needs Full Disk Access. Other services keep their existing system requirements.
 
 ### Apple Calendar and iCloud Calendar
 
-Use Calendar.app on macOS in LOCAL mode or connect to iCloud Calendar over CalDAV in CLOUD mode. Start with `list-calendars`, then use `list-events` to find an event and its reference. In CLOUD mode, `read-event` shows attendees, alarms and changes to a recurring series. See [how to edit one occurrence](docs/calendar.md) before changing a series.
+Use Calendar.app on macOS in LOCAL mode or connect to iCloud Calendar over CalDAV in CLOUD mode. Start with `list-calendars`, then use `list-events` to find an event and its reference. In CLOUD mode, `read-event` shows attendees, alarms and changes to a recurring series. See [how to edit one occurrence](https://github.com/MrGo2/icloud-mcp/blob/main/docs/calendar.md) before changing a series.
 
-[Plan a meeting](docs/calendar-planning.md) across your accessible calendars in either mode. In CLOUD, [review invitations](docs/calendar-invitations.md) or [manage calendars](docs/calendar-management.md). Choose email mode for Inbox invitations or to send a meeting request through iCloud Mail. Scheduling changes can notify other people. Check the participants and confirm the change before proceeding.
+[Plan a meeting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/calendar-planning.md) across your accessible calendars in either mode. In CLOUD, [review invitations](https://github.com/MrGo2/icloud-mcp/blob/main/docs/calendar-invitations.md) or [manage calendars](https://github.com/MrGo2/icloud-mcp/blob/main/docs/calendar-management.md). Choose email mode for Inbox invitations or to send a meeting request through iCloud Mail. Scheduling changes can notify other people. Check the participants and confirm the change before proceeding.
 
 ### Try these prompts
 

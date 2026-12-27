@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.MrGo2/icloud-mcp",
-  "description": "Mail, Calendar, Contacts, Reminders, Notes, Messages, Safari and optional iCloud Drive on macOS",
-  "version": "3.5.0",
+  "description": "Mail, Calendar, Contacts, Reminders, Notes, Messages, Safari and optional Drive and Photos",
+  "version": "3.6.0",
   "repository": {
     "url": "https://github.com/MrGo2/icloud-mcp",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "mcp-icloud",
-      "version": "3.5.0",
+      "version": "3.6.0",
       "transport": {
         "type": "stdio"
       },
@@ -40,6 +40,13 @@
         {
           "name": "READ_ONLY",
           "description": "Disable write tools. Separately authorized Drive text reading remains available.",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "false"
+        },
+        {
+          "name": "ICLOUD_PHOTOS_ENABLED",
+          "description": "Enable three read-only local Photos tools on macOS 27. Requires a compatible library and Full Disk Access.",
           "isRequired": false,
           "isSecret": false,
           "default": "false"
