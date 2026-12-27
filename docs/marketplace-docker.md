@@ -13,13 +13,13 @@ The [official catalog](https://hub.docker.com/r/mcp/docker-mcp-catalog/tags) con
 This shell command sends only the Dockerfile to Docker. It installs the published npm release at build time, runs as the unprivileged `node` user and defaults to read-only tools. No credentials or project files enter the build.
 
 ```sh
-docker build -t icloud-mcp-local:3.5.0 - <<'DOCKERFILE'
+docker build -t icloud-mcp-local:3.6.1 - <<'DOCKERFILE'
 FROM node:24-bookworm-slim
 USER node
 WORKDIR /home/node
-RUN npm install --ignore-scripts --omit=dev --no-audit --no-fund mcp-icloud@3.5.0 \
+RUN npm install --ignore-scripts --omit=dev --no-audit --no-fund mcp-icloud@3.6.1 \
     && npm cache clean --force
-ENV USE_LOCAL_MODE=false READ_ONLY=true
+ENV USE_LOCAL_MODE=false READ_ONLY=true ICLOUD_PHOTOS_ENABLED=false
 ENTRYPOINT ["node", "node_modules/mcp-icloud/index.js"]
 DOCKERFILE
 ```
@@ -37,14 +37,14 @@ Configure a stdio client with the following server entry. Docker [keeps stdin op
         "run", "--rm", "-i", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--env", "ICLOUD_EMAIL", "--env", "ICLOUD_APP_PASSWORD",
-        "--env", "ICLOUD_TIMEZONE", "icloud-mcp-local:3.5.0"
+        "--env", "ICLOUD_TIMEZONE", "icloud-mcp-local:3.6.1"
       ]
     }
   }
 }
 ```
 
-1. Start without credentials and call only `about`. Expect version 3.5.0 and CLOUD mode. The server registers 37 tools in read-only mode, including `set-mode`. Calls for local-only services return an error in CLOUD.
+1. Start without credentials and call only `about`. Expect version 3.6.1 and CLOUD mode. The server registers 37 tools in read-only mode, including `set-mode`. Calls for local-only services return an error in CLOUD.
 2. For account access, supply `ICLOUD_EMAIL` and an [app-specific password](troubleshooting.md#app-specific-password-cloud-mode) as `ICLOUD_APP_PASSWORD` through the environment of the process launching Docker. Keep the values out of the JSON, shell history and source control. Anyone with Docker daemon access can inspect container environment variables. Use only a trusted Docker host.
 3. Set `ICLOUD_TIMEZONE` to your [IANA time zone](configuration.md) for local display. Restart the server and call `check-auth-status` before reading account data.
 

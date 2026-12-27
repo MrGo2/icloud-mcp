@@ -9,6 +9,7 @@ for (const key of Object.keys(process.env)) {
 }
 process.env.USE_LOCAL_MODE = 'true';
 process.env.READ_ONLY = 'true';
+process.env.ICLOUD_PHOTOS_ENABLED = 'false';
 process.env.ICLOUD_DRIVE_ENABLED = 'false';
 process.env.ICLOUD_DRIVE_READ_TEXT = 'false';
 
