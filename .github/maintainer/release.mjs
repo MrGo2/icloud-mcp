@@ -53,8 +53,21 @@ async function metadata(url) {
   return response.json();
 }
 
-async function download(url, limit) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+// Only retry the archive GET after the registry lists the exact version.
+// A cached 404 for a published tarball must never authorize another submission.
+export async function waitForNpmArchive(request, pause = delay) {
+  for (let attempt = 0; ; attempt++) {
+    const response = await request();
+    if (response.status !== 404) return response;
+    await response.body?.cancel();
+    requireThat(attempt < 12, 'Published npm archive unavailable after six minutes');
+    await pause(30000);
+  }
+}
+
+async function download(url, limit, { npm = false } = {}) {
+  const request = () => fetch(url, { signal: AbortSignal.timeout(60000) });
+  const response = npm ? await waitForNpmArchive(request) : await request();
   requireThat(response.ok && Number(response.headers.get('content-length')) <= limit, 'Download failed');
   const bytes = Buffer.from(await response.arrayBuffer());
   requireThat(bytes.length > 0 && bytes.length <= limit, 'Unexpected artifact size');
@@ -73,7 +86,7 @@ export async function npmPublished(version, commit) {
   if (!record) return false;
   const url = 'https://registry.npmjs.org/' + pkg + '/-/' + pkg + '-' + version + '.tgz';
   requireThat(record.dist?.tarball === url, 'Unexpected package URL');
-  const bytes = await download(url, 20 * 1024 * 1024);
+  const bytes = await download(url, 20 * 1024 * 1024, { npm: true });
   verifyPackage(record, version, commit, bytes);
   return true;
 }

@@ -7,7 +7,21 @@ import { acceptedJob, codexReview, jobReference, latestChecks } from './checks.m
 import { confirm, isOwner, owner, ownerId, path, repo, repoId, serverRelease } from './github.mjs';
 import { conversation, labelChanges } from './issues.mjs';
 import { changeClass, sameRevision } from './pulls.mjs';
-import { checkServer, versionOf } from './release.mjs';
+import { checkServer, versionOf, waitForNpmArchive } from './release.mjs';
+
+test('v3.6.1 appeared in npm before its tarball was available', async () => {
+  // Release 52186595350 saw a cached 404 (max-age 300) before the 142520-byte response.
+  const missing = () => new Response(null, { status: 404, headers: { 'cache-control': 'public, max-age=300' } });
+  const live = new Response(null, { status: 200, headers: { 'content-length': '142520' } });
+  const responses = [missing(), live];
+  const delays = [];
+  assert.equal(await waitForNpmArchive(() => responses.shift(), ms => delays.push(ms)), live);
+  assert.deepEqual(delays, [30000]);
+  // A persistent miss must stop distribution. Returning false could authorize a second stage.
+  delays.length = 0;
+  await assert.rejects(waitForNpmArchive(missing, ms => delays.push(ms)), /npm archive unavailable/);
+  assert.equal(delays.length, 12);
+});
 
 const reporter = { id: 'reporter', type: 'User' };
 const bot = { id: 41898282, type: 'Bot', login: 'github-actions[bot]' };
@@ -106,6 +120,20 @@ test('the v3.6.0 tag must not shadow the main CI test at the same commit', () =>
   ].map(([id, name]) => ({ id, name, app: { id: 15368 }, head_sha: head }));
   assert.deepEqual(latestChecks(checks, head).map(item => item.id),
     [161358532947, 161358532619, 161358533145]);
+});
+
+test('Daybook 1.3.0 packaging must not replace the required main catalogs check', () => {
+  const head = '585e46b097c80c91677da89ccaef3dc9ba83f575';
+  const workflow = readFileSync(new URL('../workflows/marketplaces.yml', import.meta.url), 'utf8');
+  const names = workflow.match(/  catalogs:\n    name: .*github\.event_name == 'workflow_dispatch' && '([^']+)' \|\| '([^']+)'/);
+  const [, dispatch, push] = names || [null, 'catalogs', 'catalogs'];
+  // The manual packaging run 50628465912 followed push run 50628405680 on the same SHA.
+  const checks = [
+    [156221456254, 'test'], [156221456509, 'inspector'], [156221456081, push], [156221645884, dispatch]
+  ].map(([id, name]) => ({ id, name, app: { id: 15368 }, head_sha: head }));
+  assert.deepEqual(latestChecks(checks, head).map(item => item.id),
+    [156221456254, 156221456509, 156221456081]);
+  assert.deepEqual([dispatch, push], ['Build release catalogs', 'catalogs']);
 });
 
 test('#65 has no qualifying checks and #76 lacks catalogs', () => {
