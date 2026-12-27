@@ -40,6 +40,13 @@ async function identity() {
     (replies.length ? 'Existing receipt recovered.' : 'One reply recorded.'));
 }
 
+async function releaseIdentity() {
+  const api = await publisher({ release: true });
+  const source = await api(path);
+  requireThat(source.id === repoId && source.permissions.push, 'Missing owner release access');
+  report('Release identity confirmed.');
+}
+
 async function audit() {
   trusted();
   const tag = (await serverRelease(client(process.env.GH_TOKEN))).tag_name;
@@ -48,7 +55,7 @@ async function audit() {
 
 const commands = new Map(Object.entries({
   identity, sync, prepareIssue, validateIssue, publishIssue, preparePull, evaluatePull, publishPull,
-  prepareFix, inspectFix, unpackFix, reproduce, draft, audit, stage, waitForApproval, bundle, publishRelease
+  prepareFix, inspectFix, unpackFix, reproduce, draft, audit, releaseIdentity, stage, waitForApproval, bundle, publishRelease
 }));
 const command = commands.get(process.argv[2]);
 requireThat(command, 'Unknown maintenance operation');

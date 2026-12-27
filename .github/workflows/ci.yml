@@ -13,7 +13,8 @@ jobs:
   test:
     # macOS runner: mode.js hard-blocks LOCAL mode on other platforms, and the
     # suites exercise mode switching. Free for public repos.
-    runs-on: macos-latest
+    # The standard ARM pool has repeatedly timed out before checkout.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-latest' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

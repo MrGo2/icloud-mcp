@@ -47,7 +47,8 @@ export function acceptedJob(check, job, run, { head, combined, source, branch, e
     job.id === ref.job && job.run_id === ref.run && job.run_id === run.id && job.name === check.name &&
     check.url === 'https://api.github.com' + path + '/check-runs/' + check.id &&
     job.check_run_url === check.url &&
-    job.run_attempt === run.run_attempt && job.head_sha === head && succeeded(job) &&
+    // A rerun of failed jobs keeps the successful jobs from the previous attempt.
+    job.run_attempt >= 1 && job.run_attempt <= run.run_attempt && job.head_sha === head && succeeded(job) &&
     run.repository.id === repoId && run.head_repository?.id === source && run.head_branch === branch &&
     run.head_sha === head && run.event === event && run.workflow_id === workflow[0] &&
     run.path === '.github/workflows/' + workflow[1] && succeeded(run) &&

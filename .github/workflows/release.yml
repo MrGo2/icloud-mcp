@@ -19,7 +19,8 @@ jobs:
     if: >-
       github.repository_id == '1133758283' && github.actor_id == '145497268' &&
       github.triggering_actor == 'MrGo2' && !github.event.deleted
-    runs-on: macos-latest
+    # The standard ARM pool has repeatedly timed out before checkout.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -37,8 +38,25 @@ jobs:
       - run: node --test .github/maintainer/*.test.mjs
       - run: pnpm test
 
-  release:
+  identity:
     needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: icloud-publisher
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Confirm owner authorization before staging
+        env:
+          MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}
+        run: node .github/maintainer/maintain.mjs releaseIdentity
+
+  release:
+    needs: identity
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:

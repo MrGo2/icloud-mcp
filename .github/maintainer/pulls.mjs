@@ -125,7 +125,8 @@ async function evidence(api, pr, expected, writer) {
   if (kind !== 'docs' || verdict().device) {
     const test = kind === 'device' || verdict().device ? 'device' : 'functional';
     if (!manual || !process.env.VERIFICATION_ISSUE) return 'missing ' + test + ' verification';
-    if (writer) await functionalEvidence(writer, pr, expected, test);
+    if (!writer) return 'pending private test report validation';
+    await functionalEvidence(writer, pr, expected, test);
   }
   return 'passed';
 }
@@ -152,7 +153,7 @@ export async function evaluatePull() {
     if (!['CI pending', 'Codex missing', 'Codex pending', 'Codex different revision'].includes(reason)) break;
   }
   report('PR #' + n + ' · ' + reason + '.');
-  if (reason === 'passed' && !preview) {
+  if (['passed', 'pending private test report validation'].includes(reason) && !preview) {
     relay('review', result);
     output('operation', 'merge');
   }

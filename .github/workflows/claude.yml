@@ -172,7 +172,8 @@ jobs:
   reproduce:
     needs: propose
     if: needs.propose.outputs.reproduce == 'true'
-    runs-on: macos-latest
+    # The standard ARM pool has repeatedly timed out before checkout.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 22
     permissions:
       contents: read
