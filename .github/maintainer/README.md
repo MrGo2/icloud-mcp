@@ -21,6 +21,14 @@ Keep personal credentials in protected environments. Restrict `icloud-project` t
 
 The repository variables `MAINTAINER_BOARD`, `MAINTAINER_REPLIES`, `MAINTAINER_FIXES` and `MAINTAINER_MERGE` must each be `true` for the corresponding operation. Keep them off until the protected checks succeed. Missing credentials stop publication. The release path never substitutes the Actions bot.
 
+## Verify automatic pull request reviews
+
+GitHub [blocks `pull_request_target` by default in public repositories](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target). In **Settings → Actions → Policies**, scope the event policy to `.github/workflows/claude-code-review.yml` alone. Allow only `pull_request_target` and `workflow_dispatch` for that file. Keep the checkout on the trusted default branch and treat the contributor's diff as data.
+
+On a new or updated non-draft PR targeting `main`, open **Claude Code Review** in Actions. Check that the event is `pull_request_target`, the review summary names the current PR head SHA, and the board job verifies the card when board sync is enabled. Manual runs use `workflow_dispatch` and test a different entry point.
+
+If GitHub reports `startup_failure` with zero jobs, read the run annotation first. For an event policy rejection, check the exact workflow path and allowed events. After correcting the policy, use **resume** for each missed PR that still needs a decision and **board** to reconcile the project. Verify automatic execution on the next PR event.
+
 ## Checks and recovery
 
 1. On main, run **Claude Code** in **identity** mode twice. Verify one private discussion with a single reply under the expected owner. **board** reconciles open and linked items and verifies the result. A second run should report zero changes. **distribution** verifies the current public version without publishing.
