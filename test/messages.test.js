@@ -101,6 +101,17 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     assert(elapsed < 600, 'took ' + elapsed + 'ms for 5 x 200ms calls');
   });
 
+  await check('react-message passes each supported Tapback once with the flag imsg accepts', async () => {
+    const react = tool('react-message');
+    const types = ['love', 'like', 'dislike', 'laugh', 'emphasis', 'question'];
+    deepStrictEqual(react.inputSchema.type.options, types);
+    for (const type of types) {
+      calls = [];
+      assert(!(await react.handler({ chatId: 7, type })).isError);
+      deepStrictEqual(calls, [['react', '--chat-id', '7', '--reaction', type]]);
+    }
+  });
+
   const search = tool('search-messages');
   const call = (args, ctx) => search.handler(search.inputSchema.parse(args), ctx);
   await check('search is LOCAL only and rejects invalid inputs before launching imsg', async () => {
