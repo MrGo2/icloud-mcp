@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchesProposal, render, updateRuntime, validateLinks, validateCounts } from './readme.mjs';
+import { matchesProposal, proposalBody, render, updateRuntime, validateLinks, validateCounts } from './readme.mjs';
 import { owner, ownerId, propose, recoverable, repoId } from './github.mjs';
 import { changeClass } from './pulls.mjs';
 
@@ -103,4 +103,20 @@ test('only an exact owner tree can be recovered after creating a branch (#106)',
   };
   assert.equal(matchesProposal(release, parent), false);
   assert.equal(matchesProposal(release, merge), false);
+});
+
+test('a later owner commit on #107 cannot stand in for the original generated revision', () => {
+  const base = '70a9b7f305d73442506a3452ac1c5fb413aa1216';
+  const original = '69bfd416e1ada76e9f4c2367e3fee0c26a8056f1';
+  const updated = 'a827603d93f1f95c15d1130ab828dfaf83c4854f';
+  const repo = { id: repoId };
+  // Replay the two observed heads through the README proposal format.
+  const pr = {
+    state: 'open', draft: false, user: { login: owner, id: ownerId, type: 'User' },
+    base: { ref: 'main', repo }, head: { ref: 'maintainer/readme-' + base, repo, sha: original },
+    title: 'Sync README with the tested packages', body: proposalBody(base, original)
+  };
+  assert.ok(matchesProposal(pr, base));
+  assert.equal(matchesProposal({ ...pr, head: { ...pr.head, sha: updated } }, base), false);
+  assert.equal(matchesProposal(pr, updated), false);
 });

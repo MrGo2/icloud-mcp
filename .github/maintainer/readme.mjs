@@ -139,19 +139,22 @@ export function render(input, measurements) {
 const branch = base => 'maintainer/readme-' + base;
 const message = 'Refresh README from the tested server and plugin catalogs';
 const title = 'Sync README with the tested packages';
-const body = base => 'The macOS checks measured the tool lists on ' + base + '. The README uses those counts, ' +
-  'the checked-in manifests and the changelog. This update changes only the installation guide.';
+export const proposalBody = (base, head) =>
+  'The macOS checks measured the tool lists on ' + base + '. The README uses those counts, ' +
+  'the checked-in manifests and the changelog. This update changes only the installation guide.' +
+  '\n\n<!-- readme-revision:' + head + ' -->';
 
 export function matchesProposal(pr, base) {
-  return sha.test(base) && pr.state === 'open' && !pr.draft && isOwner(pr.user) &&
+  return sha.test(base) && sha.test(pr.head.sha) && pr.state === 'open' && !pr.draft && isOwner(pr.user) &&
     pr.base.repo.id === repoId && pr.base.ref === 'main' && pr.head.repo?.id === repoId &&
-    pr.head.ref === branch(base) && pr.title === title && pr.body === body(base);
+    pr.head.ref === branch(base) && pr.title === title && pr.body === proposalBody(base, pr.head.sha);
 }
 
 // Only supersede untouched one-commit README proposals after their replacement exists.
 async function retireOlder(api, base, fresh) {
   const active = await api.list(path + '/pulls?state=open&base=main');
-  if (!active.some(pr => matchesProposal(pr, base))) return;
+  const replacement = active.find(pr => matchesProposal(pr, base));
+  if (!replacement) return;
   for (const pr of active) {
     const previous = pr.head.ref.slice(branch('').length);
     if (previous === base || !matchesProposal(pr, previous)) continue;
@@ -163,6 +166,8 @@ async function retireOlder(api, base, fresh) {
     const get = () => api(endpoint);
     const latest = await get();
     if (!matchesProposal(latest, previous) || latest.head.sha !== pr.head.sha) continue;
+    const updated = await api(path + '/pulls/' + number(replacement.number));
+    if (!matchesProposal(updated, base) || updated.head.sha !== replacement.head.sha) return;
     await fresh();
     await confirm(() => api(endpoint, 'PATCH', { state: 'closed' }), get, item => item.state === 'closed');
     report('Superseded README PR #' + number(pr.number) + '.');
@@ -180,7 +185,7 @@ export async function publishReadme() {
   const fresh = async () => requireThat(await current() === base, 'Main advanced during synchronization');
   await propose(api, {
     base, head: branch(base), updates: new Map([['README.md', content]]), fresh,
-    message, draft: false, title, body: body(base)
+    message, draft: false, title, body: head => proposalBody(base, head)
   });
   await retireOlder(api, base, fresh);
 }

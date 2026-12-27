@@ -177,7 +177,7 @@ export async function propose(api, { base, head, updates, fresh, message, draft,
   requireThat(recoverable(stored, base, tree.sha), 'Existing branch differs. Do not overwrite.');
   await fresh();
   const results = await confirm(() => api(path + '/pulls', 'POST', {
-    base: 'main', head, draft, title, body
+    base: 'main', head, draft, title, body: typeof body === 'function' ? body(stored.sha) : body
   }), existing, list => list.length === 1 && isOwner(list[0].user) &&
     list[0].base.ref === 'main' && list[0].head.sha === stored.sha);
   report('Verified ' + (draft ? 'draft ' : '') + 'PR #' + number(results[0].number) + '.');
