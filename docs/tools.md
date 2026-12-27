@@ -156,6 +156,8 @@ Reading requires the [`imsg`](https://github.com/openclaw/imsg) CLI and Full Dis
 - **send-message**: `to` (string), `body` (string), `file` (string, optional), `service` (`auto`, `imessage` or `sms`, optional)
 - **react-message**: `chatId` (number), `type` (`love`, `like`, `dislike`, `laugh`, `emphasis`, `question`)
 
+`react-message` uses `imsg react --reaction` and brings Messages to the front. It needs a conversation available in Messages, Full Disk Access to verify the reaction and Accessibility permission to operate the Tapback picker. Messages targets the last or selected message in that conversation. You cannot pass a message ID. Check the conversation before retrying, as repeating a reaction can remove it.
+
 `search-messages` searches across conversations using `imsg rpc`, including in read-only mode. Both match modes ignore case. Leading and trailing Unicode whitespace and U+FEFF are removed. Blank queries, malformed Unicode and NUL are rejected. For example, `{"query":"50%","limit":5}` looks for the literal text `50%`.
 
 Results contain `messages` in `imsg` order (newest first), with `id`, `chat_id`, `created_at`, `sender`, `is_from_me` and `text`. A chat ID can be zero and a sender can be empty. `mayHaveMore` means only that the page reached `limit`; there is no total or cursor. The server stops the search after 30 seconds or if either output stream exceeds 4 MiB.

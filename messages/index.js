@@ -305,7 +305,7 @@ const messagesTools = [
   {
     name: 'react-message',
     title: 'React To Message',
-    description: 'Send a Tapback in Messages on macOS (LOCAL, requires imsg). Get chatId from list-chats and check recent context with read-messages. imsg selects the target within the chat. You cannot specify a message ID. The reaction is visible to others and repeating it can change the reaction. Use send-message for a text reply.',
+    description: 'Send a visible Tapback in Messages on macOS (LOCAL, requires imsg and Accessibility). Get chatId from list-chats and check recent context with read-messages. Messages targets the last or selected message. You cannot specify a message ID. Check Messages before retrying because repeating a reaction can remove it. Use send-message for a text reply.',
     inputSchema: {
       chatId: z.number().int().describe('Conversation ID from list-chats'),
       type: z.enum(['love', 'like', 'dislike', 'laugh', 'emphasis', 'question']).describe('Reaction type')
