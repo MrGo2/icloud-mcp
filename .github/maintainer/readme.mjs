@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from 'node:fs';
-import { path, propose, publisher, repo, report, requireThat } from './github.mjs';
+import { confirm, isOwner, number, path, propose, publisher, repo, repoId, report, requireThat, sha } from './github.mjs';
 import { checkServer, versionOf } from './release.mjs';
 
 const read = file => readFileSync(file, 'utf8');
@@ -31,11 +31,13 @@ function versions() {
   const root = 'plugins/daybook-by-mrgo2/';
   const server = versionOf('v' + json(root + 'package.json').dependencies['mcp-icloud']);
   const daybook = versionOf('v' + json(root + '.claude-plugin/plugin.json').version);
-  requireThat(server === json(root + 'package-lock.json').packages['node_modules/mcp-icloud'].version &&
+  const pinned = json(root + 'package-lock.json').packages['node_modules/mcp-icloud'];
+  const pluginNode = pinned.engines.node.match(/^>=(\d+)$/)?.[1];
+  requireThat(pluginNode && server === pinned.version &&
     server === json('plugins/claude-icloud-mcp/.claude-plugin/plugin.json').version, 'Plugin versions differ');
   const skills = versionOf('v' + json('plugins/claude-daybook-skills/.claude-plugin/plugin.json').version);
   const chatgpt = versionOf('v' + json('plugins/daybook-chatgpt/plugin.json').version);
-  return { source, server, daybook, skills, chatgpt, node };
+  return { source, server, daybook, skills, chatgpt, node, pluginNode };
 }
 
 function section(text, key, value) {
@@ -81,6 +83,14 @@ export function validateLinks(text) {
   });
 }
 
+export function updateRuntime(text, { node, pluginNode }) {
+  // Keep the historical migration notes independent of current server and plugin requirements.
+  return text.replace(/^(On a Mac with |With |Use )Node\.js \d+ or newer(?=, run \*\*one\*\*| and the \[Cline CLI\]| and an iCloud account)/gm,
+    (_, prefix) => prefix + 'Node.js ' + node + ' or newer')
+    .replace(/The server editions require Node\.js \d+ or newer/,
+      'The server editions require Node.js ' + pluginNode + ' or newer');
+}
+
 export function render(input, measurements) {
   const c = validateCounts(measurements);
   const v = versions();
@@ -111,8 +121,7 @@ export function render(input, measurements) {
   requireThat(start > 0 && end > start, 'Missing installation sections');
   const commands = text.slice(start, end).replace(/^((?:codex|claude|cline) mcp add .+ npx -y mcp-icloud)(?:@[\w.-]+)?$/gm,
     '$1@latest');
-  text = (text.slice(0, start) + commands + text.slice(end))
-    .replace(/Node\.js \d+ or newer/g, 'Node.js ' + v.node + ' or newer')
+  text = updateRuntime(text.slice(0, start) + commands + text.slice(end), v)
     .replace(/(\/releases\/download\/daybook-v)[\d.]+\/(daybook-chatgpt|icloud-mcp-skills)-[\d.]+\.zip/g,
       (_, prefix, name) => {
         const version = name === 'daybook-chatgpt' ? v.chatgpt : v.skills;
@@ -127,6 +136,39 @@ export function render(input, measurements) {
   return validateLinks(text);
 }
 
+const branch = base => 'maintainer/readme-' + base;
+const message = 'Refresh README from the tested server and plugin catalogs';
+const title = 'Sync README with the tested packages';
+const body = base => 'The macOS checks measured the tool lists on ' + base + '. The README uses those counts, ' +
+  'the checked-in manifests and the changelog. This update changes only the installation guide.';
+
+export function matchesProposal(pr, base) {
+  return sha.test(base) && pr.state === 'open' && !pr.draft && isOwner(pr.user) &&
+    pr.base.repo.id === repoId && pr.base.ref === 'main' && pr.head.repo?.id === repoId &&
+    pr.head.ref === branch(base) && pr.title === title && pr.body === body(base);
+}
+
+// Only supersede untouched one-commit README proposals after their replacement exists.
+async function retireOlder(api, base, fresh) {
+  const active = await api.list(path + '/pulls?state=open&base=main');
+  if (!active.some(pr => matchesProposal(pr, base))) return;
+  for (const pr of active) {
+    const previous = pr.head.ref.slice(branch('').length);
+    if (previous === base || !matchesProposal(pr, previous)) continue;
+    const commit = await api(path + '/commits/' + pr.head.sha);
+    if (!isOwner(commit.author) || commit.parents.length !== 1 || commit.parents[0].sha !== previous ||
+        commit.commit.message !== message || commit.files.length !== 1 ||
+        commit.files[0].filename !== 'README.md' || commit.files[0].status !== 'modified') continue;
+    const endpoint = path + '/pulls/' + number(pr.number);
+    const get = () => api(endpoint);
+    const latest = await get();
+    if (!matchesProposal(latest, previous) || latest.head.sha !== pr.head.sha) continue;
+    await fresh();
+    await confirm(() => api(endpoint, 'PATCH', { state: 'closed' }), get, item => item.state === 'closed');
+    report('Superseded README PR #' + number(pr.number) + '.');
+  }
+}
+
 export async function publishReadme() {
   const base = process.env.GITHUB_SHA;
   const before = read('README.md');
@@ -137,10 +179,8 @@ export async function publishReadme() {
   if (await current() !== base) return report('Superseded by a newer main push.');
   const fresh = async () => requireThat(await current() === base, 'Main advanced during synchronization');
   await propose(api, {
-    base, head: 'maintainer/readme-' + base, updates: new Map([['README.md', content]]), fresh,
-    message: 'Refresh README from the tested server and plugin catalogs',
-    draft: false, title: 'Sync README with the tested packages',
-    body: 'The macOS checks measured the tool lists on ' + base + '. The README uses those counts, ' +
-      'the checked-in manifests and the changelog. This update changes only the installation guide.'
+    base, head: branch(base), updates: new Map([['README.md', content]]), fresh,
+    message, draft: false, title, body: body(base)
   });
+  await retireOlder(api, base, fresh);
 }

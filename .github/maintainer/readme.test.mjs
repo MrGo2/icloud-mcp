@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { render, validateLinks, validateCounts } from './readme.mjs';
-import { propose } from './github.mjs';
+import { matchesProposal, render, updateRuntime, validateLinks, validateCounts } from './readme.mjs';
+import { owner, ownerId, propose, recoverable, repoId } from './github.mjs';
 import { changeClass } from './pulls.mjs';
 
 const readme = readFileSync('README.md', 'utf8');
@@ -57,6 +57,13 @@ test('the 3.4.0 plugins before #93 had different totals from the current source'
   assert.equal(render(previous, counts), render(readme, counts));
 });
 
+test('the 2.5.0 runtime never changes the plugin requirement or the 3.0 upgrade notes', () => {
+  const earlier = updateRuntime(readme, { node: '20', pluginNode: '24' });
+  assert.match(earlier, /On a Mac with Node\.js 20 or newer/);
+  assert.match(earlier, /The server editions require Node\.js 24 or newer/);
+  assert.match(earlier, /Node\.js 24 or newer is required.*as in version 3\.0/);
+});
+
 test('the macOS job can pass numbers to the main publisher but no PR job gets its credential', () => {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   const [unprivileged, publish] = workflow.split('\n  readme:\n');
@@ -66,6 +73,7 @@ test('the macOS job can pass numbers to the main publisher but no PR job gets it
   assert.match(publish, /github\.ref == 'refs\/heads\/main'/);
   assert.match(publish, /needs\.test\.outputs\.changed == 'true'/);
   assert.match(publish, /name: icloud-publisher/);
+  assert.match(publish, /deployment: false/);
   assert.doesNotMatch(publish, /npm install|npm ci|readme-measure|github\.event\.pull_request/);
 });
 
@@ -77,4 +85,22 @@ test('the release proposal for #106 is already present, so a replay cannot write
     }
   });
   await propose(api, { head: 'release/3.6.0', fresh: assert.fail });
+});
+
+test('only an exact owner tree can be recovered after creating a branch (#106)', () => {
+  const parent = '9c5805bc6671749685fc03dd22aa46ad04a7a151';
+  const merge = '70a9b7f305d73442506a3452ac1c5fb413aa1216';
+  const tree = 'db890f5c4f4b6c951168ce3e6db910a85c3d653b';
+  const user = { login: owner, id: ownerId, type: 'User' };
+  const commit = { author: user, commit: { tree: { sha: tree } }, parents: [{ sha: parent }] };
+  assert.ok(recoverable(commit, parent, tree));
+  assert.equal(recoverable(commit, merge, tree), false);
+  assert.equal(recoverable(commit, parent, '5ce044ab13a0fba1736fb37f3705f578d3417c73'), false);
+  const repo = { id: repoId };
+  const release = {
+    state: 'open', draft: false, user, title: 'Prepare iCloud MCP 3.6.0',
+    base: { ref: 'main', repo }, head: { ref: 'release/3.6.0', repo }
+  };
+  assert.equal(matchesProposal(release, parent), false);
+  assert.equal(matchesProposal(release, merge), false);
 });

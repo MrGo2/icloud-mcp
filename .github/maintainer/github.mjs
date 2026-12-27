@@ -146,6 +146,11 @@ export async function confirm(write, read, matches) {
   throw failure ?? new Error('Write not confirmed. Reconcile remote state before retrying.');
 }
 
+export function recoverable(commit, base, tree) {
+  return isOwner(commit.author) && commit.commit.tree.sha === tree &&
+    commit.parents.length === 1 && commit.parents[0].sha === base;
+}
+
 // Both proposal types create a new branch. A retry can recover the exact tree but never replace a ref.
 export async function propose(api, { base, head, updates, fresh, message, draft, title, body }) {
   const existing = () => api.list(path + '/pulls?state=all&head=' + owner + ':' + head);
@@ -169,8 +174,7 @@ export async function propose(api, { base, head, updates, fresh, message, draft,
       { ref: 'refs/heads/' + head, sha: commit.sha }), ref, value => value?.object.sha === commit.sha);
   }
   const stored = await api(path + '/commits/' + branch.object.sha);
-  requireThat(isOwner(stored.author) && stored.commit.tree.sha === tree.sha &&
-    stored.parents.length === 1 && stored.parents[0].sha === base, 'Existing branch differs. Do not overwrite.');
+  requireThat(recoverable(stored, base, tree.sha), 'Existing branch differs. Do not overwrite.');
   await fresh();
   const results = await confirm(() => api(path + '/pulls', 'POST', {
     base: 'main', head, draft, title, body
