@@ -263,8 +263,10 @@ Registered only with `ICLOUD_PHOTOS_ENABLED=true`. All three are read-only.
 - `search-photos` - Filter by capture time, album, favorites, media type or text in title, caption and keywords. No location
 - `view-photo` - One JPEG from the local preview, at most 1024 px and 1 MiB, with Exif, XMP and IPTC removed. Never downloads
 
-Reads `~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite` read-only and
-refuses any `LibrarySchemaVersion` other than 5001. Hidden, trashed and invisible
+Only macOS 27 can access Photos. The tools open
+`~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite` read-only.
+Each request checks both `LibrarySchemaVersion` 5001 and the required tables
+and columns. macOS 15 and 26 also use 5001. Hidden, trashed and invisible
 assets are excluded everywhere. Errors use fixed messages so no path leaks.
 
 ## Permissions (macOS)
@@ -289,7 +291,7 @@ for the host; Photos shows no prompt of its own.
 | Feature | Status | Reason |
 |---------|--------|--------|
 | iCloud Drive | LOCAL only, opt-in | get-drive-status, list-drive-files, search-drive-files and get-drive-file-info require explicit subfolder grants. read-drive-file also requires ICLOUD_DRIVE_READ_TEXT=true and a working Swift reader. |
-| Photos | LOCAL only, opt-in, read-only | ICLOUD_PHOTOS_ENABLED=true and Full Disk Access. Local previews only, library schema 5001. |
+| Photos | macOS 27 only, LOCAL, opt-in, read-only | ICLOUD_PHOTOS_ENABLED=true and Full Disk Access. Local previews only, verified schema 5001 layout. |
 | Find My | ❌ | Internal API only |
 | Read Messages | ✅ | Via `imsg` CLI (needs Full Disk Access) |
 | Edit Notes | ⚠️ Limited | AppleScript limitation |

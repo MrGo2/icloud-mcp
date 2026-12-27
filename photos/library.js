@@ -5,11 +5,10 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 
-// Another schema version may change what the visibility columns mean, and
-// hidden or deleted photos must never be returned, so unknown versions are refused.
-const VERIFIED_SCHEMAS = ['5001'];
+// The OS is stable for the lifetime of this process. A library can change between calls.
+let hostVerified = false;
 // Core Data stores dates as seconds since 2001-01-01 UTC.
 const EPOCH_2001 = 978307200;
 const VISIBLE = 'a.ZTRASHEDSTATE = 0 AND a.ZHIDDEN = 0 AND a.ZVISIBILITYSTATE = 0 AND a.ZKIND IN (0, 1)';
@@ -18,9 +17,10 @@ const MAX_BYTES = 1024 * 1024;
 
 // Fixed texts: raw errors can carry library paths and command arguments.
 const MESSAGES = {
+  MACOS: 'Photos requires macOS 27 on the Mac running the server.',
   NO_LIBRARY: 'No Photos library at ~/Pictures/Photos Library.photoslibrary.',
   DENIED: 'The Photos library is not readable. Grant Full Disk Access to the server host in System Settings > Privacy & Security.',
-  VERSION: 'This Photos library version is not supported.',
+  VERSION: 'This Photos library version is not supported. Use a compatible macOS 27 Photos library.',
   BUSY: 'The Photos library is busy. Retry shortly.',
   RANGE: 'start must be earlier than end.',
   ALBUM: 'Album not found. Use list-photo-albums for a current id.',
@@ -47,7 +47,34 @@ const libraryRoot = () => path.join(os.homedir(), 'Pictures', 'Photos Library.ph
 // Nearest millisecond whose search bound is not after the stored time.
 const dateMs = created => { const ms = Math.round(created * 1000); return ms / 1000 > created ? ms - 1 : ms; };
 
+function verifyHost() {
+  if (hostVerified) return;
+  if (process.platform !== 'darwin') throw new PhotosError('MACOS');
+  let version;
+  try {
+    version = execFileSync('/usr/bin/sw_vers', ['-productVersion'], {
+      encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore']
+    });
+  } catch {
+    throw new PhotosError('MACOS');
+  }
+  if (!/^27(?:\.\d+)*$/.test(version.trim())) throw new PhotosError('MACOS');
+  hostVerified = true;
+}
+
+function verifyLayout(db) {
+  // macOS 15, 26 and 27 all report 5001. Resolve every required column in
+  // this snapshot without reading rows, including for direct previews.
+  db.prepare(`SELECT a.Z_PK, a.ZUUID, a.ZDATECREATED, a.ZWIDTH, a.ZHEIGHT, a.ZFAVORITE, ${VISIBLE},
+      g.Z_PK, g.ZUUID, g.ZTITLE, ${USER_ALBUM}, j.Z_34ALBUMS, j.Z_3ASSETS,
+      attr.Z_PK, attr.ZASSET, attr.ZTITLE, attr.ZORIGINALFILENAME, attr.ZASSETDESCRIPTION,
+      d.Z_PK, d.ZLONGDESCRIPTION, k.Z_1ASSETATTRIBUTES, k.Z_53KEYWORDS, w.Z_PK, w.ZTITLE
+    FROM ZASSET a, ZGENERICALBUM g, Z_34ASSETS j, ZADDITIONALASSETATTRIBUTES attr,
+      ZASSETDESCRIPTION d, Z_1KEYWORDS k, ZKEYWORD w LIMIT 0`).get();
+}
+
 function withLibrary(read) {
+  verifyHost();
   const root = libraryRoot();
   let plist;
   try {
@@ -56,7 +83,7 @@ function withLibrary(read) {
     throw new PhotosError(error.code === 'ENOENT' ? 'NO_LIBRARY' : 'DENIED');
   }
   const version = /<key>LibrarySchemaVersion<\/key>\s*<integer>(\d+)<\/integer>/.exec(plist)?.[1];
-  if (!VERIFIED_SCHEMAS.includes(version)) throw new PhotosError('VERSION');
+  if (version !== '5001') throw new PhotosError('VERSION');
   const { DatabaseSync } = require('node:sqlite');
   let db;
   try {
@@ -69,6 +96,7 @@ function withLibrary(read) {
     db.function('photos_contains', (text, needle) => typeof text === 'string' && fold(text).includes(needle) ? 1 : 0);
     // One snapshot for every statement, so a count and its page agree while Photos writes.
     db.exec('BEGIN');
+    verifyLayout(db);
     return read(db);
   } catch (error) {
     if (error instanceof PhotosError) throw error;

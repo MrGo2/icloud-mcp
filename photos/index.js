@@ -20,7 +20,8 @@ const instant = value => value === undefined ? undefined : Date.parse(value.leng
 
 function tool(name, title, description, inputSchema, outputSchema, run) {
   return {
-    name, title, description, inputSchema, outputSchema, annotations,
+    name, title, description: `${description} Requires macOS 27 and a compatible Photos library.`,
+    inputSchema, outputSchema, annotations,
     handler: async (args, ctx) => {
       if (!isLocalMode()) return formatError(new Error(`${name} is only available in LOCAL mode. Use set-mode to switch.`));
       const signal = ctx?.mcpReq?.signal;

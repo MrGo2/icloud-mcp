@@ -111,7 +111,7 @@ Docs: https://github.com/MrGo2/icloud-mcp
 | `ICLOUD_DRIVE_ENABLED` | `false` | Enable browsing and Spotlight search in LOCAL mode on macOS |
 | `ICLOUD_DRIVE_ALLOWED_PATHS` | (unset) | JSON array of 1–16 existing absolute subfolder paths inside iCloud Drive. Required for [Drive access](tools.md#icloud-drive-optional-local-only) |
 | `ICLOUD_DRIVE_READ_TEXT` | `false` | Allow the client to read current local UTF-8 TXT, Markdown and CSV files up to 256 KiB in every granted folder. Requires Drive and a working Swift reader |
-| `ICLOUD_PHOTOS_ENABLED` | `false` | Add three read-only [Photos tools](tools.md#photos-optional-local-only) for the Photos library on this Mac. Needs Full Disk Access for the server host |
+| `ICLOUD_PHOTOS_ENABLED` | `false` | Add three read-only [Photos tools](tools.md#photos-optional-local-only). Requires macOS 27, a compatible local library and Full Disk Access for the server host |
 | `ICLOUD_FROM_ADDRESS` | Login address | Authorized sender address for cloud SMTP |
 | `ICLOUD_FROM_NAME` | (unset) | Display name for cloud SMTP |
 | `ICLOUD_SAVE_TO_SENT` | `true` | Set to `false` to skip the IMAP copy after SMTP acceptance |

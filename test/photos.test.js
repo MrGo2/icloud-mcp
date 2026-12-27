@@ -14,16 +14,33 @@ process.env.HOME = process.env.TMPDIR = home;
 process.env.TZ = 'America/Los_Angeles';
 process.env.ICLOUD_PHOTOS_ENABLED = 'true';
 
-let sips;
-const realRequire = Module.prototype.require;
-Module.prototype.require = function (id) {
-  const loaded = realRequire.apply(this, arguments);
-  if (id !== 'node:child_process') return loaded;
-  return { ...loaded, execFile: (...args) => (sips ?? loaded.execFile)(...args) };
-};
-
 const mode = require('../mode');
-const { photosTools } = require('../photos');
+let sips;
+// Exercise the same host versions on macOS runners of different generations.
+function toolsOn(version) {
+  const realRequire = Module.prototype.require;
+  Module.prototype.require = function (id) {
+    const loaded = realRequire.apply(this, arguments);
+    if (id !== 'node:child_process') return loaded;
+    return {
+      ...loaded,
+      execFile: (...args) => (sips ?? loaded.execFile)(...args),
+      execFileSync(file, args) {
+        assert.deepEqual([file, args], ['/usr/bin/sw_vers', ['-productVersion']]);
+        return version + '\n';
+      }
+    };
+  };
+  try {
+    delete require.cache[require.resolve('../photos/library')];
+    delete require.cache[require.resolve('../photos')];
+    return require('../photos').photosTools;
+  } finally {
+    Module.prototype.require = realRequire;
+  }
+}
+
+const photosTools = toolsOn('27.2.1');
 const { stripJpeg } = require('../photos/library');
 mode.setMode('local');
 
@@ -166,6 +183,43 @@ test('every Photos tool is read-only and validates its bounds', () => {
   assert.ok(!parse('view-photo', { id: '../' + id(1) }).success);
   assert.ok(!parse('view-photo', { id: id(1), maxDimension: 1025 }).success);
   assert.ok(!parse('view-photo', { id: id(1), maxDimension: 127 }).success);
+});
+
+test('all Photos tools require macOS 27 before looking for a library', async t => {
+  const homeLookup = t.mock.method(os, 'homedir');
+  for (const version of ['15.8.4', '26.1']) {
+    const tools = toolsOn(version);
+    assert.equal(tools.length, 3);
+    for (const tool of tools) {
+      const result = await tool.handler({ id: id(1), limit: 1, maxDimension: 128 });
+      assert.equal(result.isError, true);
+      assert.match(text(result), /requires macOS 27/);
+    }
+  }
+  assert.equal(homeLookup.mock.callCount(), 0);
+});
+
+test('schema 5001 from macOS 15 and 26 is refused even for a direct preview', async () => {
+  // Album and keyword relationships from the public 15.4.1 and 26.1 osxphotos libraries.
+  const writer = new DatabaseSync(path.join(database, 'Photos.sqlite'));
+  try {
+    for (const [albums, keywords] of [['Z_30ASSETS', 'Z_47KEYWORDS'], ['Z_33ASSETS', 'Z_52KEYWORDS']]) {
+      writer.exec(`ALTER TABLE Z_34ASSETS RENAME TO ${albums};
+        ALTER TABLE Z_1KEYWORDS RENAME COLUMN Z_53KEYWORDS TO ${keywords}`);
+      try {
+        for (const name of ['list-photo-albums', 'search-photos', 'view-photo']) {
+          const result = await call(name, name === 'view-photo' ? { id: id(1) } : {});
+          assert.equal(result.isError, true);
+          assert.match(text(result), /version is not supported/);
+        }
+      } finally {
+        writer.exec(`ALTER TABLE ${albums} RENAME TO Z_34ASSETS;
+          ALTER TABLE Z_1KEYWORDS RENAME COLUMN ${keywords} TO Z_53KEYWORDS`);
+      }
+    }
+  } finally {
+    writer.close();
+  }
 });
 
 test('list-photo-albums lists visible user albums with visible item counts', async () => {

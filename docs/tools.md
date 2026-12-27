@@ -169,9 +169,11 @@ Results contain `messages` in `imsg` order (newest first), with `id`, `chat_id`,
 
 ## Photos (optional, LOCAL only)
 
-Photos is off by default. Set `ICLOUD_PHOTOS_ENABLED=true` in the server environment and restart to add three read-only tools, including in read-only mode. The desktop extension has no setting for it. They read the default library at `~/Pictures/Photos Library.photoslibrary` on the Mac that runs the server. The server host needs Full Disk Access. Photos shows no separate prompt.
+**Photos requires macOS 27 on the Mac running the server.** This requirement applies only to Photos. The tools are off by default. Set `ICLOUD_PHOTOS_ENABLED=true` in the server environment and restart to register all three tools, including in read-only mode. The desktop extension has no setting for it. The tools read the default library at `~/Pictures/Photos Library.photoslibrary`. The server host needs Full Disk Access. Photos shows no separate prompt.
 
-The server opens the library database read-only and returns the previews Photos already keeps on the Mac. It never opens originals, so nothing is downloaded from iCloud, and it never changes the library. Only library schema 5001 (verified on macOS 27.2) is supported. Other versions are refused, because a schema change could change which items count as hidden or deleted.
+On other macOS versions, a Photos request returns a compatibility error before opening the library. On macOS 27 the server checks both schema version 5001 and the tables and columns used by the tools on every request. Libraries from macOS 15 and 26 can also report 5001 with different album and keyword tables. An incompatible library is refused even when requesting a preview by ID.
+
+The server opens the library database read-only and returns the previews Photos already keeps on the Mac. It never opens originals, so nothing is downloaded from iCloud, and it never changes the library.
 
 - **list-photo-albums**: `limit` (1–200, default 100), `offset`. Albums you made, by name, with `id`, `name` and `itemCount`. Shared albums, smart albums and folders are not listed.
 - **search-photos**: optional `start` and exclusive `end` capture times, `albumId`, `favoritesOnly`, `mediaType` (`photo` or `video`), `query` (1–100 characters), `limit` (1–100, default 25) and `offset`. A date alone is midnight on the Mac and a time without an offset uses the Mac’s time zone. `query` matches the title, caption or a keyword as literal text, ignoring case and surrounding whitespace. Filters combine with AND. Items come newest first with `id`, `date`, `filename` (original name), `mediaType`, `width`, `height`, `favorite` and `albums`. Location, people and scene labels are not returned.

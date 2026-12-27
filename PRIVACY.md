@@ -31,8 +31,8 @@ Second, in cloud mode the server talks to Apple's servers on your behalf
 contacts.icloud.com), over TLS, authenticated with credentials you
 provided. In local mode the server makes no network connections at all; it
 drives the apps already on your Mac, and macOS asks for your consent per
-app before any of that works. Optional Photos access relies on Full Disk
-Access instead. You can revoke that consent at any time in
+app before any of that works. Optional Photos access requires macOS 27, a
+compatible local library and Full Disk Access. You can revoke that consent at any time in
 System Settings under Privacy and Security.
 
 ## Credentials
