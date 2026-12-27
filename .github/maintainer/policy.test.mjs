@@ -7,7 +7,21 @@ import { acceptedJob, codexReview, jobReference, latestChecks } from './checks.m
 import { confirm, isOwner, owner, ownerId, path, repo, repoId, serverRelease } from './github.mjs';
 import { conversation, labelChanges } from './issues.mjs';
 import { changeClass, sameRevision } from './pulls.mjs';
-import { checkServer, versionOf } from './release.mjs';
+import { checkServer, versionOf, waitForNpmArchive } from './release.mjs';
+
+test('v3.6.1 appeared in npm before its tarball was available', async () => {
+  // Release 52186595350 saw a cached 404 (max-age 300) before the 142520-byte response.
+  const missing = () => new Response(null, { status: 404, headers: { 'cache-control': 'public, max-age=300' } });
+  const live = new Response(null, { status: 200, headers: { 'content-length': '142520' } });
+  const responses = [missing(), live];
+  const delays = [];
+  assert.equal(await waitForNpmArchive(() => responses.shift(), ms => delays.push(ms)), live);
+  assert.deepEqual(delays, [30000]);
+  // A persistent miss must stop distribution. Returning false could authorize a second stage.
+  delays.length = 0;
+  await assert.rejects(waitForNpmArchive(missing, ms => delays.push(ms)), /npm archive unavailable/);
+  assert.equal(delays.length, 12);
+});
 
 const reporter = { id: 'reporter', type: 'User' };
 const bot = { id: 41898282, type: 'Bot', login: 'github-actions[bot]' };
