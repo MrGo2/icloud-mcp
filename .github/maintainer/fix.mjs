@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { conversation } from './issues.mjs';
 import { analysis, received, relay } from './handoff.mjs';
 import {
-  client, confirm, digest, event, isOwner, number, output, owner, path, publisher,
+  client, propose, digest, event, isOwner, number, output, owner, path, publisher,
   report, requireThat, trusted
 } from './github.mjs';
 
@@ -107,39 +107,15 @@ export async function draft() {
   const head = fixedBranch(n);
   const base = process.env.GITHUB_SHA;
   const { updates } = plan(received('fix'));
-  const existing = () => history(api, n);
-  if ((await existing()).length) return report('An earlier proposal exists. No duplicate PR.');
   const fresh = async () => {
     const issue = await api(path + '/issues/' + n);
     requireThat(issue.state === 'open' && fingerprint(issue) === process.env.ISSUE_REVISION &&
       (await api(path + '/git/ref/heads/main')).object.sha === base, 'Issue or main advanced. Reproduce again.');
   };
-  await fresh();
-  const parent = await api(path + '/git/commits/' + base);
-  const tree = await api(path + '/git/trees', 'POST', {
-    base_tree: parent.tree.sha,
-    tree: [...updates].map(([file, content]) => ({ path: file, mode: '100644', type: 'blob', content }))
-  });
-  const ref = async () => {
-    try { return await api(path + '/git/ref/heads/' + head); }
-    catch (e) { if (e.status !== 404) throw e; return null; }
-  };
-  let branch = await ref();
-  if (!branch) {
-    const commit = await api(path + '/git/commits', 'POST', {
-      message: 'Cover and fix the regression in #' + n, tree: tree.sha, parents: [base]
-    });
-    branch = await confirm(() => api(path + '/git/refs', 'POST',
-      { ref: 'refs/heads/' + head, sha: commit.sha }), ref, value => value?.object.sha === commit.sha);
-  }
-  const stored = await api(path + '/commits/' + branch.object.sha);
-  requireThat(isOwner(stored.author) && stored.commit.tree.sha === tree.sha &&
-    stored.parents.length === 1 && stored.parents[0].sha === base, 'Existing branch differs. Do not overwrite.');
-  await fresh();
-  const results = await confirm(() => api(path + '/pulls', 'POST', {
-    base: 'main', head, draft: true, title: 'Regression test and proposed fix for #' + n,
+  await propose(api, {
+    base, head, updates, fresh, message: 'Cover and fix the regression in #' + n,
+    draft: true, title: 'Regression test and proposed fix for #' + n,
     body: 'Refs #' + n + '.\n\nThe regression assertion failed before the change and passed afterwards on a hosted runner. ' +
       'The full automated suite passed. Device behavior still needs separate confirmation where applicable.'
-  }), existing, list => list.length === 1 && isOwner(list[0].user) && list[0].head.sha === stored.sha);
-  report('Verified draft PR #' + number(results[0].number) + ' for #' + n + '.');
+  });
 }

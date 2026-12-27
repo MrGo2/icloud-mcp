@@ -10,6 +10,16 @@ These Node scripts run in the repository’s existing GitHub Actions workflows. 
 - **Claude Code Review** checks out the trusted base and reads the proposed diff as text, including for forks. Native Codex reviews retain their own attribution. The integration decision checks the exact head, base and merge commit, the expected GitHub Actions workflows, completed successful checks, unresolved discussions, and the most recent authenticated Codex result. An older review, an omitted job or a changed revision puts integration on hold.
 - **Release** runs on an owner version tag. It verifies the tag on main, tests, package contents, descriptors and changelog. It stages the package through npm trusted publishing. After 2FA approval it checks the downloadable npm archive and commit, MCP registration, desktop bundle, draft attachment and public download. Distribution credentials and the GitHub release author are separate.
 
+## README maintenance
+
+The macOS test job starts the source server and the pinned plugins and requests only initialization and tool listings. It compares each service with the default and optional Photos catalogs. It checks read-only behavior against the full list and counts the declared Drive tools without granting access to a folder.
+
+The guide distinguishes the source version from the latest npm install and the exact plugin dependency. The version summary, plugin table and changelog heading live between paired `sync` comments. Keep additional prose outside those blocks. The renderer also updates the service totals, Node.js requirement, quick-start commands and download links. It expands relative documentation links for npm and checks local targets and headings without following external links.
+
+When a tested push to `main` needs a change and `MAINTAINER_MERGE` is enabled, a separate job in `icloud-publisher` checks out that exact commit. It receives only integer counts from the test job, regenerates the guide and opens one README-only PR under the verified owner account. The usual reviews and checks apply. A matching guide produces no PR. A rerun recognizes an existing proposal for the same commit and never overwrites a branch.
+
+For a local preview on macOS, install the locked dependencies with `pnpm install --frozen-lockfile` and `npm ci --prefix plugins/daybook-by-mrgo2 --ignore-scripts`. Run `node .github/maintainer/readme-measure.mjs` to check the guide or add `--write` to apply the result locally. If a link target is missing or measurements disagree, CI stops before publication. Fix the source of the mismatch and rerun the checks.
+
 ## Protected configuration
 
 Keep personal credentials in protected environments. Restrict `icloud-project` to main and `icloud-publisher` to main and release tags. Use an owner token with the least required permissions for each job and rotate before expiry. The analysis job uses the existing `CLAUDE_CODE_OAUTH_TOKEN` subscription credential. A separate, random 32-byte repository secret, `MAINTAINER_HANDOFF_KEY` (base64), encrypts proposed responses and edits between jobs. It grants no account access. Rotate it when no maintenance job is running. No paid API fallback is configured.
