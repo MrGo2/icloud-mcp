@@ -115,8 +115,14 @@ function localActions({ jxa, lookupArgs, runMailJSON, selectMessage }) {
     if (replyTo) Object.assign(args, lookupArgs(replyTo.uid, replyTo.folder, replyTo.account), { replyAll: !!replyTo.replyAll });
     const create = replyTo ? selectMessage + `
       const out = mail.reply(m, { openingWindow: false, replyToAll: ARGS.replyAll });
-      const quote = out.content() || String(m.content() || '').split('\\n').map(line => '> ' + line).join('\\n');
-      out.content = ARGS.body + '\\n\\n' + quote;
+      // Mail ignores new content once a reply's content has been read.
+      const original = String(m.content() || '').replace(/\\ufffc/g, '').trim(); // U+FFFC marks an image.
+      out.content = ARGS.body + (original && '\\n\\n' + original.split('\\n').map(line => '> ' + line).join('\\n'));
+      const plain = text => String(text || '').replace(/\\s+/g, '');
+      if (!plain(out.content()).startsWith(plain(ARGS.body))) {
+        mail.close(out, { saving: 'no' });
+        throw new Error('Mail dropped the reply text');
+      }
     ` : `
       const out = mail.OutgoingMessage({ subject: ARGS.subject, content: ARGS.body, visible: false });
       mail.outgoingMessages.push(out);
@@ -126,11 +132,12 @@ function localActions({ jxa, lookupArgs, runMailJSON, selectMessage }) {
     `;
     return withFiles(attachments, async files => {
       const script = jxa({ ...args, files }, create + `
-        const existing = ARGS.files.length ? out.content.attachments().length : 0;
+        // Mail 16 can count the JXA collection but may fail to materialize its items.
+        const existing = ARGS.files.length ? out.content.attachments.length : 0;
         for (const file of ARGS.files) {
           out.content.attachments.push(mail.Attachment({ fileName: Path(file) }));
         }
-        if (ARGS.files.length && out.content.attachments().length !== existing + ARGS.files.length) {
+        if (ARGS.files.length && out.content.attachments.length !== existing + ARGS.files.length) {
           throw new Error('Mail did not confirm every attachment.');
         }
         if (ARGS.draft) {
