@@ -79,7 +79,7 @@ const tools = [
   {
     name: 'reply-email',
     title: 'Reply to Email',
-    description: 'Immediately send a plain-text threaded reply to a message. Check the recipients before sending. LOCAL uses Mail’s native reply command and quoting preferences.',
+    description: 'Immediately send a plain-text threaded reply to a message. Check the recipients before sending. LOCAL uses Mail’s native reply command and quotes the original text.',
     inputSchema: {
       ...handleSchema,
       body: z.string().min(1).describe('Reply text, without the original message'),
