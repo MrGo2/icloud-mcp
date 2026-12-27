@@ -122,6 +122,20 @@ test('the v3.6.0 tag must not shadow the main CI test at the same commit', () =>
     [161358532947, 161358532619, 161358533145]);
 });
 
+test('Daybook 1.3.0 packaging must not replace the required main catalogs check', () => {
+  const head = '585e46b097c80c91677da89ccaef3dc9ba83f575';
+  const workflow = readFileSync(new URL('../workflows/marketplaces.yml', import.meta.url), 'utf8');
+  const names = workflow.match(/  catalogs:\n    name: .*github\.event_name == 'workflow_dispatch' && '([^']+)' \|\| '([^']+)'/);
+  const [, dispatch, push] = names || [null, 'catalogs', 'catalogs'];
+  // The manual packaging run 50628465912 followed push run 50628405680 on the same SHA.
+  const checks = [
+    [156221456254, 'test'], [156221456509, 'inspector'], [156221456081, push], [156221645884, dispatch]
+  ].map(([id, name]) => ({ id, name, app: { id: 15368 }, head_sha: head }));
+  assert.deepEqual(latestChecks(checks, head).map(item => item.id),
+    [156221456254, 156221456509, 156221456081]);
+  assert.deepEqual([dispatch, push], ['Build release catalogs', 'catalogs']);
+});
+
 test('#65 has no qualifying checks and #76 lacks catalogs', () => {
   const head = 'a0b7e59e640f8982066b675c82d3fba2eb409717';
   const checks = [[155470363586, 'inspector'], [155470363328, 'test']].map(([id, name]) =>
