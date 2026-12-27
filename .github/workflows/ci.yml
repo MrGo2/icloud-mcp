@@ -84,6 +84,7 @@ jobs:
     needs: [test, inspector]
     if: >-
       github.repository_id == '1133758283' && github.event_name == 'push' &&
+      github.actor_id == '145497268' && github.triggering_actor == 'MrGo2' &&
       github.ref == 'refs/heads/main' && needs.test.outputs.changed == 'true' &&
       vars.MAINTAINER_MERGE == 'true'
     runs-on: ubuntu-latest

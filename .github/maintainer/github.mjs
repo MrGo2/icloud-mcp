@@ -59,7 +59,7 @@ export function trusted({ release = false, readme = false } = {}) {
   requireThat(env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === repo &&
     env.GITHUB_REPOSITORY_ID === String(repoId) && sha.test(env.GITHUB_SHA), 'Unexpected repository');
   const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
-  if (manual || release) requireThat(env.GITHUB_ACTOR_ID === String(ownerId) &&
+  if (manual || release || readme) requireThat(env.GITHUB_ACTOR_ID === String(ownerId) &&
     env.GITHUB_TRIGGERING_ACTOR === owner, 'Owner access required');
   if (readme) {
     requireThat(!release && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === main &&

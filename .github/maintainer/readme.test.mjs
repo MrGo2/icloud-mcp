@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchesProposal, proposalBody, render, updateRuntime, validateLinks, validateCounts } from './readme.mjs';
-import { owner, ownerId, propose, recoverable, repoId } from './github.mjs';
+import { owner, ownerId, propose, recoverable, repo, repoId, trusted } from './github.mjs';
 import { changeClass } from './pulls.mjs';
 
 const readme = readFileSync('README.md', 'utf8');
@@ -71,10 +71,30 @@ test('the macOS job can pass numbers to the main publisher but no PR job gets it
   assert.match(publish, /needs: \[test, inspector\]/);
   assert.match(publish, /github\.event_name == 'push'/);
   assert.match(publish, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(publish, /github\.actor_id == '145497268'/);
+  assert.match(publish, /github\.triggering_actor == 'MrGo2'/);
   assert.match(publish, /needs\.test\.outputs\.changed == 'true'/);
   assert.match(publish, /name: icloud-publisher/);
   assert.match(publish, /deployment: false/);
   assert.doesNotMatch(publish, /npm install|npm ci|readme-measure|github\.event\.pull_request/);
+});
+
+test('the README publisher requires the owner on the original push and every rerun', () => {
+  const env = process.env;
+  try {
+    process.env = {
+      GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repo, GITHUB_REPOSITORY_ID: String(repoId),
+      GITHUB_SHA: '70a9b7f305d73442506a3452ac1c5fb413aa1216', GITHUB_EVENT_NAME: 'push',
+      GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: repo + '/.github/workflows/ci.yml@refs/heads/main',
+      GITHUB_ACTOR_ID: '41898282', GITHUB_TRIGGERING_ACTOR: owner
+    };
+    assert.throws(() => trusted({ readme: true }), /Owner access required/);
+    process.env.GITHUB_ACTOR_ID = String(ownerId);
+    process.env.GITHUB_TRIGGERING_ACTOR = 'github-actions[bot]';
+    assert.throws(() => trusted({ readme: true }), /Owner access required/);
+  } finally {
+    process.env = env;
+  }
 });
 
 test('the release proposal for #106 is already present, so a replay cannot write', async () => {

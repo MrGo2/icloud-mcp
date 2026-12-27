@@ -16,7 +16,7 @@ The macOS test job starts the source server and the pinned plugins and requests 
 
 The guide distinguishes the source version from the latest npm install and the exact plugin dependency. The version summary, plugin table and changelog heading live between paired `sync` comments. Keep additional prose outside those blocks. The renderer also updates the service totals, Node.js requirement, quick-start commands and download links. It expands relative documentation links for npm and checks local targets and headings without following external links.
 
-When a tested push to `main` needs a change and `MAINTAINER_MERGE` is enabled, a separate job in `icloud-publisher` checks out that exact commit. It receives only integer counts from the test job, regenerates the guide and opens one README-only PR under the verified owner account. The usual reviews and checks apply. A matching guide produces no PR. A rerun recognizes an existing proposal for the same commit and never overwrites a branch.
+When a tested owner push to `main` needs a change and `MAINTAINER_MERGE` is enabled, a separate job in `icloud-publisher` checks out that exact commit. Both the original push and any rerun must come from the owner. The publisher receives only integer counts from the test job, regenerates the guide and opens one README-only PR under the verified owner account. The usual reviews and checks apply. A matching guide produces no PR. A rerun recognizes an existing proposal for the same commit and never overwrites a branch.
 
 If main changes during a review, only a new verified proposal can supersede an earlier one. The publisher checks the previous branch, owner, title, description, commit parent and sole README change before closing it. Edited proposals stay open.
 
