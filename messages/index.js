@@ -96,12 +96,24 @@ const searchResults = z.object({
     text: z.string()
   })).max(100)
 });
-const searchReply = z.object({
+const rpcReply = result => z.object({
   jsonrpc: z.literal('2.0'),
   id: z.literal(1),
-  result: searchResults.optional(),
-  error: z.object({ code: z.int(), message: z.string() }).optional()
+  result: result.optional(),
+  error: z.object({ code: z.int(), message: z.string(), data: z.unknown().optional() }).optional()
 }).refine(reply => !!reply.result !== !!reply.error);
+const searchReply = rpcReply(searchResults);
+const probeReply = rpcReply(z.object({ version: z.string() }));
+const sendReply = rpcReply(z.object({
+  ok: z.literal(true),
+  guid: z.string().regex(/^\S+$/).optional()
+}));
+const statusReply = rpcReply(z.object({
+  ok: z.literal(true),
+  guid: z.string(),
+  service: z.string().regex(/\S/).nullish(),
+  send_state: z.enum(['pending', 'sent', 'delivered', 'failed'])
+}));
 
 function rpcImsg(method, params, signal, timeout = 30000) {
   return new Promise((resolve, reject) => {
@@ -134,19 +146,21 @@ async function sendViaImsg({ to, body, file, service }) {
   const unknown = 'Check Messages before sending again.';
   let dispatched = false, sent, status;
   try {
-    const probe = JSON.parse(await rpcImsg('status', {}));
+    const probe = probeReply.parse(JSON.parse(await rpcImsg('status', {})));
     const [major, minor] = String(probe.result?.version).split('.').map(Number);
     if (!(major > 0 || (major === 0 && minor >= 21))) return null;
     dispatched = true;
-    const send = JSON.parse(await rpcImsg('send', { to, text: body, ...(file && { file }), service, transport: 'applescript' }, undefined, 180000));
+    const send = sendReply.parse(JSON.parse(await rpcImsg('send', {
+      to, text: body, ...(file && { file }), service, transport: 'applescript', allow_sms_fallback: false
+    }, undefined, 180000)));
     if (send.error) {
       const detail = typeof send.error.data === 'string' ? send.error.data : send.error.data?.detail;
       return formatError(new Error(`imsg did not confirm the send: ${send.error.message}${detail ? ` (${detail})` : ''}. ${unknown}`));
     }
     sent = send.result;
     if (!sent?.guid) return formatSuccess('Messages accepted the message, but imsg could not confirm it.');
-    const reply = JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid }));
-    if (!reply.result?.service) {
+    const reply = statusReply.parse(JSON.parse(await rpcImsg('message.send_status', { guid: sent.guid })));
+    if (!reply.result?.service || reply.result.guid !== sent.guid) {
       return formatError(new Error(`imsg could not read the status of message ${sent.guid}${reply.error ? `: ${reply.error.message}` : ''}. The message may have been sent. ${unknown}`));
     }
     status = reply.result;
@@ -269,9 +283,9 @@ const messagesTools = [
     inputSchema: {
       to: z.string().describe('Recipient phone number (with country code) or email'),
       body: z.string().describe('Message content'),
-      file: z.string().optional().describe('Path to file attachment (optional)'),
+      file: z.string().regex(/\S/, 'Attachment path cannot be blank').optional().describe('Path to file attachment (optional)'),
       service: z.enum(['auto', 'imessage', 'sms']).optional()
-        .describe('auto (default) lets Messages history pick. imessage or sms sends on that service only and is an error if Messages records it elsewhere. Needs imsg, like file.')
+        .describe('auto (default) uses Messages history without an SMS retry. imessage or sms requests that service only and reports a mismatch. An explicit service or a file requires imsg 0.21.0 or later.')
     },
     annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},
     handler: withErrorHandler(async ({ to, body, file, service = 'auto' }) => {

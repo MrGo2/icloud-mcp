@@ -227,20 +227,21 @@ const tool = (name) => messagesTools.find(t => t.name === name);
   const sendCall = args => send.handler(require('zod').z.object(send.inputSchema).parse(args));
   const to = '+15555550100', guid = '6F2E1C3A-0000-4000-8000-000000000001', file = '/tmp/sample.png';
   const probe = reply({ result: { version: '0.21.0' } });
+  const accepted = { result: { ok: true, guid } };
   const sendOnce = (args, ...replies) => { calls = []; scripts = []; respond(probe, ...replies.map(reply)); return sendCall(args); };
 
   await check('send-message sends once through imsg 0.21.0 or later, passing service and file through', async () => {
     assert(!send.inputSchema.service.safeParse('SMS').success);
     for (const [service, recorded] of [[undefined, 'iMessage'], ['auto', 'SMS'], ['sms', 'RCS'], ['imessage', 'iMessageLite']]) {
-      const r = await sendOnce({ to, body: 'hi', file, service }, { result: { guid } }, { result: { guid, service: recorded, send_state: 'sent' } });
+      const r = await sendOnce({ to, body: 'hi', file, service }, accepted, { result: { ok: true, guid, service: recorded, send_state: 'sent' } });
       assert(!r.isError && scripts.length === 0);
       match(r.content[0].text, new RegExp(`^The newest outgoing ${recorded} message with this text, ${guid}, is sent\\. Delivery is not confirmed\\. The attachment is not confirmed separately\\.$`));
       deepStrictEqual(requests.map(q => [q.method, q.params, q.timeout]), [
         ['status', {}, 30000],
-        ['send', { to, text: 'hi', file, service: service || 'auto', transport: 'applescript' }, 180000],
+        ['send', { to, text: 'hi', file, service: service || 'auto', transport: 'applescript', allow_sms_fallback: false }, 180000],
         ['message.send_status', { guid }, 30000]]);
     }
-    match((await sendOnce({ to, body: '', file, service: 'sms' }, { result: { guid } }, { result: { guid, service: 'SMS', send_state: 'delivered' } })).content[0].text,
+    match((await sendOnce({ to, body: '', file, service: 'sms' }, accepted, { result: { ok: true, guid, service: 'SMS', send_state: 'delivered' } })).content[0].text,
       /^The newest outgoing SMS message with this attachment, .*, is delivered\.$/);
     for (const service of ['auto', 'sms']) {
       const r = await sendOnce({ to, body: 'hi', service }, { result: { ok: true, transport: 'applescript' } });
@@ -254,12 +255,33 @@ const tool = (name) => messagesTools.find(t => t.name === name);
     assert(calls.length === 0);
   });
 
+  await check('send-message refuses a blank attachment path before sending text', () => {
+    for (const value of ['', '   ']) assert(!send.inputSchema.file.safeParse(value).success);
+  });
+
+  await check('send-message never treats an incomplete or unrelated receipt as confirmation', async () => {
+    const delivered = { ok: true, guid, service: 'iMessage', send_state: 'delivered' };
+    for (const replies of [
+      [JSON.parse(probe)], // a status reply is not a send receipt
+      [{ result: { ok: false } }],
+      [{ id: 2, result: accepted.result }],
+      [accepted, { result: { ...delivered, guid: 'delivered-guid' } }],
+      [accepted, { result: { ...delivered, send_state: undefined } }],
+      [accepted, { result: { ...delivered, ok: false } }]
+    ]) {
+      const r = await sendOnce({ to, body: 'hi' }, ...replies);
+      assert(r.isError && scripts.length === 0);
+      assert(requests.filter(q => q.method === 'send').length === 1);
+      match(r.content[0].text, /Check Messages before sending again\.$/);
+    }
+  });
+
   await check('send-message errors without a resend when imsg fails, Messages marks it failed or records it elsewhere', async () => {
     for (const [args, replies, expected] of [
-      [{ service: 'sms' }, [{ result: { guid } }, { result: { guid, service: 'iMessage', send_state: 'sent' } }], /on iMessage, not sms/],
-      [{}, [{ result: { guid } }, { result: { guid, service: 'SMS', send_state: 'failed' } }], /SMS message as failed/],
-      [{}, [{ result: { guid } }, { error: { code: -32002, message: 'Database unavailable' } }], /could not read the status of message .*: Database unavailable\. The message may have been sent/],
-      [{}, [{ result: { guid } }, { result: { guid, service: null, send_state: 'pending' } }], /could not read the status of message [^:]*\. The message may/],
+      [{ service: 'sms' }, [accepted, { result: { ok: true, guid, service: 'iMessage', send_state: 'sent' } }], /on iMessage, not sms/],
+      [{}, [accepted, { result: { ok: true, guid, service: 'SMS', send_state: 'failed' } }], /SMS message as failed/],
+      [{}, [accepted, { error: { code: -32002, message: 'Database unavailable' } }], /could not read the status of message .*: Database unavailable\. The message may have been sent/],
+      [{}, [accepted, { result: { ok: true, guid, service: null, send_state: 'pending' } }], /could not read the status of message [^:]*\. The message may/],
       [{}, [{ error: { code: -32001, message: 'Delivery outcome unknown', data: { detail: 'no receipt' } } }], /did not confirm the send: Delivery outcome unknown \(no receipt\)\./],
       [{ service: 'sms' }, [{ error: { code: -32602, message: 'Invalid params', data: 'text or file is required' } }], /: Invalid params \(text or file is required\)\./]
     ]) {
