@@ -153,12 +153,18 @@ Reading requires the [`imsg`](https://github.com/openclaw/imsg) CLI and Full Dis
 - **list-chats**: `limit` (number, optional, max 1000), `since` (ISO 8601, optional — only chats active since that date, e.g. a weekly review)
 - **read-messages**: `chatId` (number); `limit` (number, optional); `start`, `end` (ISO 8601, optional); `attachments` (boolean, optional)
 - **search-messages**: `query` (required literal text); `match` (`contains` by default or `exact` for the whole message); `limit` (integer 1–100, default 50)
-- **send-message**: `to` (string), `body` (string), `file` (string, optional)
+- **send-message**: `to` (string), `body` (string), `file` (string, optional), `service` (`auto`, `imessage` or `sms`, optional)
 - **react-message**: `chatId` (number), `type` (`love`, `like`, `dislike`, `laugh`, `emphasis`, `question`)
 
 `search-messages` searches across conversations using `imsg rpc`, including in read-only mode. Both match modes ignore case. Leading and trailing Unicode whitespace and U+FEFF are removed. Blank queries, malformed Unicode and NUL are rejected. For example, `{"query":"50%","limit":5}` looks for the literal text `50%`.
 
 Results contain `messages` in `imsg` order (newest first), with `id`, `chat_id`, `created_at`, `sender`, `is_from_me` and `text`. A chat ID can be zero and a sender can be empty. `mayHaveMore` means only that the page reached `limit`; there is no total or cursor. The server stops the search after 30 seconds or if either output stream exceeds 4 MiB.
+
+With `imsg` 0.21.0 or later, `send-message` makes one `imsg rpc` send, including any `file`. The default service, `auto`, uses Messages history and existing chats to choose the initial service. An automatic retry over SMS is disabled. Choose `imessage` or `sms` to request a specific service. SMS also covers RCS and requires Text Message Forwarding on the iPhone. Without a working `imsg` 0.21.0 or later, the tool can send text once through the iMessage account with AppleScript. It refuses attachments and explicit services in that case.
+
+With Full Disk Access, `imsg` can return the ID of the newest outgoing message matching the text or attachment. An identical message sent or synced at the same time can affect that match. The tool checks the returned ID once. It reports an error for an invalid receipt, an unreadable or mismatched status, a failed send or an explicit service recorded on another service. A later failure can go undetected. Acknowledgment without a status means only that Messages accepted the request. Only `delivered` confirms delivery, and the status of a text message does not confirm its attachment separately.
+
+Cancelling a request does not stop a send. After an error or timeout, check Messages before sending again.
 
 ## Safari (local only)
 

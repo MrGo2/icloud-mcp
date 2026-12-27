@@ -43,9 +43,9 @@ ID with `search-contacts`.
 
 ## Full Disk Access (reading messages)
 
-`list-chats`, `read-messages` and `search-messages` read the Messages database through the `imsg` CLI, which needs Full Disk Access, not Automation. Grant it to the program launching the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. If search reports that the database is unavailable, check that the database exists as well as the launcher's access.
+`list-chats`, `read-messages` and `search-messages` read the Messages database through the `imsg` CLI, which needs Full Disk Access, not Automation. Grant it to the program launching the server (Claude Desktop, your terminal, or your editor) under **System Settings → Privacy & Security → Full Disk Access**. If search reports that the database is unavailable, check that the database exists as well as the launcher's access. `send-message` needs the same access to confirm what it sent; without it, it still sends but cannot confirm the result.
 
-Check `imsg --version` if chat history works but search fails. [imsg 0.14.0](https://github.com/openclaw/imsg/blob/v0.14.0/docs/rpc.md#messagessearch) introduced `messages.search`. We tested substring and exact matches on macOS with [imsg 0.22.0](https://github.com/openclaw/imsg/releases/tag/v0.22.0). After upgrading, restart the MCP client and check that its configured path points to the new executable.
+Check `imsg --version` if chat history works but search fails. [imsg 0.14.0](https://github.com/openclaw/imsg/blob/v0.14.0/docs/rpc.md#messagessearch) introduced `messages.search`. `send-message` sends through [imsg 0.21.0](https://github.com/openclaw/imsg/releases/tag/v0.21.0) or later, which a file or an explicit `service` needs; with an older or missing `imsg` it sends text with AppleScript. We tested substring and exact matches on macOS with [imsg 0.22.0](https://github.com/openclaw/imsg/releases/tag/v0.22.0). After upgrading, restart the MCP client and check that its configured path points to the new executable.
 
 If `imsg` is installed somewhere unusual, point at it explicitly:
 
