@@ -11,10 +11,15 @@ on:
       mode:
         required: true
         type: string
+      answered_revision:
+        required: true
+        type: string
     secrets:
+      MAINTAINER_HANDOFF_KEY:
+        required: true
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
-      # Environment secrets are resolved inside their own jobs. Callers pass only Claude access.
+      # Personal tokens come only from the protected job environments.
       MAINTAINER_TOKEN:
         required: false
       PROJECTS_TOKEN:
@@ -113,7 +118,7 @@ jobs:
     timeout-minutes: 18
     outputs:
       revision: ${{ steps.context.outputs.revision }}
-      proposal: ${{ steps.ai.outputs.structured_output }}
+      payload: ${{ steps.policy.outputs.payload }}
       reproduce: ${{ steps.policy.outputs.reproduce }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -124,6 +129,7 @@ jobs:
         id: context
         env:
           GH_TOKEN: ${{ github.token }}
+          ANSWERED_REVISION: ${{ inputs.answered_revision }}
           FROM_TRIAGE: ${{ inputs.mode == 'fix' && github.event_name != 'workflow_dispatch' && 'yes' || '' }}
         run: node .github/maintainer/maintain.mjs prepareFix
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
@@ -142,7 +148,8 @@ jobs:
             Propose a minimal regression test and fix only for an unambiguous reproducible behavior.
             Each edit has an existing file, an exact unique before substring of at least 12
             characters and an after string. Use at most four edits. In exactly one existing
-            test/*.test.js suite in the npm test command, append one failing assertion by keeping
+            test/*.test.js suite listed after node --test in package.json, append a failing node:test
+            assertion (assert/strict) by keeping
             before as the prefix of after. Use a real case and omit personal data.
             Limit source edits to existing JS inside a service directory or utils.
             No configuration, accounts, authorization, command execution or external requests.
@@ -158,7 +165,8 @@ jobs:
         id: policy
         if: steps.context.outputs.revision != ''
         env:
-          PROPOSAL: ${{ steps.ai.outputs.structured_output }}
+          ANALYSIS_FILE: ${{ steps.ai.outputs.execution_file }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
         run: node .github/maintainer/maintain.mjs inspectFix
 
   reproduce:
@@ -181,9 +189,12 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: pnpm install --ignore-scripts --frozen-lockfile
-      - name: Check baseline, reproduce the failure, apply the fix and run all tests
+      - name: Recover the validated proposal before isolated testing
         env:
-          PROPOSAL: ${{ needs.propose.outputs.proposal }}
+          PAYLOAD: ${{ needs.propose.outputs.payload }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
+        run: node .github/maintainer/maintain.mjs unpackFix
+      - name: Check baseline, reproduce the failure, apply the fix and run all tests
         run: node .github/maintainer/maintain.mjs reproduce
 
   draft:
@@ -203,6 +214,7 @@ jobs:
       - name: Rebuild the validated edits on a fresh checkout and verify draft ownership
         env:
           MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}
-          PROPOSAL: ${{ needs.propose.outputs.proposal }}
+          PAYLOAD: ${{ needs.propose.outputs.payload }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
           ISSUE_REVISION: ${{ needs.propose.outputs.revision }}
         run: node .github/maintainer/maintain.mjs draft

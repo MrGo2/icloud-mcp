@@ -1,11 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  client, confirm, digest, event, isOwner, number, output, path, publisher,
+  client, confirm, digest, event, isOwner, number, output, path, privateLab, publisher,
   repoId, report, requireThat, sha, trusted
 } from './github.mjs';
 import { checksFor, codexReview, mainChecks, waitForMain } from './checks.mjs';
 import { plainText } from './issues.mjs';
+import { analysis, received, relay } from './handoff.mjs';
 
 export function changeClass(files) {
   const paths = files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean));
@@ -66,7 +67,7 @@ export async function preparePull() {
 }
 
 function verdict() {
-  const data = JSON.parse(process.env.ANSWER);
+  const data = process.env.ANALYSIS_FILE ? analysis() : received('review');
   requireThat(['clear', 'changes', 'uncertain'].includes(data.verdict) &&
     typeof data.device === 'boolean', 'Invalid review');
   if (data.verdict === 'changes') plainText(data.comment);
@@ -83,7 +84,21 @@ async function unresolved(api, n) {
     pr.latestReviews.nodes.some(r => r.state === 'CHANGES_REQUESTED');
 }
 
-async function evidence(api, pr, expected) {
+async function functionalEvidence(writer, pr, expected, kind) {
+  const lab = await privateLab(writer);
+  const proof = await writer(lab + '/issues/' + number(process.env.VERIFICATION_ISSUE));
+  requireThat(!proof.pull_request && proof.state === 'closed' && proof.state_reason === 'completed' &&
+    isOwner(proof.user) && !proof.performed_via_github_app, 'Expected a completed private owner report');
+  let record;
+  try { record = JSON.parse(proof.body); } catch { throw new Error('Review the private test report'); }
+  requireThat(record.repository === pr.base.repo.full_name && record.pull === pr.number &&
+    record.head === expected.head && record.base === expected.base && record.merge === expected.combined &&
+    record.kind === kind && record.result === 'passed' &&
+    [record.test, record.environment, record.observed].every(s => typeof s === 'string' && s.trim().length >= 5),
+  'No matching functional test evidence for this merge');
+}
+
+async function evidence(api, pr, expected, writer) {
   if (!sameRevision(pr, expected) || expected.base !== process.env.GITHUB_SHA) return 'revision changed';
   if (pr.mergeable !== true || !sha.test(expected.combined)) return 'no clean merge tree';
   const n = number(pr.number);
@@ -107,8 +122,10 @@ async function evidence(api, pr, expected) {
   const kind = changeClass(files);
   if (kind === 'protected') return 'maintainer review of sensitive paths';
   const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
-  if ((kind !== 'docs' || verdict().device) && (!manual || process.env.VERIFIED_MERGE !== expected.combined)) {
-    return kind === 'device' || verdict().device ? 'missing device verification' : 'missing functional verification';
+  if (kind !== 'docs' || verdict().device) {
+    const test = kind === 'device' || verdict().device ? 'device' : 'functional';
+    if (!manual || !process.env.VERIFICATION_ISSUE) return 'missing ' + test + ' verification';
+    if (writer) await functionalEvidence(writer, pr, expected, test);
   }
   return 'passed';
 }
@@ -121,7 +138,10 @@ export async function evaluatePull() {
   const result = verdict();
   report('PR #' + n + ' · Claude ' + result.verdict + (result.device ? ' · device test required' : '') + '.');
   if (result.verdict !== 'clear') {
-    if (result.verdict === 'changes') output('operation', 'feedback');
+    if (result.verdict === 'changes' && process.env.PREVIEW !== 'true') {
+      relay('review', result);
+      output('operation', 'feedback');
+    }
     return;
   }
   const preview = process.env.PREVIEW === 'true';
@@ -132,7 +152,10 @@ export async function evaluatePull() {
     if (!['CI pending', 'Codex missing', 'Codex pending', 'Codex different revision'].includes(reason)) break;
   }
   report('PR #' + n + ' · ' + reason + '.');
-  if (reason === 'passed' && !preview) output('operation', 'merge');
+  if (reason === 'passed' && !preview) {
+    relay('review', result);
+    output('operation', 'merge');
+  }
 }
 
 export async function publishPull() {
@@ -157,7 +180,7 @@ export async function publishPull() {
     return;
   }
   requireThat(result.verdict === 'clear' && process.env.OPERATION === 'merge', 'No integration decision');
-  requireThat(await evidence(read, pr, expected) === 'passed', 'Evidence changed. Integration held.');
+  requireThat(await evidence(read, pr, expected, writer) === 'passed', 'Evidence changed. Integration held.');
   const latest = await current(read, n);
   requireThat(sameRevision(latest, expected) && latest.mergeable_state === 'clean', 'Pull request changed');
   const merged = await confirm(() => writer(path + '/pulls/' + n + '/merge', 'PUT',

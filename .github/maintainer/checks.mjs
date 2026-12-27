@@ -16,8 +16,10 @@ export function codexReview(comments, head) {
   const review = result?.code_review;
   if (!sha.test(head) || review?.commit_sha !== head) return 'different revision';
   if (review.status !== 'completed') return 'pending';
+  const extra = result.security_review;
+  if (extra?.commit_sha === head && extra.status && extra.status !== 'completed') return 'pending';
   if (review.has_any_findings !== false || review.has_unresolved_findings !== false ||
-      result.security_review?.has_unresolved_findings === true) return 'findings';
+      extra?.has_unresolved_findings === true) return 'findings';
   return 'clean';
 }
 
@@ -27,13 +29,24 @@ export function latestChecks(checks, head) {
     .sort((a, b) => b.id - a.id)[0]);
 }
 
+export function jobReference(check) {
+  const prefix = 'https://github.com/' + repo + '/actions/runs/';
+  requireThat(check.details_url?.startsWith(prefix), 'Unexpected check provenance');
+  const match = check.details_url.slice(prefix.length).match(/^(\d+)\/job\/(\d+)(?:\?.*)?$/);
+  requireThat(match, 'Missing job reference');
+  return { run: number(match[1]), job: number(match[2]) };
+}
+
 const succeeded = x => x?.status === 'completed' && x.conclusion === 'success';
 
 export function acceptedJob(check, job, run, { head, combined, source, branch, event }) {
   const workflow = workflows[check.name];
+  const ref = jobReference(check);
   return Boolean(workflow && sha.test(head) && sha.test(combined) &&
     check.app.id === 15368 && check.head_sha === head && succeeded(check) &&
-    check.id === job.id && job.run_id === run.id && job.name === check.name &&
+    job.id === ref.job && job.run_id === ref.run && job.run_id === run.id && job.name === check.name &&
+    check.url === 'https://api.github.com' + path + '/check-runs/' + check.id &&
+    job.check_run_url === check.url &&
     job.run_attempt === run.run_attempt && job.head_sha === head && succeeded(job) &&
     run.repository.id === repoId && run.head_repository?.id === source && run.head_branch === branch &&
     run.head_sha === head && run.event === event && run.workflow_id === workflow[0] &&
@@ -48,7 +61,7 @@ export async function checksFor(api, expected) {
   if (!required.every(succeeded)) return 'failed or skipped';
   const runs = new Map();
   const results = await Promise.all(required.map(async c => {
-    const job = await api(path + '/actions/jobs/' + number(c.id));
+    const job = await api(path + '/actions/jobs/' + jobReference(c).job);
     if (!runs.has(job.run_id)) runs.set(job.run_id, api(path + '/actions/runs/' + number(job.run_id)));
     const run = await runs.get(job.run_id);
     if (run.status !== 'completed') return 'pending';

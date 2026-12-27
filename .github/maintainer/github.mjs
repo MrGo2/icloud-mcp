@@ -39,6 +39,21 @@ export function report(message) {
 
 export const isOwner = user => user?.id === ownerId && user.login === owner && user.type === 'User';
 
+export async function serverRelease(api) {
+  const versions = (await api.list(path + '/releases')).filter(release =>
+    !release.draft && !release.prerelease && /^v\d+\.\d+\.\d+$/.test(release.tag_name));
+  requireThat(versions.length, 'No published server version');
+  return versions.sort((a, b) => b.tag_name.localeCompare(a.tag_name, 'en', { numeric: true }))[0];
+}
+
+export async function privateLab(api) {
+  const id = number(process.env.PRIVATE_LAB_ID);
+  const lab = await api('/repositories/' + id);
+  requireThat(lab.id === id && isOwner(lab.owner) && lab.private && !lab.fork && lab.permissions.push,
+    'Unexpected private repository');
+  return '/repos/' + lab.full_name;
+}
+
 export function trusted({ release = false } = {}) {
   const env = process.env;
   requireThat(env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === repo &&

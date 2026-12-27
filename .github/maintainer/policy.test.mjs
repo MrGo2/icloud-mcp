@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { desired } from './board.mjs';
-import { codexReview, latestChecks } from './checks.mjs';
-import { confirm, isOwner, owner, ownerId } from './github.mjs';
+import { acceptedJob, codexReview, jobReference, latestChecks } from './checks.mjs';
+import { confirm, isOwner, owner, ownerId, path, repo, repoId, serverRelease } from './github.mjs';
 import { conversation, labelChanges } from './issues.mjs';
 import { changeClass, sameRevision } from './pulls.mjs';
 import { checkServer, versionOf } from './release.mjs';
@@ -102,6 +102,30 @@ test('the four external contributions need checks beyond ordinary CI', () => {
   ]) assert.equal(changeClass(paths.map(filename => ({ filename }))), 'device');
   assert.equal(changeClass([{ filename: 'photos/library.js' }, { filename: 'auth/index.js' },
     { filename: 'package.json' }]), 'protected');
+});
+
+test('#103 records the actual checkout and follows the job’s check-run link', () => {
+  const head = 'ec0c6334ab180a8c18b3c3c3a264938fbba7d146';
+  const combined = 'd1ae3a0bcde2359dcfb78a4a6354089b27525684';
+  const ok = { status: 'completed', conclusion: 'success' };
+  const branch = 'maintainer/cloud-controls';
+  const check = {
+    ...ok, id: 161110141233, name: 'catalogs', app: { id: 15368 }, head_sha: head,
+    url: 'https://api.github.com' + path + '/check-runs/161110141233',
+    details_url: 'https://github.com/' + repo + '/actions/runs/52103640889/job/161110141233'
+  };
+  const job = { ...ok, id: 161110141233, name: 'catalogs', check_run_url: check.url, head_sha: head,
+    run_id: 52103640889, run_attempt: 1, steps: [{ ...ok, name: 'Verified checkout ' + combined }] };
+  const run = { ...ok, id: 52103640889, run_attempt: 1, head_sha: head, head_branch: branch,
+    head_repository: { id: repoId }, repository: { id: repoId }, event: 'pull_request',
+    workflow_id: 460621341, path: '.github/workflows/marketplaces.yml' };
+  assert.deepEqual(jobReference(check), { run: run.id, job: job.id });
+  assert.equal(acceptedJob(check, job, run, { head, combined, source: repoId, branch, event: 'pull_request' }), true);
+});
+
+test('server version discovery ignores the Daybook and plugin release channels', async () => {
+  const list = async () => ['daybook-v1.3.0', 'plugins-v1.0.0', 'v3.4.0', 'v3.5.0'].map(tag_name => ({ tag_name }));
+  assert.equal((await serverRelease({ list })).tag_name, 'v3.5.0');
 });
 
 test('the server, package, and desktop releases describe the same version', () => {

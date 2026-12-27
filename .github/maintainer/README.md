@@ -12,7 +12,7 @@ These Node scripts run in the repository’s existing GitHub Actions workflows. 
 
 ## Protected configuration
 
-Keep personal credentials in protected environments. Restrict `icloud-project` to main and `icloud-publisher` to main and release tags. Use an owner token with the least required permissions for each job and rotate before expiry. The analysis job uses the existing `CLAUDE_CODE_OAUTH_TOKEN` subscription credential. No paid API fallback is configured.
+Keep personal credentials in protected environments. Restrict `icloud-project` to main and `icloud-publisher` to main and release tags. Use an owner token with the least required permissions for each job and rotate before expiry. The analysis job uses the existing `CLAUDE_CODE_OAUTH_TOKEN` subscription credential. A separate, random 32-byte repository secret, `MAINTAINER_HANDOFF_KEY` (base64), encrypts proposed responses and edits between jobs. It grants no account access. Rotate it when no maintenance job is running. No paid API fallback is configured.
 
 | Environment | Secret | Environment variable |
 | --- | --- | --- |
@@ -25,8 +25,12 @@ The repository variables `MAINTAINER_BOARD`, `MAINTAINER_REPLIES`, `MAINTAINER_F
 
 1. On main, run **Claude Code** in **identity** mode twice. Verify one private discussion with a single reply under the expected owner. **board** reconciles open and linked items and verifies the result. A second run should report zero changes. **distribution** verifies the current public version without publishing.
 2. Run **Issue triage** with an issue number for a read-only preview. For a missed event, rerun the original job after checking the latest conversation. A newer reporter message takes precedence. Do not retry an uncertain outbound mail or message.
-3. Run **Claude Code Review** in **preview** mode for a read-only assessment. Use **resume** after a delayed review or check. Only narrowly scoped documentation changes can integrate without additional functional confirmation. For code, the owner must supply the exact tested merge SHA in **verified_merge** after independent verification. Use isolated accounts and controlled recipients for device tests. Sensitive paths require direct review. An integration rechecks main before reporting success.
+3. Run **Claude Code Review** in **preview** mode for a read-only assessment. Use **resume** after a delayed review or check. Only narrowly scoped documentation changes can integrate without additional functional confirmation. For code, the owner must supply the private lab issue number in **verification_issue** after independent verification. Use isolated accounts and controlled recipients for device tests. Sensitive paths require direct review. An integration rechecks main before reporting success.
 4. If main fails, hold further integration and distribution. Investigate on a separate branch and submit the correction or revert through a PR. If a submission to npm is uncertain, check Staged Packages first. After approval, rerun only failed jobs. A pending approval beyond 350 minutes leaves the publication job recoverable. A conflicting asset or package requires investigation.
 5. For a pause, disable the affected repository variable and cancel its active runs. To halt distribution, disable the Release workflow before creating any tag. Rotate compromised or expired credentials in the corresponding environment and repeat the protected checks.
+
+## Functional evidence
+
+The owner records the test as a private lab issue and closes it as completed. Its body must be a JSON object with `repository`, `pull` (number), exact `head`, `base` and `merge` SHAs, `kind` (`device` or `functional`), `test`, `environment`, `observed` and `result` (`passed`). Omit credentials, contact details and personal data. Only the protected publisher can read this report. A change to either parent invalidates it. The maintainer is responsible for the device observations.
 
 For local verification use Node 24, `node --test .github/maintainer/*.test.mjs test/marketplaces.test.js`, `pnpm test` and `actionlint`. The policy tests use public event metadata with discussion text and reporter identities removed.

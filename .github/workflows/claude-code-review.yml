@@ -17,9 +17,9 @@ on:
         type: choice
         options: [preview, resume]
         default: preview
-      verified_merge:
-        description: Exact merge SHA independently tested on the required devices or functional setup
-        type: string
+      verification_issue:
+        description: Private lab issue number containing the completed test report for this exact revision
+        type: number
         required: false
 
 permissions:
@@ -32,7 +32,7 @@ permissions:
 env:
   SUBJECT: ${{ inputs.pull || github.event.pull_request.number }}
   PREVIEW: ${{ inputs.mode == 'preview' }}
-  VERIFIED_MERGE: ${{ inputs.verified_merge }}
+  VERIFICATION_ISSUE: ${{ inputs.verification_issue || '' }}
 
 jobs:
   claude-review:
@@ -48,7 +48,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       revision: ${{ steps.context.outputs.revision }}
-      answer: ${{ steps.ai.outputs.structured_output }}
+      payload: ${{ steps.policy.outputs.payload }}
       operation: ${{ steps.policy.outputs.operation }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -94,7 +94,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ steps.context.outputs.revision }}
-          ANSWER: ${{ steps.ai.outputs.structured_output }}
+          ANALYSIS_FILE: ${{ steps.ai.outputs.execution_file }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
         run: node .github/maintainer/maintain.mjs evaluatePull
 
   decision:
@@ -106,8 +107,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 18
     concurrency:
-      group: icloud-integration
-      cancel-in-progress: false
+      group: ${{ needs.claude-review.outputs.operation == 'merge' && 'icloud-integration' || format('feedback-{0}', inputs.pull || github.event.pull_request.number) }}
+      queue: max
     environment:
       name: icloud-publisher
       deployment: false
@@ -121,7 +122,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}
           REVISION: ${{ needs.claude-review.outputs.revision }}
-          ANSWER: ${{ needs.claude-review.outputs.answer }}
+          PAYLOAD: ${{ needs.claude-review.outputs.payload }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
+          PRIVATE_LAB_ID: ${{ vars.MAINTAINER_LAB_ID }}
           OPERATION: ${{ needs.claude-review.outputs.operation }}
         run: node .github/maintainer/maintain.mjs publishPull
 

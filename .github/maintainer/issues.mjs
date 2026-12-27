@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   client, confirm, digest, event, isOwner, number, output, ownerId, path,
-  publisher, repo, report, requireThat, sha, trusted
+  publisher, repo, report, requireThat, serverRelease, sha, trusted
 } from './github.mjs';
+import { analysis, received, relay } from './handoff.mjs';
 
 const types = ['bug', 'enhancement', 'documentation', 'question'];
 const priorities = ['low', 'normal', 'high', 'urgent'];
@@ -59,20 +60,21 @@ export async function prepareIssue() {
   const api = client(process.env.GH_TOKEN);
   const n = number(process.env.SUBJECT);
   const { issue, comments, state } = await thread(api, n);
-  const preview = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+  const preview = process.env.PREVIEW === 'true';
   if (state.skip || (!preview && (state.handled || state.receipt ||
       (event().comment && event().comment.id !== state.last)))) {
     report('Issue #' + n + ' ignored. Already handled, superseded or out of scope.');
     return;
   }
   const [latest, recent] = await Promise.all([
-    api(path + '/releases/latest'), api(path + '/issues?state=all&per_page=100')
+    serverRelease(api), api(path + '/issues?state=all&per_page=100')
   ]);
   const context = {
     number: n, title: issue.title, body: issue.body, labels: issue.labels.map(l => l.name),
     followUp: Boolean(state.last), latestRelease: latest.tag_name,
     mainVersion: JSON.parse(readFileSync('package.json', 'utf8')).version,
-    commits: history(issue.title + '\n' + issue.body, latest.tag_name),
+    commits: history([issue.title, issue.body, ...comments.filter(c => c.user?.id === issue.user.id)
+      .map(c => c.body)].join('\n'), latest.tag_name),
     comments: comments.map(c => ({
       role: c.user?.id === issue.user.id ? 'reporter' : isOwner(c.user) ? 'maintainer' :
         priorBot(c) ? 'previous triage' : 'other', body: c.body
@@ -122,11 +124,13 @@ export async function validateIssue() {
   const n = number(process.env.SUBJECT);
   const { state, issue } = await thread(client(process.env.GH_TOKEN), n);
   requireThat(state.revision === process.env.REVISION, 'Issue changed during analysis');
-  const data = decision(JSON.parse(process.env.ANSWER), !!state.last);
+  const data = decision(analysis(), !!state.last);
   const changes = labelChanges(issue.labels.map(l => l.name), data, Boolean(state.last));
   report('Issue #' + n + ' · ' + data.type + ' · ' + data.status +
     (changes.remove ? ' · needs-info can be removed' : '') + '.');
-  if (data.status !== 'private') output('ready', 'true');
+  if (data.status === 'private' || process.env.PREVIEW === 'true') return;
+  relay('issue', data);
+  output('ready', 'true');
   if (data.type === 'bug' && data.status === 'investigate') output('candidate', 'true');
 }
 
@@ -140,7 +144,7 @@ export async function publishIssue() {
     report('Issue #' + n + ' has changed or already has a reply. No comment added.');
     return;
   }
-  const data = decision(JSON.parse(process.env.ANSWER), Boolean(state.last));
+  const data = decision(received('issue'), Boolean(state.last));
   requireThat(data.status !== 'private', 'Review privately');
   let body = data.body;
   if (data.duplicate) {
@@ -160,5 +164,9 @@ export async function publishIssue() {
   const after = await confirm(() => api(endpoint + '/comments', 'POST', { body: full }),
     current, result => result.comments.some(c => official(c) && c.body === full));
   const receipt = after.comments.find(c => official(c) && c.body === full);
+  if (after.state.receipt === receipt.id && after.comments.at(-1)?.id === receipt.id &&
+      conversation(after.issue, after.comments.slice(0, -1)).revision === state.revision) {
+    output('answered_revision', after.state.revision);
+  }
   report('Confirmed https://github.com/' + repo + '/issues/' + n + '#issuecomment-' + number(receipt.id));
 }

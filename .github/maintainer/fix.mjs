@@ -1,6 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { conversation } from './issues.mjs';
+import { analysis, received, relay } from './handoff.mjs';
 import {
   client, confirm, digest, event, isOwner, number, output, owner, path, publisher,
   report, requireThat, trusted
@@ -26,6 +29,11 @@ export async function prepareFix() {
     return;
   }
   const comments = await api.list(path + '/issues/' + n + '/comments');
+  const state = conversation(issue, comments);
+  if (process.env.FROM_TRIAGE) {
+    requireThat(state.receipt && state.revision === process.env.ANSWERED_REVISION,
+      'Reporter conversation changed after triage');
+  }
   const text = JSON.stringify({ title: issue.title, body: issue.body, comments: comments.map(c => c.body) });
   requireThat(text.length <= 50000, 'Review long conversation separately');
   writeFileSync('fix-context.json', text, { flag: 'wx' });
@@ -49,23 +57,33 @@ export function plan(proposal) {
   }
   const tests = [...updates.keys()].filter(file => suite.test(file));
   requireThat(tests.length === 1 && updates.size > 1, 'Expected one regression suite and a source edit');
-  const command = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test;
+  const command = JSON.parse(readFileSync('package.json', 'utf8')).scripts.test.split('node --test ')[1];
   requireThat(command.split(/\s+/).includes(tests[0]), 'Regression suite must run in CI');
   return { updates, test: tests[0] };
 }
 
 export function inspectFix() {
-  const proposal = JSON.parse(process.env.PROPOSAL);
+  const proposal = analysis();
   if (proposal.action === 'defer') return report('No safe reproduction. Keep the issue open.');
   plan(proposal);
+  relay('fix', proposal);
   output('reproduce', 'true');
+}
+
+const proposalFile = () => join(process.env.RUNNER_TEMP, 'candidate.json');
+
+export function unpackFix() {
+  trusted();
+  const proposal = received('fix');
+  plan(proposal);
+  writeFileSync(proposalFile(), JSON.stringify(proposal), { mode: 0o600, flag: 'wx' });
 }
 
 // Runs only in the isolated test job. Do not pass repo, OAuth or environment credentials to child processes.
 export function reproduce() {
   requireThat(!process.env.MAINTAINER_TOKEN && !process.env.CLAUDE_CODE_OAUTH_TOKEN &&
-    !process.env.GH_TOKEN && !process.env.PROJECTS_TOKEN, 'Test runner must have no credentials');
-  const { updates, test } = plan(JSON.parse(process.env.PROPOSAL));
+    !process.env.HANDOFF_KEY && !process.env.GH_TOKEN && !process.env.PROJECTS_TOKEN, 'Test runner must have no credentials');
+  const { updates, test } = plan(JSON.parse(readFileSync(proposalFile(), 'utf8')));
   const options = {
     timeout: 180000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
     env: { PATH: process.env.PATH, CI: 'true', USE_TEST_MODE: 'true',
@@ -88,7 +106,7 @@ export async function draft() {
   const n = number(process.env.SUBJECT);
   const head = fixedBranch(n);
   const base = process.env.GITHUB_SHA;
-  const { updates } = plan(JSON.parse(process.env.PROPOSAL));
+  const { updates } = plan(received('fix'));
   const existing = () => history(api, n);
   if ((await existing()).length) return report('An earlier proposal exists. No duplicate PR.');
   const fresh = async () => {

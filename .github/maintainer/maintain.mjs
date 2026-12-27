@@ -1,19 +1,17 @@
 import {
-  client, confirm, isOwner, number, path, publisher, repoId, report, requireThat, trusted
+  client, confirm, isOwner, number, path, privateLab, publisher, repoId, report, requireThat, serverRelease, trusted
 } from './github.mjs';
 import { sync } from './board.mjs';
 import { prepareIssue, publishIssue, validateIssue } from './issues.mjs';
 import { preparePull, evaluatePull, publishPull } from './pulls.mjs';
-import { draft, inspectFix, prepareFix, reproduce } from './fix.mjs';
+import { draft, inspectFix, prepareFix, reproduce, unpackFix } from './fix.mjs';
 import { auditRelease, stage, waitForApproval, bundle, publishRelease } from './release.mjs';
 
 async function identity() {
   const api = await publisher();
-  const labId = number(process.env.PRIVATE_LAB_ID);
-  const [source, lab] = await Promise.all([api(path), api('/repositories/' + labId)]);
-  requireThat(source.id === repoId && source.permissions.push && lab.id === labId &&
-    isOwner(lab.owner) && lab.private && !lab.fork && lab.permissions.push, 'Unexpected identity or repository');
-  const endpoint = '/repos/' + lab.full_name + '/issues';
+  const source = await api(path);
+  requireThat(source.id === repoId && source.permissions.push, 'Unexpected publishing repository');
+  const endpoint = await privateLab(api) + '/issues';
   const marker = '<!-- icloud-mcp:cloud-publisher:v1 -->';
   const matches = data => data.filter(x => isOwner(x.user) && !x.performed_via_github_app &&
     x.body?.endsWith(marker));
@@ -44,13 +42,13 @@ async function identity() {
 
 async function audit() {
   trusted();
-  const tag = (await client(process.env.GH_TOKEN)(path + '/releases/latest')).tag_name;
+  const tag = (await serverRelease(client(process.env.GH_TOKEN))).tag_name;
   await auditRelease(tag);
 }
 
 const commands = new Map(Object.entries({
   identity, sync, prepareIssue, validateIssue, publishIssue, preparePull, evaluatePull, publishPull,
-  prepareFix, inspectFix, reproduce, draft, audit, stage, waitForApproval, bundle, publishRelease
+  prepareFix, inspectFix, unpackFix, reproduce, draft, audit, stage, waitForApproval, bundle, publishRelease
 }));
 const command = commands.get(process.argv[2]);
 requireThat(command, 'Unknown maintenance operation');

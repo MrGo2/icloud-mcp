@@ -7,8 +7,13 @@ on:
     types: [created]
   workflow_dispatch:
     inputs:
+      mode:
+        description: Preview without writing or resume an unanswered issue
+        type: choice
+        options: [preview, resume]
+        default: preview
       issue:
-        description: Preview an existing issue without publishing
+        description: Issue number
         required: true
         type: number
 
@@ -19,6 +24,7 @@ permissions:
 
 env:
   SUBJECT: ${{ inputs.issue || github.event.issue.number }}
+  PREVIEW: ${{ inputs.mode == 'preview' }}
 
 jobs:
   triage:
@@ -36,7 +42,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       revision: ${{ steps.context.outputs.revision }}
-      answer: ${{ steps.ai.outputs.structured_output }}
+      payload: ${{ steps.policy.outputs.payload }}
       ready: ${{ steps.policy.outputs.ready }}
       candidate: ${{ steps.policy.outputs.candidate }}
     steps:
@@ -86,18 +92,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ steps.context.outputs.revision }}
-          ANSWER: ${{ steps.ai.outputs.structured_output }}
+          ANALYSIS_FILE: ${{ steps.ai.outputs.execution_file }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
         run: node .github/maintainer/maintain.mjs validateIssue
 
   respond:
     needs: triage
+    outputs:
+      answered_revision: ${{ steps.post.outputs.answered_revision }}
     if: >-
-      github.event_name != 'workflow_dispatch' && needs.triage.outputs.ready == 'true' &&
+      inputs.mode != 'preview' && needs.triage.outputs.ready == 'true' &&
       vars.MAINTAINER_REPLIES == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: issue-reply-${{ github.event.issue.number }}
+      group: issue-reply-${{ inputs.issue || github.event.issue.number }}
       cancel-in-progress: false
     environment:
       name: icloud-publisher
@@ -108,22 +117,27 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Apply labels and verify one owner response
+        id: post
         env:
           MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}
           REVISION: ${{ needs.triage.outputs.revision }}
-          ANSWER: ${{ needs.triage.outputs.answer }}
+          PAYLOAD: ${{ needs.triage.outputs.payload }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
         run: node .github/maintainer/maintain.mjs publishIssue
 
   correction:
     needs: [triage, respond]
     if: >-
       github.event_name != 'workflow_dispatch' && needs.triage.outputs.candidate == 'true' &&
+      needs.respond.outputs.answered_revision != '' &&
       vars.MAINTAINER_FIXES == 'true'
     uses: ./.github/workflows/claude.yml
     with:
       issue: ${{ github.event.issue.number }}
       mode: fix
+      answered_revision: ${{ needs.respond.outputs.answered_revision }}
     secrets:
+      MAINTAINER_HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
   board:
