@@ -74,7 +74,7 @@ Use a plugin instead of the standalone server above if you want a guided setup. 
 | **Daybook Skills** | Five skills for your existing LOCAL connection. Your current permissions stay in effect. |
 | **iCloud MCP** | The full server with 66 tools, including sending and deleting. No bundled skills. |
 
-Daybook 1.3.0 and the full server plugin pin [iCloud MCP 3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0).
+Daybook 1.4.0 and the full server plugin pin [iCloud MCP 3.6.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.1).
 <!-- /sync:plugins -->
 
 Run `about` to check the version after updating your plugin. The standalone skills use your existing connection.
