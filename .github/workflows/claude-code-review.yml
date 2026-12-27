@@ -141,10 +141,13 @@ jobs:
       name: icloud-project
       deployment: false
     steps:
+      # On a merged fork PR the trusted main SHA is also the PR merge SHA.
+      # Keep the default pull_request_target checkout and verify it before sync.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify the triggering main commit
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Reconcile private cards and verify the result
         env:
           GH_TOKEN: ${{ github.token }}
