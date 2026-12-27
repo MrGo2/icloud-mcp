@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchesProposal, proposalBody, render, updateRuntime, validateLinks, validateCounts } from './readme.mjs';
 import { owner, ownerId, propose, recoverable, repo, repoId, trusted } from './github.mjs';
-import { changeClass, onlyReviewRunning } from './pulls.mjs';
+import { changeClass, onlyReviewRunning, readyToMerge } from './pulls.mjs';
 
 const readme = readFileSync('README.md', 'utf8');
 
-test('#110 cannot wait for its own review check to finish', () => {
+test('#110 cannot wait for its own review check to finish', async () => {
   // At 23:08:30 UTC only claude-review was still running. It finished three seconds later.
   const head = 'f73d55ea4f09c7e37149f574936de584c3316314';
   const run = 52185502185;
@@ -32,6 +32,38 @@ test('#110 cannot wait for its own review check to finish', () => {
   // Before the test job completed, the same review was not enough.
   const runningTest = { ...done[0], status: 'in_progress', conclusion: null };
   assert.ok(!onlyReviewRunning([active, runningTest, ...done.slice(1)], status, head, run, job));
+
+  const base = '8af8047f1591baa2ecb33ed9d6a9edfa106c6ab6';
+  const expected = { base, head, combined: '9766722584a45d8d01ad27a00a07886990fac5ae' };
+  const user = { login: owner, id: ownerId, type: 'User' };
+  const pr = {
+    state: 'open', draft: false, mergeable: true, mergeable_state: 'unstable', user, commits: 1, changed_files: 1,
+    base: { ref: 'main', repo: { id: repoId }, sha: base },
+    head: { ref: 'maintainer/readme-' + base, repo: { id: repoId }, sha: head },
+    title: 'Sync README with the tested packages', body: proposalBody(base, head), merge_commit_sha: expected.combined
+  };
+  const env = {
+    GITHUB_EVENT_NAME: 'pull_request_target', GITHUB_ACTOR_ID: String(ownerId), GITHUB_TRIGGERING_ACTOR: owner,
+    GITHUB_JOB: job, GITHUB_RUN_ID: String(run)
+  };
+  const source = {
+    sha: head, author: user, parents: [{ sha: base }],
+    commit: { message: 'Refresh README from the tested server and plugin catalogs' },
+    files: [{ filename: 'README.md', status: 'modified' }]
+  };
+  const api = async url => url.endsWith('/status') ? status : source;
+  api.list = async () => checks;
+  assert.ok(await readyToMerge(api, pr, expected, env));
+  assert.ok(!await readyToMerge(api, pr, expected, { ...env, GITHUB_RUN_ID: '52185973997' }));
+  assert.ok(!await readyToMerge(api, pr, { ...expected, head: base }, env));
+
+  // The actual owner decision from the resume ran against main, not the PR head.
+  const decision = {
+    ...active, name: 'decision', id: 161374605594, head_sha: base,
+    details_url: 'https://github.com/MrGo2/icloud-mcp/actions/runs/52185973997/job/161374605594'
+  };
+  assert.ok(onlyReviewRunning([decision], status, base, 52185973997, 'decision'));
+  assert.ok(!onlyReviewRunning([decision], status, head, 52185973997, 'decision'));
 });
 // Recorded from the 3.6.0 package and the Daybook 1.3.0 installation on macOS.
 // Newer counts are measured in the isolated CI job, including the installed plugin.
