@@ -1,6 +1,8 @@
 # Changelog
 
-## [3.6.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.0) — Optional Photos on macOS 27 and fixes for Mail and Messages
+## [3.6.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.1) — Optional Photos on macOS 27 and fixes for Mail and Messages
+
+This is the first 3.6 package on npm. [v3.6.0](https://github.com/MrGo2/icloud-mcp/tree/v3.6.0) is a Git tag only. Release checks now have a distinct name so they cannot mask the checks on the main branch. The installation guide follows the published npm version and the plugins keep their own pins.
 
 - [Browse Photos](https://github.com/MrGo2/icloud-mcp/pull/96) with three local, read-only tools. List albums, search photos and videos, and view a downsized local preview. The tools are off by default and require macOS 27, a compatible local library and Full Disk Access.
 - [Reply in Mail](https://github.com/MrGo2/icloud-mcp/pull/99) with the response text preserved above the quoted original. The local client checks the attachment count before sending.
