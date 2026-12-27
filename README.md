@@ -149,7 +149,7 @@ Three [server tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md
 
 **Optional iCloud Drive on macOS** adds four read-only tools for browsing authorized folders, checking file availability and searching Spotlight. A separate opt-in allows the client to read small, current local text files with Swift. Both options are off by default. [Configure Drive](docs/tools.md#icloud-drive-optional-local-only).
 
-**Optional Photos requires macOS 27** and a compatible local library. Its three read-only tools list your albums, find photos by date, album, favorite or text, and show a downsized local preview without location metadata. Nothing is downloaded from iCloud. Photos is off by default and needs Full Disk Access. The macOS 27 requirement applies only to [Photos](docs/tools.md#photos-optional-local-only).
+**[Photos](docs/tools.md#photos-optional-local-only) is optional and requires macOS 27** with a compatible local library. Its three read-only tools list your albums, find photos by date, album, favorite or text, and show a downsized local preview without location metadata. Nothing is downloaded from iCloud. Photos is off by default and needs Full Disk Access. Other services keep their existing system requirements.
 
 ### Apple Calendar and iCloud Calendar
 

@@ -80,4 +80,5 @@ const photosTools = process.env.ICLOUD_PHOTOS_ENABLED === 'true' ? [
     })
 ] : [];
 
-module.exports = { photosTools };
+const photosService = photosTools.length ? 'Photos (read-only, requires macOS 27 and a compatible library)' : '';
+module.exports = { photosTools, photosService };

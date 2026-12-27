@@ -200,12 +200,19 @@ test('all Photos tools require macOS 27 before looking for a library', async t =
 });
 
 test('schema 5001 from macOS 15 and 26 is refused even for a direct preview', async () => {
-  // Album and keyword relationships from the public 15.4.1 and 26.1 osxphotos libraries.
+  // Check each relationship independently. Both names vary in the public
+  // macOS 15.4.1 and 26.1 osxphotos libraries, despite the same schema number.
   const writer = new DatabaseSync(path.join(database, 'Photos.sqlite'));
+  const albumTable = (from, to) => writer.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+  const keywordColumn = (from, to) => writer.exec(`ALTER TABLE Z_1KEYWORDS RENAME COLUMN ${from} TO ${to}`);
   try {
-    for (const [albums, keywords] of [['Z_30ASSETS', 'Z_47KEYWORDS'], ['Z_33ASSETS', 'Z_52KEYWORDS']]) {
-      writer.exec(`ALTER TABLE Z_34ASSETS RENAME TO ${albums};
-        ALTER TABLE Z_1KEYWORDS RENAME COLUMN Z_53KEYWORDS TO ${keywords}`);
+    for (const [rename, current, previous] of [
+      [albumTable, 'Z_34ASSETS', 'Z_30ASSETS'],
+      [albumTable, 'Z_34ASSETS', 'Z_33ASSETS'],
+      [keywordColumn, 'Z_53KEYWORDS', 'Z_47KEYWORDS'],
+      [keywordColumn, 'Z_53KEYWORDS', 'Z_52KEYWORDS']
+    ]) {
+      rename(current, previous);
       try {
         for (const name of ['list-photo-albums', 'search-photos', 'view-photo']) {
           const result = await call(name, name === 'view-photo' ? { id: id(1) } : {});
@@ -213,8 +220,7 @@ test('schema 5001 from macOS 15 and 26 is refused even for a direct preview', as
           assert.match(text(result), /version is not supported/);
         }
       } finally {
-        writer.exec(`ALTER TABLE ${albums} RENAME TO Z_34ASSETS;
-          ALTER TABLE Z_1KEYWORDS RENAME COLUMN ${keywords} TO Z_53KEYWORDS`);
+        rename(previous, current);
       }
     }
   } finally {

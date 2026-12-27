@@ -34,7 +34,7 @@ const { remindersTools } = require('./reminders');
 const { notesTools } = require('./notes');
 const { messagesTools } = require('./messages');
 const { safariTools } = require('./safari');
-const { photosTools } = require('./photos');
+const { photosTools, photosService } = require('./photos');
 const { driveTools } = require('./drive');
 
 // Handlers check mode and error if unsupported
@@ -127,7 +127,7 @@ if (config.READ_ONLY) {
 
 if (getMode() === 'local') {
   console.error('[icloud-mcp] Services: Email, Calendar, Contacts, Reminders, Notes, Messages, Safari' +
-    (photosTools.length ? ', Photos' : '') + (driveTools.length ? ', iCloud Drive' : ''));
+    (photosService ? ', ' + photosService : '') + (driveTools.length ? ', iCloud Drive' : ''));
 } else {
   console.error('[icloud-mcp] Services: Email, Calendar, Contacts');
   console.error(`[icloud-mcp] Credentials configured: ${!!(config.ICLOUD_EMAIL && config.ICLOUD_APP_PASSWORD)}`);
