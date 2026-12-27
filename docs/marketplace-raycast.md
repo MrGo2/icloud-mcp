@@ -21,6 +21,6 @@ If `npx` cannot be found, check `node --version` and `command -v npx` in Termina
 
 For write access, review the [configuration guide](configuration.md) first. Removing `READ_ONLY` and restarting exposes all 66 default tools, including sending mail and deleting events. To remove the integration, select **Uninstall** in **Manage MCP Servers**.
 
-## Verification (3.5.0)
+## Verification (3.6.1)
 
-We ran the command and environment from the import file on macOS with Node.js 24 and a fresh npm cache. The MCP handshake, tool list and `about` confirmed version 3.5.0, 37 tools, LOCAL mode and no configured cloud credentials. The test ran over stdio outside the Raycast app. This is a direct MCP import, independent of Raycast Store approval.
+On 28 December 2026 we ran the command and environment from the import file on macOS with Node.js 24 and a fresh npm cache. The MCP handshake, tool list and `about` confirmed version 3.6.1, 37 tools, LOCAL mode and no configured cloud credentials. We tested the connection over stdio outside the Raycast app. The import works independently of Raycast Store approval.
