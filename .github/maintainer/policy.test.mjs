@@ -94,6 +94,19 @@ test('the most recent check for each job wins on #100', () => {
   assert.equal(selected[0].id, 159651687425);
 });
 
+test('the v3.6.0 tag must not shadow the main CI test at the same commit', () => {
+  const head = '70a9b7f305d73442506a3452ac1c5fb413aa1216';
+  const release = readFileSync(new URL('../workflows/release.yml', import.meta.url), 'utf8');
+  const job = release.match(/^  test:\n((?:    .*\n|\n)+)/m)?.[1];
+  assert.ok(job);
+  const title = job.match(/^    name: (.+)$/m)?.[1] ?? 'test';
+  const checks = [
+    [161358532947, 'test'], [161358532619, 'inspector'], [161358533145, 'catalogs'], [161359948368, title]
+  ].map(([id, name]) => ({ id, name, app: { id: 15368 }, head_sha: head }));
+  assert.deepEqual(latestChecks(checks, head).map(item => item.id),
+    [161358532947, 161358532619, 161358533145]);
+});
+
 test('#65 has no qualifying checks and #76 lacks catalogs', () => {
   const head = 'a0b7e59e640f8982066b675c82d3fba2eb409717';
   const checks = [[155470363586, 'inspector'], [155470363328, 'test']].map(([id, name]) =>

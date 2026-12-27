@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   test:
+    # A tag and main share a commit. Reserve the required "test" check for ci.yml.
+    name: Test release package
     if: >-
       github.repository_id == '1133758283' && github.actor_id == '145497268' &&
       github.triggering_actor == 'MrGo2' && !github.event.deleted
