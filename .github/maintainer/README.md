@@ -18,6 +18,8 @@ The guide distinguishes the source version from the latest npm install and the e
 
 When a tested owner push to `main` needs a change and `MAINTAINER_MERGE` is enabled, a separate job in `icloud-publisher` checks out that exact commit. Both the original push and any rerun must come from the owner. The publisher receives only integer counts from the test job, regenerates the guide and opens one README-only PR under the verified owner account. The usual reviews and checks apply. A matching guide produces no PR. A rerun recognizes an existing proposal for the same commit and never overwrites a branch.
 
+GitHub counts the review job itself as a pending check. Only for a single owner-generated README commit can a review proceed while its own check is running. It verifies the current run and job IDs, the commit parent and file, all other checks and the combined commit status. The publisher repeats those checks before merging. Branch protection and the required CI jobs still apply.
+
 If main changes during a review, only a new verified proposal can supersede an earlier one. The publisher checks the previous branch, owner, title, description, commit parent and sole README change before closing it. Edited proposals stay open.
 
 For a local preview on macOS, install the locked dependencies with `pnpm install --frozen-lockfile` and `npm ci --prefix plugins/daybook-by-mrgo2 --ignore-scripts`. Run `node .github/maintainer/readme-measure.mjs` to check the guide or add `--write` to apply the result locally. If a link target is missing or measurements disagree, CI stops before publication. Fix the source of the mismatch and rerun the checks.

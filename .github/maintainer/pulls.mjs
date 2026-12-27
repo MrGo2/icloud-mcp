@@ -2,9 +2,10 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   client, confirm, digest, event, isOwner, number, output, path, privateLab, publisher,
-  repoId, report, requireThat, sha, trusted
+  owner, ownerId, repoId, report, requireThat, sha, trusted
 } from './github.mjs';
-import { checksFor, codexReview, mainChecks, waitForMain } from './checks.mjs';
+import { checksFor, codexReview, jobReference, mainChecks, waitForMain } from './checks.mjs';
+import { matchesProposal } from './readme.mjs';
 import { plainText } from './issues.mjs';
 import { analysis, received, relay } from './handoff.mjs';
 
@@ -98,6 +99,36 @@ async function functionalEvidence(writer, pr, expected, kind) {
   'No matching functional test evidence for this merge');
 }
 
+// A pull_request_target job is itself a pending check on the PR head (#110).
+// The three required jobs, their checkout and their workflows are verified by checksFor.
+export function onlyReviewRunning(checks, status, head, run, job) {
+  if (status.total_count !== 0 && status.state !== 'success') return false;
+  const pending = checks.filter(c => c.status !== 'completed');
+  if (pending.length !== 1 || !['claude-review', 'decision'].includes(job)) return false;
+  const [self] = pending;
+  if (self.status !== 'in_progress' || self.name !== job || self.app?.id !== 15368) return false;
+  const ref = jobReference(self);
+  return ref.run === run && ref.job === self.id && checks.every(c => c.head_sha === head &&
+    (c === self || c.conclusion === 'success' ||
+      (c.app?.id === 15368 && c.name === 'readme' && c.conclusion === 'skipped')));
+}
+
+async function readyToMerge(api, pr, expected) {
+  if (pr.mergeable_state === 'clean') return true;
+  const env = process.env;
+  if (pr.mergeable_state !== 'unstable' || pr.mergeable !== true ||
+      env.GITHUB_EVENT_NAME !== 'pull_request_target' || env.GITHUB_ACTOR_ID !== String(ownerId) ||
+      env.GITHUB_TRIGGERING_ACTOR !== owner || !matchesProposal(pr, expected.base) ||
+      pr.changed_files !== 1 || pr.commits !== 1) return false;
+  const commit = path + '/commits/' + expected.head;
+  const [checks, status, source] = await Promise.all([
+    api.list(commit + '/check-runs?filter=latest', 'check_runs'), api(commit + '/status'), api(commit)
+  ]);
+  return isOwner(source.author) && source.parents.length === 1 && source.parents[0].sha === expected.base &&
+    source.files?.length === 1 && source.files[0].filename === 'README.md' && source.files[0].status === 'modified' &&
+    onlyReviewRunning(checks, status, expected.head, number(env.GITHUB_RUN_ID), env.GITHUB_JOB);
+}
+
 async function evidence(api, pr, expected, writer) {
   if (!sameRevision(pr, expected) || expected.base !== process.env.GITHUB_SHA) return 'revision changed';
   if (pr.mergeable !== true || !sha.test(expected.combined)) return 'no clean merge tree';
@@ -117,7 +148,7 @@ async function evidence(api, pr, expected, writer) {
     ...expected, branch: pr.head.ref, source: pr.head.repo.id, event: 'pull_request'
   });
   if (ci !== 'passed') return 'CI ' + ci;
-  if (pr.mergeable_state !== 'clean') return 'branch protection or stale base';
+  if (!await readyToMerge(api, pr, expected)) return 'branch protection or stale base';
   if (await mainChecks(api, expected.base) !== 'passed') return 'main not validated';
   const kind = changeClass(files);
   if (kind === 'protected') return 'maintainer review of sensitive paths';
@@ -183,7 +214,7 @@ export async function publishPull() {
   requireThat(result.verdict === 'clear' && process.env.OPERATION === 'merge', 'No integration decision');
   requireThat(await evidence(read, pr, expected, writer) === 'passed', 'Evidence changed. Integration held.');
   const latest = await current(read, n);
-  requireThat(sameRevision(latest, expected) && latest.mergeable_state === 'clean', 'Pull request changed');
+  requireThat(sameRevision(latest, expected) && await readyToMerge(read, latest, expected), 'Pull request changed');
   const merged = await confirm(() => writer(path + '/pulls/' + n + '/merge', 'PUT',
     { sha: expected.head, merge_method: 'merge' }), () => current(read, n),
   p => p.merged && isOwner(p.merged_by) && p.head.sha === expected.head);

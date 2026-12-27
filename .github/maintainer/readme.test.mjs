@@ -3,9 +3,36 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchesProposal, proposalBody, render, updateRuntime, validateLinks, validateCounts } from './readme.mjs';
 import { owner, ownerId, propose, recoverable, repo, repoId, trusted } from './github.mjs';
-import { changeClass } from './pulls.mjs';
+import { changeClass, onlyReviewRunning } from './pulls.mjs';
 
 const readme = readFileSync('README.md', 'utf8');
+
+test('#110 cannot wait for its own review check to finish', () => {
+  // At 23:08:30 UTC only claude-review was still running. It finished three seconds later.
+  const head = 'f73d55ea4f09c7e37149f574936de584c3316314';
+  const run = 52185502185;
+  const job = 'claude-review';
+  const active = {
+    name: job, id: 161372717970, app: { id: 15368 }, head_sha: head, status: 'in_progress',
+    details_url: 'https://github.com/MrGo2/icloud-mcp/actions/runs/52185502185/job/161372717970'
+  };
+  const done = [
+    ['test', 161372721718], ['inspector', 161372721247], ['catalogs', 161372721434],
+    ['board', 161372718353], ['readme', 161373845770]
+  ].map(([name, id]) => ({
+    name, id, app: { id: 15368 }, head_sha: head, status: 'completed',
+    conclusion: name === 'readme' ? 'skipped' : 'success'
+  }));
+  const status = { total_count: 0, state: 'pending' };
+  const checks = [active, ...done];
+  assert.ok(onlyReviewRunning(checks, status, head, run, job));
+  assert.ok(!onlyReviewRunning(done, status, head, run, job));
+  assert.ok(!onlyReviewRunning(checks, status, head, 52185973997, job));
+  assert.ok(!onlyReviewRunning(checks, status, head, run, 'decision'));
+  // Before the test job completed, the same review was not enough.
+  const runningTest = { ...done[0], status: 'in_progress', conclusion: null };
+  assert.ok(!onlyReviewRunning([active, runningTest, ...done.slice(1)], status, head, run, job));
+});
 // Recorded from the 3.6.0 package and the Daybook 1.3.0 installation on macOS.
 // Newer counts are measured in the isolated CI job, including the installed plugin.
 const counts = {

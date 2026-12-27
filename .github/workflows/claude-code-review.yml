@@ -28,6 +28,7 @@ permissions:
   pull-requests: read
   actions: read
   checks: read
+  statuses: read
 
 env:
   SUBJECT: ${{ inputs.pull || github.event.pull_request.number }}
