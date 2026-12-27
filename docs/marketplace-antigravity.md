@@ -2,7 +2,7 @@
 
 Install from a local checkout with the [Antigravity CLI](https://antigravity.google/docs/plugins/). These are repository plugins. Google reviews partner submissions separately for its [Marketplace](https://antigravity.google/docs/marketplace/).
 
-The [published catalog](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.3.0/marketplace.json) lists the three [release ZIPs](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.3.0) and their SHA-256 checksums.
+The [published catalog](https://github.com/MrGo2/icloud-mcp/releases/download/daybook-v1.4.0/marketplace.json) lists the three [release ZIPs](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.4.0) and their SHA-256 checksums.
 
 ## Choose one setup
 
@@ -14,7 +14,7 @@ Use macOS and run the commands from the repository root. The two plugins that st
 | `antigravity-daybook-skills` | `daybook-skills` | Five skills. Requires an existing local iCloud MCP server. Its permissions stay unchanged. |
 | `antigravity-icloud-mcp` | `icloud-mcp` | Full local server, including send, edit and delete tools. No skills. |
 
-The bundled server configurations start in LOCAL mode with Drive disabled and blank iCloud credentials. The full server can send messages and modify records. Review tool requests before granting access.
+The bundled server configurations start in LOCAL mode with Drive and Photos disabled and blank iCloud credentials. The full server can send messages and modify records. Review tool requests before granting access.
 
 For Daybook, run the following commands. Substitute the directory from the table to select another setup.
 

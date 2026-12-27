@@ -1,8 +1,12 @@
 # Daybook distribution status
 
-Updated 2026-12-20. [Daybook Skills by MrGo2](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory) is live in Claude’s directory as a community plugin. The full Daybook plugin still needs organization verification. Both are available separately through the Git marketplace.
+Claude directory status as of 2026-12-20. [Daybook Skills by MrGo2](https://claude.ai/customize/plugins/id/6688d5ce-243a-4ec2-b54a-af5735ddb05a%40anthropic-plugin-directory?via=directory) is live in Claude’s directory as a community plugin. The full Daybook plugin still needs organization verification. Both are available separately through the Git marketplace.
 
-## Published on GitHub
+## Repository plugins
+
+Daybook 1.4.0 and the full server plugins for Claude Code, Codex, Cursor and Antigravity use [iCloud MCP 3.6.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.1). Daybook exposes 37 tools in read-only mode. The full server exposes 66 and includes the Mail and Messages fixes. Both leave Photos and Drive off, even if your shell enables them. The standalone skills and ChatGPT downloads remain at 1.1.0.
+
+## Earlier releases on GitHub
 
 - [iCloud MCP 3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0) adds local Messages search and optional HTML email. The full server registers 66 tools by default.
 - [Daybook 1.3.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.3.0) updates the Claude Code, Codex, Cursor and Antigravity plugins to iCloud MCP 3.5.0 with 37 tools in read-only mode. The standalone skills and ChatGPT downloads remain at 1.1.0.

@@ -60,7 +60,7 @@ function checkPlugin(client, name, path, config) {
   assert.deepEqual(server.env, {
     USE_LOCAL_MODE: 'true', READ_ONLY: String(name !== 'icloud-mcp'),
     ICLOUD_EMAIL: '', ICLOUD_APP_PASSWORD: '',
-    ICLOUD_DRIVE_ENABLED: 'false', ICLOUD_DRIVE_READ_TEXT: 'false'
+    ICLOUD_DRIVE_ENABLED: 'false', ICLOUD_DRIVE_READ_TEXT: 'false', ICLOUD_PHOTOS_ENABLED: 'false'
   });
 }
 

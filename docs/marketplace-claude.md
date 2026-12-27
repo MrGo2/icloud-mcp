@@ -8,7 +8,7 @@ The Daybook bundle includes the same skills. Install only one copy.
 
 ## Install from the Git marketplace in Claude Code
 
-This GitHub repository hosts the catalog. Use a current Claude Code release on macOS. The two server options require Node.js 24 or newer and npm with registry access. Grant macOS access only to apps you intend to use.
+This GitHub repository hosts the catalog. Use a current Claude Code release on macOS. Both server options use iCloud MCP 3.6.1 and leave Photos and Drive disabled. They require Node.js 24 or newer and npm with registry access. Grant macOS access only to apps you intend to use.
 
 From a terminal, add the marketplace once.
 
@@ -21,7 +21,7 @@ Pick one command. Installing a second server can duplicate tools, and a read-onl
 | Choose | Command | What it installs |
 | --- | --- | --- |
 | Daybook (recommended) | `claude plugin install daybook-by-mrgo2@icloud-mcp` | Five skills and the read-only local server. Claude Code installs the pinned npm dependency. |
-| Full server | `claude plugin install icloud-mcp@icloud-mcp` | Starts in LOCAL mode with 66 tools, including sending and deleting. Uses npx with a pinned package. Drive starts disabled and the plugin sets the two iCloud credential variables to empty strings. |
+| Full server | `claude plugin install icloud-mcp@icloud-mcp` | Starts in LOCAL mode with 66 tools, including sending and deleting. Uses npx with a pinned package. Drive and Photos start disabled and the plugin sets the two iCloud credential variables to empty strings. |
 | Skills only | `claude plugin install daybook-skills@icloud-mcp` | Five skills for an existing LOCAL connection. Adds no server. The skills cannot change the permissions of your existing connection. |
 
 Restart Claude Code. Run `/mcp` to check the connection. Ask Claude to call `about` and confirm LOCAL mode before using the skills. For Daybook or skills only, type `/` and search for `daily-briefing`. If the server cannot start, check that Claude Code can find Node.js and npm on its PATH.
