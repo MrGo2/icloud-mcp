@@ -132,11 +132,12 @@ function localActions({ jxa, lookupArgs, runMailJSON, selectMessage }) {
     `;
     return withFiles(attachments, async files => {
       const script = jxa({ ...args, files }, create + `
-        const existing = ARGS.files.length ? out.content.attachments().length : 0;
+        // Mail 16 can count the JXA collection but may fail to materialize its items.
+        const existing = ARGS.files.length ? out.content.attachments.length : 0;
         for (const file of ARGS.files) {
           out.content.attachments.push(mail.Attachment({ fileName: Path(file) }));
         }
-        if (ARGS.files.length && out.content.attachments().length !== existing + ARGS.files.length) {
+        if (ARGS.files.length && out.content.attachments.length !== existing + ARGS.files.length) {
           throw new Error('Mail did not confirm every attachment.');
         }
         if (ARGS.draft) {

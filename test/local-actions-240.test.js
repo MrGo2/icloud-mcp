@@ -30,9 +30,11 @@ function setup(t, names = ['INBOX', 'Archive', 'Deleted Messages']) {
   function outgoing({content}, reply = false) {
     let text = content || '', cached = false;
     const files = [];
-    const read = Object.assign(() => { cached = reply; return text; }, { attachments: Object.assign(() => files, {
+    // On Mail 16 the specifier exposes its length even when fetching the objects fails.
+    const read = Object.assign(() => { cached = reply; return text; }, { attachments: {
+      get length() { return files.length; },
       push(a) { files.push(a); events.push(['attachment', a.fileName, fs.readFileSync(a.fileName, 'utf8')]); }
-    }) });
+    } });
     return {get content() {return read;}, set content(value) { if (!cached) text = value; }, // Mail drops this after a read.
       toRecipients: [], ccRecipients: [], bccRecipients: []};
   }
@@ -124,6 +126,17 @@ test('LOCAL native reply-all preserves the quoted text and sends once', async t 
   assert.equal(events.length,2);
   assert.equal(events[1][0],'send');
   assert.equal(events[1][1],'body\n\n> original\n> second line');
+});
+
+test('LOCAL reply with a file keeps the text and counts the attachment without fetching it', async t => {
+  const { local, msg, events } = setup(t);
+  const body = 'Segunda línea con acentos para comprobar la recepción.';
+  await local.composeLocal({ body, replyTo: { uid: msg.id(), account: 'iCloud' },
+    attachments: [{ filename: 'pr-99.txt', content: Buffer.from(body) }] });
+  assert.deepEqual(events.map(event => event[0]), ['reply', 'attachment', 'send']);
+  assert.equal(events[1][2], body);
+  assert.equal(events[2][1], body + '\n\n> original\n> second line');
+  assert.equal(fs.existsSync(events[1][1]), false);
 });
 
 test('LOCAL reply leaves image placeholders and blank originals out of the quote', async t => {
