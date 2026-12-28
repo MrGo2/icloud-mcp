@@ -153,6 +153,32 @@ for (const n of [1, 3, 6]) db.prepare('INSERT INTO Z_34ASSETS VALUES (1, ?)').ru
 db.prepare('INSERT INTO Z_34ASSETS VALUES (3, 1)').run();
 db.close();
 
+// Photos' search index, with the columns search-photos reads.
+const searchIndex = path.join(database, 'search', 'leo.sqlite');
+const lexemeIds = (...list) => {
+  const bytes = Buffer.alloc(list.length * 4);
+  list.forEach((value, i) => bytes.writeUInt32LE(value, i * 4));
+  return bytes;
+};
+fs.mkdirSync(path.dirname(searchIndex));
+const leo = new DatabaseSync(searchIndex);
+leo.exec(`CREATE TABLE items (pk INTEGER PRIMARY KEY, identifier TEXT UNIQUE, type INTEGER, lexeme_ids BLOB);
+  CREATE TABLE lexicon (pk INTEGER PRIMARY KEY, lexeme_id INTEGER, type INTEGER, category INTEGER, content TEXT)`);
+// lexeme id, type (2 for Photos' plurals and synonyms), category, content
+for (const row of [[1, 1, 4000, 'Dog'], [1, 2, 4000, 'Dogs'], [3, 1, 4000, 'Beach'], [4, 1, 2060, 'Sunset Beach'],
+  [262, 1, 8080, 'Harbour Agua'], [7, 1, 4130, 'Passport'], [8, 1, 11010, 'Jane Roe'], [9, 1, 11000, 'Driver License'],
+  [15, 1, 4030, 'Unlisted'], [16, 1, 4000, null]]) {
+  leo.prepare('INSERT INTO lexicon (lexeme_id, type, category, content) VALUES (?, ?, ?, ?)').run(...row);
+}
+// Items the library hides, deletes or makes invisible, and one it lacks, also match dog.
+for (const [n, lexemes] of [[1, [1, 3]], [2, [3, 15]], [3, [1, 3]], [4, [1, 3]], [5, [1]], [6, [4]], [7, [262]],
+  [8, [7, 8, 9]], [99, [1]]]) {
+  leo.prepare('INSERT INTO items (identifier, type, lexeme_ids) VALUES (?, 1, ?)').run(id(n), lexemeIds(...lexemes));
+}
+// Rows for albums, memories and other non-photo items are neither matched nor checked.
+leo.prepare('INSERT INTO items (identifier, type, lexeme_ids) VALUES (?, 2, NULL)').run(ALBUM.meters);
+leo.close();
+
 preview(1, jpeg(600, 400));
 preview(2, jpeg(480, 360), true);
 preview(9, jpeg(800, 600, Buffer.alloc(1024 * 1024 + 1, 0x11)));
@@ -290,7 +316,7 @@ test('search-photos filters combine and refuse an unknown album', async () => {
 
 test('search-photos matches text literally and ignores case beyond ASCII', async () => {
   assert.deepEqual(ids(await call('search-photos', { query: 'ÁLBUM' })), [1]);
-  assert.deepEqual(ids(await call('search-photos', { query: 'agua' })), [1]);
+  assert.deepEqual(ids(await call('search-photos', { query: 'agua' })), [1, 7]);
   assert.deepEqual(ids(await call('search-photos', { query: 'GAS METER' })), [7]);
   assert.deepEqual(ids(await call('search-photos', { query: 'ΚΟΣ' })), [9]);
   assert.deepEqual(ids(await call('search-photos', { query: 'strasse' })), [10]);
@@ -298,6 +324,51 @@ test('search-photos matches text literally and ignores case beyond ASCII', async
   assert.deepEqual(ids(await call('search-photos', { query: '%' })), [2]);
   assert.deepEqual(ids(await call('search-photos', { query: '_' })), [2]);
   assert.deepEqual(ids(await call('search-photos', { query: 'nothing' })), []);
+});
+
+test('search-photos query also matches every word Photos’ search index holds, never ID documents', async () => {
+  const before = fs.readFileSync(searchIndex);
+  for (const [query, expected] of [['dog', [1]], ['DOGS', [1]], ['dog beach', [1]], ['beach', [1, 2, 6]],
+    ['sunset', [6]], ['harbour', [7]], ['meter dog', []], ['passport', []], ['roe', []], ['license', []],
+    ['unlisted', []]]) {
+    assert.deepEqual(ids(await call('search-photos', { query })), expected, query);
+  }
+  assert.deepEqual(ids(await call('search-photos', { query: 'beach', mediaType: 'video' })), [6]);
+  assert.deepEqual(fs.readFileSync(searchIndex), before);
+});
+
+test('search-photos query keeps the literal search when the index is missing or unrecognised', async () => {
+  const saved = fs.readFileSync(searchIndex);
+  const literalOnly = async () => {
+    assert.deepEqual(ids(await call('search-photos', { query: 'dog' })), []);
+    assert.deepEqual(ids(await call('search-photos', { query: 'agua' })), [1]);
+  };
+  try {
+    fs.rmSync(searchIndex);
+    await literalOnly();
+    assert.ok(!fs.existsSync(searchIndex));
+    for (const [change, ...args] of [['ALTER TABLE items RENAME COLUMN lexeme_ids TO ids'],
+      ['ALTER TABLE lexicon RENAME COLUMN content TO text'],
+      ...[null, 'text', Buffer.from([1, 0, 0]), lexemeIds(9, 7)].map(value =>
+        ['UPDATE items SET lexeme_ids = ? WHERE identifier = ?', value, id(8)])]) {
+      fs.writeFileSync(searchIndex, saved);
+      const writer = new DatabaseSync(searchIndex);
+      writer.prepare(change).run(...args);
+      writer.close();
+      await literalOnly();
+    }
+    fs.writeFileSync(searchIndex, saved);
+    const writer = new DatabaseSync(searchIndex);
+    writer.exec('BEGIN EXCLUSIVE');
+    try {
+      assert.match(text(await call('search-photos', { query: 'dog' })), /library is busy/);
+    } finally {
+      writer.exec('ROLLBACK');
+      writer.close();
+    }
+  } finally {
+    fs.writeFileSync(searchIndex, saved);
+  }
 });
 
 function segments(bytes) {
