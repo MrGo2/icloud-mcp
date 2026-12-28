@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.6.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.2) — Read local notes again and search the Photos index
+
+- [Read a note](https://github.com/MrGo2/icloud-mcp/pull/117) in LOCAL mode without the JavaScript for Automation syntax error reported in [#116](https://github.com/MrGo2/icloud-mcp/issues/116). The fix was checked against Notes on macOS 15.8.4. Thanks to DonFazen.
+- [Search Photos](https://github.com/MrGo2/icloud-mcp/pull/115) by words in the on-device index, including people, places and text in pictures. These matches can reveal sensitive information. Photos stays off by default and requires macOS 27. Titles, captions and keywords still work when the index is missing or its layout is unrecognized. Thanks to sirfergy.
+
 ## [Daybook 1.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.4.0) — Updated server and explicit Photos defaults
 
 - The Claude Code, Codex, Cursor and Antigravity plugins use [iCloud MCP 3.6.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.1). Daybook keeps its five skills and 37 read-only tools. The full edition includes the fixes for sending messages, reacting and replying in Mail.

@@ -18,7 +18,7 @@
 Connect your AI assistant to **seven Apple apps on macOS, with optional Photos and iCloud Drive access** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
 <!-- sync:summary -->
-**Source 3.6.1 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
+**Source 3.6.2 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
 <!-- /sync:summary -->
 
 [Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
@@ -121,7 +121,7 @@ For a separate Claude Code setup, [Daybook](https://github.com/MrGo2/icloud-mcp/
 ## Upgrading
 
 <!-- sync:changes -->
-[Changes in 3.6.1](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md) — Optional Photos on macOS 27 and fixes for Mail and Messages
+[Changes in 3.6.2](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md) — Read local notes again and search the Photos index
 <!-- /sync:changes -->
 
 ### Version 3.6
