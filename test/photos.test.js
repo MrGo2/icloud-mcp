@@ -166,7 +166,7 @@ leo.exec(`CREATE TABLE items (pk INTEGER PRIMARY KEY, identifier TEXT UNIQUE, ty
   CREATE TABLE lexicon (pk INTEGER PRIMARY KEY, lexeme_id INTEGER, type INTEGER, category INTEGER, content TEXT)`);
 // lexeme id, type (2 for Photos' plurals and synonyms), category, content
 for (const row of [[1, 1, 4000, 'Dog'], [1, 2, 4000, 'Dogs'], [3, 1, 4000, 'Beach'], [4, 1, 2060, 'Sunset Beach'],
-  [262, 1, 8080, 'Harbour'], [7, 1, 4130, 'Passport'], [8, 1, 11010, 'Jane Roe'], [9, 1, 11000, 'Driver License'],
+  [262, 1, 8080, 'Harbour Agua'], [7, 1, 4130, 'Passport'], [8, 1, 11010, 'Jane Roe'], [9, 1, 11000, 'Driver License'],
   [15, 1, 4030, 'Unlisted'], [16, 1, 4000, null]]) {
   leo.prepare('INSERT INTO lexicon (lexeme_id, type, category, content) VALUES (?, ?, ?, ?)').run(...row);
 }
@@ -316,7 +316,7 @@ test('search-photos filters combine and refuse an unknown album', async () => {
 
 test('search-photos matches text literally and ignores case beyond ASCII', async () => {
   assert.deepEqual(ids(await call('search-photos', { query: 'ÁLBUM' })), [1]);
-  assert.deepEqual(ids(await call('search-photos', { query: 'agua' })), [1]);
+  assert.deepEqual(ids(await call('search-photos', { query: 'agua' })), [1, 7]);
   assert.deepEqual(ids(await call('search-photos', { query: 'GAS METER' })), [7]);
   assert.deepEqual(ids(await call('search-photos', { query: 'ΚΟΣ' })), [9]);
   assert.deepEqual(ids(await call('search-photos', { query: 'strasse' })), [10]);

@@ -265,8 +265,8 @@ Registered only with `ICLOUD_PHOTOS_ENABLED=true`. All three are read-only.
 
 Only macOS 27 can access Photos. The tools open
 `~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite` read-only.
-Text queries also attach `database/search/leo.sqlite` read-only after resolving its
-columns; a missing or unrecognised index leaves only the literal search.
+Text queries also attach `database/search/leo.sqlite` read-only and resolve its
+columns before reading it; a missing or unrecognised index leaves only the literal search.
 Each request checks both `LibrarySchemaVersion` 5001 and the required tables
 and columns. macOS 15 and 26 also use 5001. Hidden, trashed and invisible
 assets are excluded everywhere. Errors use fixed messages so no path leaks.
