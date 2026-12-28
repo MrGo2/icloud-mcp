@@ -30,6 +30,20 @@ export function conversation(issue, comments) {
   return { marker, revision, last: last?.id, receipt: receipts[0]?.id, handled };
 }
 
+export function currentAnalysis(state, revision) {
+  return Boolean(!state.skip && !state.handled && !state.receipt && state.revision === revision);
+}
+
+// GitHub resolves closing keywords and manually linked PRs. Never let a model infer
+// the relationship solely from text supplied by a reporter or a contributor.
+export async function linkedPulls(api, n) {
+  const result = await api.query('query($n:Int!){repository(owner:"MrGo2",name:"icloud-mcp"){' +
+    'issue(number:$n){closedByPullRequestsReferences(first:10){nodes{number state repository{nameWithOwner}}}}}}',
+  { n: number(n) });
+  return result.repository.issue.closedByPullRequestsReferences.nodes
+    .filter(p => p.repository.nameWithOwner === repo && p.state === 'OPEN').map(p => number(p.number));
+}
+
 async function thread(api, n) {
   const endpoint = path + '/issues/' + number(n);
   const [issue, comments] = await Promise.all([api(endpoint), api.list(endpoint + '/comments')]);
@@ -66,10 +80,11 @@ export async function prepareIssue() {
     report('Issue #' + n + ' ignored. Already handled, superseded or out of scope.');
     return;
   }
-  const [latest, recent] = await Promise.all([
-    serverRelease(api), api(path + '/issues?state=all&per_page=100')
+  const [latest, recent, openPulls] = await Promise.all([
+    serverRelease(api), api(path + '/issues?state=all&per_page=100'), linkedPulls(api, n)
   ]);
   const context = {
+    openPulls,
     number: n, title: issue.title, body: issue.body, labels: issue.labels.map(l => l.name),
     followUp: Boolean(state.last), latestRelease: latest.tag_name,
     mainVersion: JSON.parse(readFileSync('package.json', 'utf8')).version,
@@ -122,8 +137,12 @@ export function labelChanges(labels, proposed, followUp) {
 
 export async function validateIssue() {
   const n = number(process.env.SUBJECT);
-  const { state, issue } = await thread(client(process.env.GH_TOKEN), n);
-  requireThat(state.revision === process.env.REVISION, 'Issue changed during analysis');
+  const api = client(process.env.GH_TOKEN);
+  const { state, issue } = await thread(api, n);
+  if (state.revision !== process.env.REVISION || (process.env.PREVIEW !== 'true' &&
+      !currentAnalysis(state, process.env.REVISION))) {
+    return report('Issue #' + n + ' changed during analysis. Discarded the stale answer.');
+  }
   const data = decision(analysis(), !!state.last);
   const changes = labelChanges(issue.labels.map(l => l.name), data, Boolean(state.last));
   report('Issue #' + n + ' · ' + data.type + ' · ' + data.status +
@@ -131,7 +150,9 @@ export async function validateIssue() {
   if (data.status === 'private' || process.env.PREVIEW === 'true') return;
   relay('issue', data);
   output('ready', 'true');
-  if (data.type === 'bug' && data.status === 'investigate') output('candidate', 'true');
+  if (data.type === 'bug' && data.status === 'investigate' && !(await linkedPulls(api, n)).length) {
+    output('candidate', 'true');
+  }
 }
 
 export async function publishIssue() {
@@ -140,7 +161,7 @@ export async function publishIssue() {
   const endpoint = path + '/issues/' + n;
   const current = () => thread(api, n);
   const { issue, state } = await current();
-  if (state.skip || state.handled || state.receipt || state.revision !== process.env.REVISION) {
+  if (!currentAnalysis(state, process.env.REVISION)) {
     report('Issue #' + n + ' has changed or already has a reply. No comment added.');
     return;
   }
@@ -159,7 +180,7 @@ export async function publishIssue() {
   if (remove) await confirm(() => api(endpoint + '/labels/needs-info', 'DELETE'),
     labels, result => !result.includes('needs-info'));
   const check = (await current()).state;
-  requireThat(!check.handled && check.revision === state.revision, 'Issue changed before publication');
+  if (!currentAnalysis(check, state.revision)) return report('Issue #' + n + ' changed before publication. No reply sent.');
   const full = body + '\n\n' + state.marker;
   const after = await confirm(() => api(endpoint + '/comments', 'POST', { body: full }),
     current, result => result.comments.some(c => official(c) && c.body === full));

@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversation } from './issues.mjs';
+import { conversation, linkedPulls } from './issues.mjs';
 import { analysis, received, relay } from './handoff.mjs';
 import {
   client, propose, digest, event, isOwner, number, output, owner, path, publisher,
@@ -24,7 +24,8 @@ export async function prepareFix() {
     requireThat(isOwner(payload.comment.user) && /^@claude fix\s*$/i.test(payload.comment.body), 'Owner command only');
   }
   const issue = await api(path + '/issues/' + n);
-  if (issue.pull_request || issue.state !== 'open' || issue.locked || (await history(api, n)).length) {
+  if (issue.pull_request || issue.state !== 'open' || issue.locked || (await history(api, n)).length ||
+      (await linkedPulls(api, n)).length) {
     report('Issue #' + n + ' is ineligible or already has a proposal.');
     return;
   }
@@ -109,7 +110,8 @@ export async function draft() {
   const { updates } = plan(received('fix'));
   const fresh = async () => {
     const issue = await api(path + '/issues/' + n);
-    requireThat(issue.state === 'open' && fingerprint(issue) === process.env.ISSUE_REVISION &&
+    requireThat(issue.state === 'open' && !(await linkedPulls(api, n)).length &&
+      fingerprint(issue) === process.env.ISSUE_REVISION &&
       (await api(path + '/git/ref/heads/main')).object.sha === base, 'Issue or main advanced. Reproduce again.');
   };
   await propose(api, {

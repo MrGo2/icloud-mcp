@@ -11,13 +11,15 @@ permissions:
 
 jobs:
   test:
+    timeout-minutes: 12
     outputs:
       counts: ${{ steps.readme.outputs.counts }}
       changed: ${{ steps.readme.outputs.changed }}
     # macOS runner: mode.js hard-blocks LOCAL mode on other platforms, and the
     # suites exercise mode switching. Free for public repos.
     # The standard ARM pool has repeatedly timed out before checkout.
-    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-latest' }}
+    # Approving a first-time contributor can make the first actual job attempt 2.
+    runs-on: ${{ (github.run_attempt == '1' || (github.run_attempt == '2' && github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR')) && 'macos-26-intel' || 'macos-latest' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -3,6 +3,7 @@ import {
 } from './github.mjs';
 import { publishReadme } from './readme.mjs';
 import { sync } from './board.mjs';
+import { collectReports, recover } from './recovery.mjs';
 import { prepareIssue, publishIssue, validateIssue } from './issues.mjs';
 import { preparePull, evaluatePull, publishPull } from './pulls.mjs';
 import { draft, inspectFix, prepareFix, reproduce, unpackFix } from './fix.mjs';
@@ -55,7 +56,7 @@ async function audit() {
 }
 
 const commands = new Map(Object.entries({
-  identity, sync, publishReadme, prepareIssue, validateIssue, publishIssue, preparePull, evaluatePull, publishPull,
+  identity, sync, collectReports, recover, publishReadme, prepareIssue, validateIssue, publishIssue, preparePull, evaluatePull, publishPull,
   prepareFix, inspectFix, unpackFix, reproduce, draft, audit, releaseIdentity, stage, waitForApproval, bundle, publishRelease
 }));
 const command = commands.get(process.argv[2]);

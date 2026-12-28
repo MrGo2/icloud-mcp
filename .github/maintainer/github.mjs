@@ -54,11 +54,26 @@ export async function privateLab(api) {
   return '/repos/' + lab.full_name;
 }
 
-export function trusted({ release = false, readme = false } = {}) {
+export function trusted({ release = false, readme = false, recovery = false } = {}) {
   const env = process.env;
   requireThat(env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === repo &&
     env.GITHUB_REPOSITORY_ID === String(repoId) && sha.test(env.GITHUB_SHA), 'Unexpected repository');
   const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+  const workflow = name => env.GITHUB_WORKFLOW_REF === repo + '/.github/workflows/' + name + '.yml@' + main;
+  if (recovery) {
+    requireThat(env.GITHUB_REF === main && workflow('issue-triage') &&
+      (manual || env.GITHUB_EVENT_NAME === 'schedule'), 'Expected the maintenance workflow on main');
+    if (!manual) return;
+  }
+  // The repository token can request a fresh assessment, never an owner command.
+  if (manual && !release && !readme && !recovery && env.GITHUB_ACTOR_ID === '41898282') {
+    const inputs = event().inputs;
+    requireThat(env.GITHUB_ACTOR === 'github-actions[bot]' && env.GITHUB_TRIGGERING_ACTOR === env.GITHUB_ACTOR &&
+      env.GITHUB_REF === main && inputs?.mode === 'recover' && /^[a-f0-9]{32}$/.test(inputs.recovery_key) &&
+      ((workflow('issue-triage') && number(inputs.issue) === number(env.SUBJECT)) ||
+       (workflow('claude-code-review') && number(inputs.pull) === number(env.SUBJECT))), 'Invalid recovery dispatch');
+    return;
+  }
   if (manual || release || readme) requireThat(env.GITHUB_ACTOR_ID === String(ownerId) &&
     env.GITHUB_TRIGGERING_ACTOR === owner, 'Owner access required');
   if (readme) {
@@ -75,9 +90,25 @@ export function trusted({ release = false, readme = false } = {}) {
   }
 }
 
+// A GET can be replayed after a transient failure. For writes, confirm() only reads back.
+export async function retryRead(read, pause = delay) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); } catch (error) {
+      const transient = [408, 429, 500, 502, 503, 504].includes(error.status) ||
+        error.name === 'TimeoutError' || (error instanceof TypeError && error.message === 'fetch failed');
+      if (!transient || attempt >= 2 || error.retryAfter > 30) throw error;
+      await pause(Math.max(error.retryAfter || 0, 2 ** attempt) * 1000);
+    }
+  }
+}
+
 export function client(token) {
   requireThat(token, 'Authorization unavailable. Check the protected environment and expiry.');
   async function api(endpoint, method = 'GET', body) {
+    const send = () => request(endpoint, method, body);
+    return method === 'GET' ? retryRead(send) : send();
+  }
+  async function request(endpoint, method, body) {
     const url = new URL(endpoint, 'https://api.github.com');
     requireThat(url.origin === 'https://api.github.com' || url.origin === 'https://uploads.github.com',
       'Unexpected API host');
@@ -95,14 +126,14 @@ export function client(token) {
     if (!response.ok) {
       // Avoid copying API inputs, private repository names or response bodies into public logs.
       throw Object.assign(new Error('GitHub API ' + method + ' returned HTTP ' + response.status),
-        { status: response.status });
+        { status: response.status, retryAfter: Number(response.headers.get('retry-after')) });
     }
     const expiry = response.headers.get('github-authentication-token-expiration');
     if (expiry && Date.parse(expiry) < Date.now() + 14 * 86400000 && !api.warned) {
       console.log('::warning::Renew the protected environment credential within 14 days.');
       api.warned = true;
     }
-    return response.status === 204 ? null : response.json();
+    return response.status === 204 || response.headers.get('content-length') === '0' ? null : response.json();
   }
   api.query = async (query, variables = {}) => {
     const result = await api('/graphql', 'POST', { query, variables });

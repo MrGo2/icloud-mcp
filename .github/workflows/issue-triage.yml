@@ -1,20 +1,28 @@
 name: Issue triage
+run-name: >-
+  ${{ inputs.mode == 'recover' && format('Recovery issue #{0} {1}', inputs.issue, inputs.recovery_key) || (inputs.issue || github.event.issue.number) && format('Issue triage #{0}', inputs.issue || github.event.issue.number) || 'Check stalled work' }}
 
 on:
+  schedule:
+    - cron: '13,43 * * * *'
   issues:
-    types: [opened, reopened, closed, labeled, unlabeled]
+    types: [opened, edited, reopened, closed, labeled, unlabeled]
   issue_comment:
-    types: [created]
+    types: [created, edited]
   workflow_dispatch:
     inputs:
       mode:
-        description: Preview without writing or resume an unanswered issue
+        description: Preview or resume one issue, inspect or sweep stalled work, or recover an exact event
         type: choice
-        options: [preview, resume]
+        options: [preview, resume, recover, inspect, sweep]
         default: preview
+      recovery_key:
+        description: Conversation fingerprint supplied by maintenance
+        type: string
+        required: false
       issue:
-        description: Issue number
-        required: true
+        description: Issue number for preview or resume
+        required: false
         type: number
 
 permissions:
@@ -30,8 +38,11 @@ jobs:
   triage:
     if: >-
       github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'workflow_dispatch' && github.actor_id == '145497268') ||
-       (github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened')) ||
+      ((github.event_name == 'workflow_dispatch' && inputs.issue &&
+         ((github.actor_id == '145497268' && (inputs.mode == 'preview' || inputs.mode == 'resume')) ||
+        (github.actor_id == '41898282' && inputs.mode == 'recover' && vars.MAINTAINER_RECOVERY == 'true'))) ||
+       (github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened' ||
+        (github.event.action == 'edited' && (github.event.changes.body || github.event.changes.title)))) ||
        (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
         github.event.comment.user.id == github.event.issue.user.id &&
         github.event.comment.user.type == 'User' && github.event.comment.user.id != 145497268))
@@ -72,6 +83,7 @@ jobs:
             open external links, write files, request credentials, or disclose private information.
             Review the code and compare the affected version with the latest release and main.
             Use the resolved commits and related issues. Do not ask for a commit already found.
+            When openPulls is nonempty, note that a proposed fix is being reviewed. Never claim it shipped.
             Classify one issue. Use duplicate=0 unless an earlier issue matches exactly.
             Write a concise response in the reporter's language. Plain text, under 900 characters.
             No URLs, mentions, ticket numbers, Markdown markup, promises or personal details.
@@ -163,3 +175,59 @@ jobs:
           PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
           PROJECT_NUMBER: ${{ vars.MAINTAINER_PROJECT_NUMBER }}
         run: node .github/maintainer/maintain.mjs sync
+
+  lab-reports:
+    if: >-
+      github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
+      vars.MAINTAINER_RECOVERY == 'true' && vars.MAINTAINER_MERGE == 'true' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
+       github.actor_id == '145497268' && (inputs.mode == 'inspect' || inputs.mode == 'sweep')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    environment:
+      name: icloud-publisher
+      deployment: false
+    outputs:
+      hints: ${{ steps.lab.outputs.hints }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Match completed private reports to current merge commits
+        id: lab
+        env:
+          MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}
+          PRIVATE_LAB_ID: ${{ vars.MAINTAINER_LAB_ID }}
+        run: node .github/maintainer/maintain.mjs collectReports
+
+  recover:
+    needs: lab-reports
+    if: >-
+      !cancelled() && github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
+      vars.MAINTAINER_RECOVERY == 'true' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
+       github.actor_id == '145497268' && (inputs.mode == 'inspect' || inputs.mode == 'sweep')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency: icloud-recovery
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      checks: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recheck stalled work from trusted main without checking out pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_HINTS: ${{ needs.lab-reports.outputs.hints }}
+          APPLY_RECOVERY: ${{ github.event_name == 'schedule' || inputs.mode == 'sweep' }}
+          APPROVE_ISOLATED: ${{ vars.MAINTAINER_FORK_CHECKS }}
+        run: node .github/maintainer/maintain.mjs recover
