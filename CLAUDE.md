@@ -33,7 +33,7 @@ Use `set-mode` to switch between modes **without restarting**:
 | **Messages** | Messages.app + `imsg` CLI | 5 |
 | **Safari** | Safari.app (AppleScript) | 4 |
 | **iCloud Drive** (optional) | Folder grants, Spotlight, Foundation and optional Swift reader | 4 or 5 |
-| **Photos** (optional, read-only) | Photos.sqlite via `node:sqlite` and local previews via `sips` | 3 |
+| **Photos** (optional, read-only) | Photos.sqlite and its search index via `node:sqlite`, local previews via `sips` | 3 |
 
 All services honour the mode. Email and Calendar route through
 `local-client.js` in LOCAL mode and IMAP/SMTP/CalDAV in CLOUD mode.
@@ -130,7 +130,7 @@ icloud-mcp/
 │   ├── local-client.js
 │   └── index.js
 ├── photos/               # Optional read-only Photos (local only)
-│   ├── library.js        # Read-only database, previews and metadata removal
+│   ├── library.js        # Read-only database, search index, previews and metadata removal
 │   └── index.js
 ├── drive/                # Optional macOS metadata, search and text reader
 ├── safari/               # Safari (local only)
@@ -260,11 +260,13 @@ the Homebrew prefixes, then `PATH`.
 ### Photos (3) - Local only, opt-in
 Registered only with `ICLOUD_PHOTOS_ENABLED=true`. All three are read-only.
 - `list-photo-albums` - Albums the user made, with visible item counts
-- `search-photos` - Filter by capture time, album, favorites, media type or text in title, caption and keywords. No location
+- `search-photos` - Filter by capture time, album, favorites, media type or text in title, caption and keywords, or words in Photos' search index (not ID document entries). Never returns location, but place words can match
 - `view-photo` - One JPEG from the local preview, at most 1024 px and 1 MiB, with Exif, XMP and IPTC removed. Never downloads
 
 Only macOS 27 can access Photos. The tools open
 `~/Pictures/Photos Library.photoslibrary/database/Photos.sqlite` read-only.
+Text queries also attach `database/search/leo.sqlite` read-only and resolve its
+columns before reading it; a missing or unrecognised index leaves only the literal search.
 Each request checks both `LibrarySchemaVersion` 5001 and the required tables
 and columns. macOS 15 and 26 also use 5001. Hidden, trashed and invisible
 assets are excluded everywhere. Errors use fixed messages so no path leaks.
