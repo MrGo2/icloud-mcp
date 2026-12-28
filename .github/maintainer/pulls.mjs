@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   client, confirm, digest, event, isOwner, number, output, path, privateLab, publisher,
-  owner, ownerId, repoId, report, requireThat, sha, trusted
+  owner, ownerId, repo, repoId, report, requireThat, sha, trusted
 } from './github.mjs';
 import { checksFor, codexReview, jobReference, mainChecks, waitForMain } from './checks.mjs';
 import { matchesProposal, matchesReadmeCommit } from './readme.mjs';
@@ -75,29 +75,46 @@ function verdict() {
   return data;
 }
 
-async function unresolved(api, n) {
+export async function reviewState(api, n) {
   const result = await api.query('query($n:Int!){repository(owner:"MrGo2",name:"icloud-mcp"){' +
-    'pullRequest(number:$n){reviewDecision reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}' +
+    'pullRequest(number:$n){reviewDecision reviewThreads(first:100){pageInfo{hasNextPage} nodes{id isResolved}}' +
     'latestReviews(first:100){pageInfo{hasNextPage} nodes{state}}}}}', { n });
   const pr = result.repository.pullRequest;
-  return ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision) ||
+  const blocked = ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision) ||
     pr.reviewThreads.pageInfo.hasNextPage ||
     pr.latestReviews.pageInfo.hasNextPage || pr.reviewThreads.nodes.some(t => !t.isResolved) ||
     pr.latestReviews.nodes.some(r => r.state === 'CHANGES_REQUESTED');
+  return { blocked, threads: pr.reviewThreads.nodes };
+}
+
+export function acceptsReport(proof, n, expected, kind) {
+  if (proof.pull_request || proof.state !== 'closed' || proof.state_reason !== 'completed' ||
+      !isOwner(proof.user) || proof.performed_via_github_app) return false;
+  let record;
+  try { record = JSON.parse(proof.body); } catch { return false; }
+  return record?.repository === repo && record.pull === n &&
+    record.head === expected.head && record.base === expected.base && record.merge === expected.combined &&
+    record.kind === kind && record.result === 'passed' &&
+    [record.test, record.environment, record.observed].every(s => typeof s === 'string' && s.trim().length >= 5);
 }
 
 async function functionalEvidence(writer, pr, expected, kind) {
   const lab = await privateLab(writer);
   const proof = await writer(lab + '/issues/' + number(process.env.VERIFICATION_ISSUE));
-  requireThat(!proof.pull_request && proof.state === 'closed' && proof.state_reason === 'completed' &&
-    isOwner(proof.user) && !proof.performed_via_github_app, 'Expected a completed private owner report');
-  let record;
-  try { record = JSON.parse(proof.body); } catch { throw new Error('Review the private test report'); }
-  requireThat(record.repository === pr.base.repo.full_name && record.pull === pr.number &&
-    record.head === expected.head && record.base === expected.base && record.merge === expected.combined &&
-    record.kind === kind && record.result === 'passed' &&
-    [record.test, record.environment, record.observed].every(s => typeof s === 'string' && s.trim().length >= 5),
-  'No matching functional test evidence for this merge');
+  requireThat(acceptsReport(proof, pr.number, expected, kind), 'No matching functional test evidence for this merge');
+}
+
+async function requestTest(writer, n, expected, kind) {
+  const endpoint = await privateLab(writer) + '/issues';
+  const title = 'Verify ' + kind + ' change #' + n + ' at ' + expected.combined;
+  const list = async () => (await writer.list(endpoint + '?state=all&creator=MrGo2')).filter(i =>
+    isOwner(i.user) && !i.pull_request && !i.performed_via_github_app &&
+    (i.title === title || acceptsReport(i, n, expected, kind)));
+  if ((await list()).length) return report('Existing lab request or report for PR #' + n + '.');
+  const body = JSON.stringify({ repository: repo, pull: n, head: expected.head,
+    base: expected.base, merge: expected.combined, kind, result: 'pending', test: '', environment: '', observed: '' }, null, 2);
+  await confirm(() => writer(endpoint, 'POST', { title, body }), list, items => items.length === 1);
+  report('Private ' + kind + ' test requested for PR #' + n + '. Integration held.');
 }
 
 // A pull_request_target job is itself a pending check on the PR head (#110).
@@ -133,15 +150,15 @@ async function evidence(api, pr, expected, writer) {
   if (!sameRevision(pr, expected) || expected.base !== process.env.GITHUB_SHA) return 'revision changed';
   if (pr.mergeable !== true || !sha.test(expected.combined)) return 'no clean merge tree';
   const n = number(pr.number);
-  const [base, combined, comments, files, blocked] = await Promise.all([
+  const [base, combined, comments, files, review] = await Promise.all([
     api(path + '/git/ref/heads/main'), api(path + '/git/commits/' + expected.combined),
     api.list(path + '/issues/' + n + '/comments'), api.list(path + '/pulls/' + n + '/files'),
-    unresolved(api, n)
+    reviewState(api, n)
   ]);
   if (base.object.sha !== expected.base || combined.parents.length !== 2 ||
       combined.parents[0].sha !== expected.base || combined.parents[1].sha !== expected.head ||
       files.length !== pr.changed_files) return 'merge parents changed';
-  if (blocked) return 'unresolved review';
+  if (review.blocked) return 'unresolved review';
   const codex = codexReview(comments, expected.head);
   if (codex !== 'clean') return 'Codex ' + codex;
   const ci = await checksFor(api, {
@@ -184,6 +201,10 @@ export async function evaluatePull() {
     if (!['CI pending', 'Codex missing', 'Codex pending', 'Codex different revision'].includes(reason)) break;
   }
   report('PR #' + n + ' · ' + reason + '.');
+  if (!preview && ['missing device verification', 'missing functional verification'].includes(reason)) {
+    relay('review', result);
+    output('operation', 'lab');
+  }
   if (['passed', 'pending private test report validation'].includes(reason) && !preview) {
     relay('review', result);
     output('operation', 'merge');
@@ -210,6 +231,12 @@ export async function publishPull() {
     await confirm(() => writer(endpoint, 'POST', { body: plainText(result.comment) + '\n\n' + marker }), list, posted);
     report('Confirmed feedback on PR #' + n + '.');
     return;
+  }
+  if (result.verdict === 'clear' && process.env.OPERATION === 'lab') {
+    const reason = await evidence(read, pr, expected);
+    if (reason === 'missing device verification') return requestTest(writer, n, expected, 'device');
+    if (reason === 'missing functional verification') return requestTest(writer, n, expected, 'functional');
+    return report('PR #' + n + ' no longer needs this lab request.');
   }
   requireThat(result.verdict === 'clear' && process.env.OPERATION === 'merge', 'No integration decision');
   requireThat(await evidence(read, pr, expected, writer) === 'passed', 'Evidence changed. Integration held.');

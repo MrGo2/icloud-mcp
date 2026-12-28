@@ -35,6 +35,19 @@ Keep personal credentials in protected environments. Restrict `icloud-project` t
 
 The repository variables `MAINTAINER_BOARD`, `MAINTAINER_REPLIES`, `MAINTAINER_FIXES` and `MAINTAINER_MERGE` must each be `true` for the corresponding operation. Keep them off until the protected checks succeed. Missing credentials stop publication. The release path never substitutes the Actions bot.
 
+## Recover stalled work
+
+Set `MAINTAINER_RECOVERY=true` to enable the recovery jobs in **Issue triage**. On the default branch, GitHub schedules them at minutes 13 and 43 of each hour. A scheduled run can be delayed. Choose **inspect** to see a read-only plan or **sweep** to apply it immediately. Disable the variable to pause both jobs. The existing per-operation switches still apply.
+
+- Edits to the issue title, description or a reporter comment can restart triage. An outdated answer is discarded. The publisher checks the latest thread before posting. A previous receipt or a maintainer reply prevents duplicate answers. A linked open pull request prevents the automatic fix job from preparing a competing patch.
+- Recovery looks at open conversations updated in the last 14 days. It gives the first review 12 minutes before requesting another one. A completed lab report can also resume an older pull request. Each pass makes at most four requests. The run title records a fingerprint of the conversation or review state. A queued or completed assessment suppresses duplicates. A failed assessment gets one more attempt for that state.
+- Closed discussions, delayed checks, fresh Codex results and device reports lead to a new assessment. Every merge still requires the normal review, provenance and branch checks. Resolving a thread cannot override an outstanding Codex finding. If a provider is unavailable, the next pass can retry without treating the outage as approval.
+- GitHub reads retry twice on transient errors. The service checks the outcome of an uncertain publication before proceeding. The recovery job only retries interrupted validation runs. A failed assertion, a user cancellation or a release stays out of that path.
+
+The protected lab step passes matching report numbers to a separate job on the trusted main checkout. Only that second job has `actions: write`. It uses the repository token to request a new assessment or a specific CI run. It has no personal token, installs no dependencies and never executes the proposed code. A repository-token dispatch can only enter **recover** mode on the two assessment workflows.
+
+Set `MAINTAINER_FORK_CHECKS=true` to authorize individual CI and marketplace runs for eligible first-time contributors. GitHub's fork policy remains enabled. The public fork, contributor, head, branch, workflow ID and file must match. The scope is limited to ten ordinary source, test or documentation files and 450 changed lines. Renames, deletions, protected files and changes outside that list need a maintainer. A clean Codex review and resolved conversations are required. The job checks the merge revision and base again before each approval. Only GitHub-hosted pull request checks with read-only permissions execute the change.
+
 ## Verify automatic pull request reviews
 
 GitHub [blocks `pull_request_target` by default in public repositories](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target). In **Settings → Actions → Policies**, scope the event policy to `.github/workflows/claude-code-review.yml` alone. Allow only `pull_request_target` and `workflow_dispatch` for that file. Keep the checkout on the trusted default branch and treat the contributor's diff as data.
@@ -47,11 +60,13 @@ If GitHub reports `startup_failure` with zero jobs, read the run annotation firs
 
 1. On main, run **Claude Code** in **identity** mode twice. Verify one private discussion with a single reply under the expected owner. **board** reconciles open and linked items and verifies the result. A second run should report zero changes. **distribution** verifies the current public version without publishing.
 2. Run **Issue triage** with an issue number for a read-only preview. For a missed event, select **resume** after checking the latest conversation. A newer reporter message takes precedence. Do not retry an uncertain outbound mail or message.
-3. Run **Claude Code Review** in **preview** mode for a read-only assessment. Use **resume** after a delayed review or check. Only narrowly scoped documentation changes can integrate without additional functional confirmation. For code, the owner must supply the private lab issue number in **verification_issue** after independent verification. Use isolated accounts and controlled recipients for device tests. Sensitive paths require direct review. An integration rechecks main before reporting success.
+3. Run **Claude Code Review** in **preview** mode for a read-only assessment. Use **resume** after a delayed review or check. Only narrowly scoped documentation changes can integrate without additional functional confirmation. For code, wait for the recovery job to match a completed private report or enter its issue number in **verification_issue**. Use isolated accounts and controlled recipients for device tests. Sensitive paths require direct review. An integration rechecks main before reporting success.
 4. If main fails, hold further integration and distribution. Investigate on a separate branch and submit the correction or revert through a PR. If a submission to npm is uncertain, check Staged Packages first. After approval, rerun only failed jobs. A pending approval beyond 350 minutes leaves the publication job recoverable. A conflicting asset or package requires investigation.
 5. For a pause, disable the affected repository variable and cancel its active runs. To halt distribution, disable the Release workflow before creating any tag. Rotate compromised or expired credentials in the corresponding environment and repeat the protected checks.
 
 ## Functional evidence
+
+When all other checks pass, the publisher can open a private test request for the exact proposed merge. This is a work request, never proof that a test ran. The personal Mac is not a runner for arbitrary fork code. Use a reviewed test on the appropriate macOS version. Record the observed result without including the user's data. Leave an unsuccessful check pending for investigation.
 
 The owner records the test as a private lab issue and closes it as completed. Its body must be a JSON object with `repository`, `pull` (number), exact `head`, `base` and `merge` SHAs, `kind` (`device` or `functional`), `test`, `environment`, `observed` and `result` (`passed`). Omit credentials, contact details and personal data. Only the protected publisher can read this report. A change to either parent invalidates it. The maintainer is responsible for the device observations.
 

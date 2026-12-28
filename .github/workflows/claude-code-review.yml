@@ -1,4 +1,6 @@
 name: Claude Code Review
+run-name: >-
+  ${{ inputs.mode == 'recover' && format('Recovery pull #{0} {1}', inputs.pull, inputs.recovery_key) || format('Review PR #{0}', inputs.pull || github.event.pull_request.number) }}
 
 # Read a bounded diff via GitHub. All checkouts in this workflow are of the trusted base.
 # Untrusted code runs only in the read-only pull_request checks in CI and marketplaces.
@@ -15,8 +17,12 @@ on:
       mode:
         description: Preview or resume the latest revision
         type: choice
-        options: [preview, resume]
+        options: [preview, resume, recover]
         default: preview
+      recovery_key:
+        description: Review fingerprint supplied by maintenance
+        type: string
+        required: false
       verification_issue:
         description: Private lab issue number containing the completed test report for this exact revision
         type: number
@@ -39,7 +45,8 @@ jobs:
   claude-review:
     if: >-
       github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'workflow_dispatch' && github.actor_id == '145497268') ||
+      ((github.event_name == 'workflow_dispatch' && (github.actor_id == '145497268' ||
+        (github.actor_id == '41898282' && inputs.mode == 'recover' && vars.MAINTAINER_RECOVERY == 'true'))) ||
        (github.event.pull_request.state == 'open' && !github.event.pull_request.draft &&
         github.event.pull_request.user.type == 'User'))
     runs-on: ubuntu-latest
@@ -103,12 +110,13 @@ jobs:
     needs: claude-review
     if: >-
       inputs.mode != 'preview' &&
-      ((needs.claude-review.outputs.operation == 'merge' && vars.MAINTAINER_MERGE == 'true') ||
+      (((needs.claude-review.outputs.operation == 'merge' || needs.claude-review.outputs.operation == 'lab') &&
+        vars.MAINTAINER_MERGE == 'true') ||
        (needs.claude-review.outputs.operation == 'feedback' && vars.MAINTAINER_REPLIES == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 18
     concurrency:
-      group: ${{ needs.claude-review.outputs.operation == 'merge' && 'icloud-integration' || format('feedback-{0}', inputs.pull || github.event.pull_request.number) }}
+      group: ${{ needs.claude-review.outputs.operation == 'feedback' && format('feedback-{0}', inputs.pull || github.event.pull_request.number) || 'icloud-integration' }}
       queue: max
     environment:
       name: icloud-publisher

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { number, path, repo, repoId, requireThat, sha } from './github.mjs';
 
-const workflows = {
+export const workflows = {
   test: [330053397, 'ci.yml'], inspector: [330053397, 'ci.yml'], catalogs: [460621341, 'marketplaces.yml']
 };
 
