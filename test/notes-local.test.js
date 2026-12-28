@@ -47,11 +47,19 @@ function setup(t, change) {
   const path = require.resolve('../notes/local-client');
   delete require.cache[path];
   t.after(() => { delete require.cache[path]; });
-  const { listNotes } = require(path);
+  const { listNotes, readNote } = require(path);
   const recent = (count, folder) => JSON.parse(JSON.stringify(expected
     .filter(row => !folder || row.folder === folder)
     .sort((a, b) => b.modificationDate - a.modificationDate).slice(0, count)));
-  return { calls, listNotes, recent };
+  return { calls, folders, listNotes, readNote, recent };
+}
+
+// The columns above cover what list-notes reads. read-note walks single notes.
+function noteFolder(name, rows) {
+  return { name: () => name, notes: () => rows.map(row => ({
+    id: () => row.id, name: () => row.name, body: () => row.body, plaintext: () => row.plaintext,
+    creationDate: () => new Date(row.created), modificationDate: () => new Date(row.modified)
+  })) };
 }
 
 test('list-notes sorts across folders before limiting and reads columns per folder', async t => {
@@ -84,3 +92,15 @@ for (const [problem, change] of [
     assert.deepEqual(calls.slow, [4]);
   });
 }
+
+test('read-note returns the requested note, or null when no folder has it (#116)', async t => {
+  const { readNote, folders } = setup(t);
+  folders.splice(0, folders.length,
+    noteFolder('Personal', [{ id: 'note-1', name: 'Other', body: '<div>Other</div>', plaintext: 'Other', created: 0, modified: 0 }]),
+    noteFolder('Work', [{ id: 'note-"2"', name: 'Plan', body: '<div>Ship it</div>', plaintext: 'Ship it', created: 0, modified: 1000 }]));
+  assert.deepEqual(await readNote('note-"2"'), {
+    id: 'note-"2"', name: 'Plan', body: '<div>Ship it</div>', plaintext: 'Ship it',
+    creationDate: '1970-01-01T00:00:00.000Z', modificationDate: '1970-01-01T00:00:01.000Z', folder: 'Work'
+  });
+  assert.equal(await readNote('missing'), null);
+});
