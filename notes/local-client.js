@@ -108,34 +108,39 @@ async function listNotes(folderName = null, count = 25) {
  * @returns {Promise<Object>} - Note content
  */
 async function readNote(noteId) {
+  // JXA rejects a return statement outside a function.
   const script = `
-    const notes = Application('Notes');
-    const folders = notes.folders();
+    function findNote() {
+      const notes = Application('Notes');
+      const folders = notes.folders();
 
-    for (let folder of folders) {
-      try {
-        const notesList = folder.notes();
-        for (let note of notesList) {
-          if (note.id() === "${escapeJXA(noteId)}") {
-            // Get plain text by stripping HTML
-            const body = note.body();
-            const plaintext = note.plaintext();
+      for (let folder of folders) {
+        try {
+          const notesList = folder.notes();
+          for (let note of notesList) {
+            if (note.id() === "${escapeJXA(noteId)}") {
+              // Get plain text by stripping HTML
+              const body = note.body();
+              const plaintext = note.plaintext();
 
-            return JSON.stringify({
-              id: note.id(),
-              name: note.name(),
-              body: body,
-              plaintext: plaintext,
-              creationDate: note.creationDate().toISOString(),
-              modificationDate: note.modificationDate().toISOString(),
-              folder: folder.name()
-            });
+              return {
+                id: note.id(),
+                name: note.name(),
+                body: body,
+                plaintext: plaintext,
+                creationDate: note.creationDate().toISOString(),
+                modificationDate: note.modificationDate().toISOString(),
+                folder: folder.name()
+              };
+            }
           }
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
+
+      return null;
     }
 
-    return JSON.stringify(null);
+    JSON.stringify(findNote());
   `;
 
   const result = await runJXA(script);
