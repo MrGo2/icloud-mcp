@@ -1,5 +1,5 @@
-// Read-only access to the default Photos library: its Core Data store and the
-// preview JPEGs Photos keeps on this Mac. Originals are never opened, so
+// Read-only access to the default Photos library: its Core Data store, its search
+// index and the preview JPEGs Photos keeps on this Mac. Originals are never opened, so
 // nothing is downloaded from iCloud.
 
 const fs = require('node:fs');
@@ -14,6 +14,13 @@ const EPOCH_2001 = 978307200;
 const VISIBLE = 'a.ZTRASHEDSTATE = 0 AND a.ZHIDDEN = 0 AND a.ZVISIBILITYSTATE = 0 AND a.ZKIND IN (0, 1)';
 const USER_ALBUM = 'g.ZKIND = 2 AND g.ZTRASHEDSTATE = 0';
 const MAX_BYTES = 1024 * 1024;
+// Lexicon categories with text on macOS 27.2, plus those osxphotos maps. Unknown categories and the
+// ID document type, card type and name (4130, 11000, 11010) are never searched.
+const SEARCHED = [1010, 1020, 1030, 1040, 1050, 1060, 1070, 2010, 2020, 2030, 2050, 2060, 2070, 2080, 2090, 2100,
+  2110, 2120, 2130, 2140, 2150, 2160, 2170, 2180, 2190, 2210, 2220, 2230, 2240, 2250, 2260, 3000, 3001, 3010, 3020, 3030,
+  4000, 4010, 4020, 4050, 4060, 4080, 4090, 4100, 4110, 4120, 5000, 5010, 5020, 5030, 5050, 5060, 5070, 5080, 5090,
+  5100, 5110, 5120, 5130, 5140, 5150, 5180, 5190, 5200, 6000, 6060, 7000, 7010, 7020, 7030, 8000, 8020, 8030, 8040,
+  8050, 8051, 8060, 8070, 8080, 8160, 8170].join(', ');
 
 // Fixed texts: raw errors can carry library paths and command arguments.
 const MESSAGES = {
@@ -43,6 +50,7 @@ class PhotosError extends Error {
 
 // Lower then upper case maps every sigma to Σ and both ß and ẞ to SS.
 const fold = text => text.toLowerCase().toUpperCase().normalize('NFC');
+const words = text => fold(text).match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? [];
 const libraryRoot = () => path.join(os.homedir(), 'Pictures', 'Photos Library.photoslibrary');
 // Nearest millisecond whose search bound is not after the stored time.
 const dateMs = created => { const ms = Math.round(created * 1000); return ms / 1000 > created ? ms - 1 : ms; };
@@ -118,6 +126,46 @@ function listAlbums(limit, offset) {
   }));
 }
 
+// Ids of the photos whose entries in Photos' search index hold every word of the query. Each
+// lexeme_ids blob lists lexicon.lexeme_id values as strictly ascending little-endian 32-bit integers.
+// A missing, unbuilt or unrecognised index adds no matches, leaving titles, captions and keywords.
+function indexed(db, query) {
+  const wanted = new Set(words(query));
+  if (!wanted.size) return [];
+  try {
+    db.prepare('ATTACH ? AS leo').run(path.join(libraryRoot(), 'database', 'search', 'leo.sqlite'));
+    // Like verifyLayout: resolve every index column read below without reading rows.
+    db.prepare(`SELECT i.identifier, i.type, i.lexeme_ids, l.lexeme_id, l.category, l.content
+      FROM leo.items i, leo.lexicon l LIMIT 0`).get();
+  } catch (error) {
+    const code = error.errcode & 0xff;
+    if (code === 5 || code === 6) throw error;
+    return [];
+  }
+  const lexemes = new Map();
+  for (const { id, content } of db.prepare(
+    `SELECT lexeme_id id, content FROM leo.lexicon WHERE category IN (${SEARCHED})`).iterate()) {
+    if (typeof content !== 'string') continue;
+    for (const word of words(content)) {
+      if (wanted.has(word)) lexemes.set(id, (lexemes.get(id) ?? new Set()).add(word));
+    }
+  }
+  const ids = [];
+  for (const { identifier, blob } of db.prepare('SELECT identifier, lexeme_ids blob FROM leo.items WHERE type = 1').iterate()) {
+    if (!(blob instanceof Uint8Array) || blob.length % 4) return [];
+    const view = new DataView(blob.buffer, blob.byteOffset, blob.length);
+    const found = new Set();
+    for (let at = 0, last = -1; at < blob.length; at += 4) {
+      const id = view.getUint32(at, true);
+      if (id <= last) return [];
+      last = id;
+      for (const word of lexemes.get(id) ?? []) found.add(word);
+    }
+    if (found.size === wanted.size) ids.push(identifier);
+  }
+  return ids;
+}
+
 function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, limit, offset }) {
   if (start !== undefined && end !== undefined && start >= end) throw new PhotosError('RANGE');
   return withLibrary(db => {
@@ -147,9 +195,10 @@ function searchPhotos({ start, end, albumId, favoritesOnly, mediaType, query, li
       where.push(`(photos_contains(attr.ZTITLE, ?)
         OR EXISTS (SELECT 1 FROM ZASSETDESCRIPTION d WHERE d.Z_PK = attr.ZASSETDESCRIPTION AND photos_contains(d.ZLONGDESCRIPTION, ?))
         OR attr.Z_PK IN (SELECT k.Z_1ASSETATTRIBUTES FROM Z_1KEYWORDS k
-          WHERE k.Z_53KEYWORDS IN (SELECT w.Z_PK FROM ZKEYWORD w WHERE photos_contains(w.ZTITLE, ?))))`);
+          WHERE k.Z_53KEYWORDS IN (SELECT w.Z_PK FROM ZKEYWORD w WHERE photos_contains(w.ZTITLE, ?)))
+        OR a.ZUUID IN (SELECT value FROM json_each(?)))`);
       const needle = fold(query);
-      params.push(needle, needle, needle);
+      params.push(needle, needle, needle, JSON.stringify(indexed(db, query)));
     }
     const from = `FROM ZASSET a LEFT JOIN ZADDITIONALASSETATTRIBUTES attr ON attr.ZASSET = a.Z_PK WHERE ${where.join(' AND ')}`;
     const total = db.prepare(`SELECT count(*) n ${from}`).get(...params).n;
