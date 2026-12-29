@@ -8,7 +8,8 @@ import { owner, ownerId, repo, repoId, retryRead, trusted } from './github.mjs';
 import { codexReview } from './checks.mjs';
 import { acceptsReport } from './pulls.mjs';
 import {
-  approvalCandidate, recoveryKey, needsResume, eligibleFiles, retryableRun, interruptedMainCheck, reconcile
+  approvalCandidate, recoveryKey, needsResume, eligibleFiles, retryableRun, interruptedMainCheck, reconcile,
+  reviewTarget, approveReviewedChecks
 } from './recovery.mjs';
 
 // Public event metadata. Omit the reporter's identity, note identifiers and discussion bodies.
@@ -30,6 +31,7 @@ const run = {
   head_sha: head, head_branch: pr.head.ref, head_repository: pr.head.repo, repository: pr.base.repo,
   actor: { id: pr.user.id }
 };
+const catalog = { ...run, id: 52231523994, workflow_id: 460621341, path: '.github/workflows/marketplaces.yml' };
 
 test('#116 an edit supersedes an unfinished reply and the confirmed owner receipt stops recovery', () => {
   const before = conversation(issue, []);
@@ -45,7 +47,6 @@ test('#116 an edit supersedes an unfinished reply and the confirmed owner receip
 });
 
 test('#117 only the two isolated checks for this exact public fork are eligible', () => {
-  const catalog = { ...run, id: 52231523994, workflow_id: 460621341, path: '.github/workflows/marketplaces.yml' };
   assert.equal(eligibleFiles(pr, files), true);
   for (const candidate of [run, catalog]) assert.equal(approvalCandidate(candidate, pr, base), true);
   for (const change of [{ head_sha: base }, { workflow_id: 406405739 }, { head_repository: { id: repoId } },
@@ -136,14 +137,14 @@ test('only a stopped main validation can retry, never a release, a cancellation 
 const recorded = {
   now: Date.parse('2026-12-28T15:52:00Z'), base, preview: false, forks: true
 };
-function playback({ changed = false, clean = true, history = [], answered = false } = {}) {
+function playback({ changed = false, clean = true, history = [], answered = false, runs = [run] } = {}) {
   const writes = [];
   let reads = 0;
   const api = async (endpoint, method, data) => {
     if (method === 'POST') { writes.push({ endpoint, data }); return; }
     if (endpoint.endsWith('/pulls/117')) return ++reads > 1 && changed ? { ...pr, merge_commit_sha: base } : pr;
     if (endpoint.endsWith('/git/ref/heads/main')) return { object: { sha: base } };
-    if (endpoint.endsWith('/actions/runs/' + run.id)) return run;
+    for (const candidate of runs) if (endpoint.endsWith('/actions/runs/' + candidate.id)) return candidate;
     assert.fail(endpoint);
   };
   api.query = async () => ({ repository: { pullRequest: {
@@ -157,13 +158,13 @@ function playback({ changed = false, clean = true, history = [], answered = fals
     ];
     if (endpoint.includes('event=push')) return [];
     if (endpoint.includes('event=workflow_dispatch')) return history;
-    if (endpoint.includes('event=pull_request')) return [run];
+    if (endpoint.includes('event=pull_request')) return runs;
     if (endpoint.endsWith('/issues/116/comments')) return answered ? [{
       id: 8166850042, user: { id: ownerId, login: owner, type: 'User' }, body: conversation(issue, []).marker
     }] : [];
     if (endpoint.endsWith('/issues/117/comments')) {
       const code_review = { commit_sha: head, status: 'completed', has_any_findings: false, has_unresolved_findings: false };
-      return clean ? [{ user: { id: 199175422, type: 'Bot' }, performed_via_github_app: { id: 1144995 },
+      return clean ? [{ id: 8140238657, user: { id: 199175422, type: 'Bot' }, performed_via_github_app: { id: 1144995 },
         body: '<!-- codex-review-state:v1 ' + JSON.stringify({ code_review }) + ' -->' }] : [];
     }
     if (endpoint.endsWith('/pulls/117/files')) return files;
@@ -172,6 +173,47 @@ function playback({ changed = false, clean = true, history = [], answered = fals
   };
   return { api, writes };
 }
+
+test('only the Codex review event on trusted main can target the corresponding PR', () => {
+  const bot = { id: 199175422, login: 'chatgpt-codex-connector[bot]', type: 'Bot' };
+  const env = { GITHUB_ACTOR: bot.login, GITHUB_TRIGGERING_ACTOR: bot.login, GITHUB_ACTOR_ID: String(bot.id),
+    GITHUB_EVENT_NAME: 'issue_comment', GITHUB_WORKFLOW_REF: repo + '/.github/workflows/issue-triage.yml@refs/heads/main',
+    GITHUB_REF: 'refs/heads/main', SUBJECT: '117', APPROVE_ISOLATED: 'true' };
+  const payload = { action: 'edited', sender: bot, issue: { number: 117, pull_request: {} },
+    comment: { id: 8140238657, user: bot } };
+  assert.deepEqual(reviewTarget(payload, env), { pull: 117, comment: 8140238657 });
+  for (const change of [{ GITHUB_REF: 'refs/pull/117/merge' }, { GITHUB_ACTOR_ID: String(ownerId) },
+    { GITHUB_TRIGGERING_ACTOR: owner }, { GITHUB_EVENT_NAME: 'workflow_dispatch' },
+    { SUBJECT: '116' }, { APPROVE_ISOLATED: 'false' }, { GITHUB_WORKFLOW_REF: '' }]) {
+    assert.throws(() => reviewTarget(payload, { ...env, ...change }));
+  }
+  for (const change of [{ sender: pr.user }, { action: 'deleted' }, { issue },
+    { comment: { ...payload.comment, user: pr.user } }]) {
+    assert.throws(() => reviewTarget({ ...payload, ...change }, env));
+  }
+});
+
+test('#117 review completion can release just the two held checks without a scheduled pass', async () => {
+  const target = { pull: 117, comment: 8140238657 };
+  const replay = playback({ runs: [run, catalog] });
+  await approveReviewedChecks(replay.api, base, target);
+  assert.deepEqual(replay.writes.map(w => w.endpoint), [run, catalog].map(r =>
+    '/repos/' + repo + '/actions/runs/' + r.id + '/approve'));
+  for (const options of [{ changed: true }, { clean: false }, { runs: [{ ...run, conclusion: 'timed_out' }] },
+    { runs: [{ ...catalog, conclusion: 'success', run_attempt: 2 }] }]) {
+    const again = playback(options);
+    await approveReviewedChecks(again.api, base, target);
+    assert.deepEqual(again.writes, []);
+  }
+  const other = playback();
+  await approveReviewedChecks(other.api, base, { ...target, comment: 8172123735 });
+  assert.deepEqual(other.writes, []);
+  const withdrawn = playback({ runs: [run, catalog] });
+  const list = withdrawn.api.list;
+  withdrawn.api.list = endpoint => endpoint.endsWith('/comments') && withdrawn.writes.length ? [] : list(endpoint);
+  await approveReviewedChecks(withdrawn.api, base, target);
+  assert.deepEqual(withdrawn.writes.map(w => w.endpoint), ['/repos/' + repo + '/actions/runs/52231524018/approve']);
+});
 
 test('replay #116 + #117 once, recheck the exact approval and suppress an already handled conversation', async () => {
   const replay = playback();
@@ -229,6 +271,8 @@ test('a repository-token recovery cannot run owner commands or use another ref',
 test('the Actions writer stays on trusted main and has no protected environment or personal token', () => {
   const source = readFileSync(new URL('../workflows/issue-triage.yml', import.meta.url), 'utf8');
   const job = source.split('\n  recover:')[1];
+  assert.match(job, /github\.actor_id == '199175422'/);
+  assert.doesNotMatch(source.split('\n  lab-reports:')[1].split('\n  recover:')[0], /issue_comment/);
   assert.match(job, /actions: write/);
   assert.match(job, /github\.ref == 'refs\/heads\/main'/);
   assert.match(job, /ref: \$\{\{ github\.sha \}\}/);

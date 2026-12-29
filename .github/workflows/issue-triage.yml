@@ -2,6 +2,8 @@ name: Issue triage
 run-name: >-
   ${{ github.event_name == 'schedule' && 'Scheduled maintenance' ||
       inputs.mode == 'inspect' && 'Inspect stalled work' ||
+      github.event_name == 'issue_comment' && github.event.issue.pull_request && github.actor_id == '199175422' &&
+      format('Review notification for PR #{0}', github.event.issue.number) ||
       inputs.mode == 'recover' && format('Recovery issue #{0} {1}', inputs.issue, inputs.recovery_key) ||
       (inputs.issue || github.event.issue.number) && format('Issue triage #{0}', inputs.issue || github.event.issue.number) ||
       'Check stalled work' }}
@@ -213,11 +215,18 @@ jobs:
     if: >-
       !cancelled() && github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
       vars.MAINTAINER_RECOVERY == 'true' &&
-      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        github.actor_id == '199175422' && github.event.comment.user.id == 199175422 &&
+        vars.MAINTAINER_FORK_CHECKS == 'true' &&
+        startsWith(github.event.comment.body, '<!-- codex-pull-request-review-summary -->')) ||
+       (github.event_name == 'workflow_dispatch' &&
        github.actor_id == '145497268' && (inputs.mode == 'inspect' || inputs.mode == 'sweep')))
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    concurrency: icloud-recovery
+    concurrency:
+      group: icloud-recovery
+      queue: max
     permissions:
       contents: read
       issues: read

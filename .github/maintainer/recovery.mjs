@@ -1,6 +1,6 @@
 // Runs only from main. Do not fetch a fork's contents, install dependencies, or run its code here.
 import {
-  client, digest, number, output, path, privateLab, publisher, repoId, report, requireThat, sha, trusted
+  client, digest, event, main, number, output, path, privateLab, publisher, repo, repoId, report, requireThat, sha, trusted
 } from './github.mjs';
 import { conversation } from './issues.mjs';
 import { acceptsReport, changeClass, reviewState, sameRevision } from './pulls.mjs';
@@ -92,6 +92,55 @@ async function recheck(api, n, pr, run, base, approve) {
     (approve ? approvalCandidate(current, fresh, base) : retryableRun(current, fresh, base));
 }
 
+async function* pendingChecks(api, pr, base, { forks, retry }) {
+  const runs = await api.list(path + '/actions/runs?event=pull_request&head_sha=' + pr.head.sha, 'workflow_runs');
+  for (const id of checkWorkflows.keys()) {
+    const run = runs.find(r => r.workflow_id === id);
+    if (!run) continue;
+    const approve = forks && approvalCandidate(run, pr, base);
+    if (!approve && !(retry && retryableRun(run, pr, base))) continue;
+    const n = number(pr.number);
+    if (!await recheck(api, n, pr, run, base, approve)) continue;
+    if (approve) {
+      const [comments, review] = await Promise.all([api.list(path + '/issues/' + n + '/comments'), reviewState(api, n)]);
+      if (review.blocked || codexReview(comments, pr.head.sha) !== 'clean') return;
+    }
+    yield { run, approve };
+  }
+}
+
+// A Codex notification identifies one PR and one comment. Only a fresh API read
+// can establish the review verdict, the app identity and the current revision.
+export function reviewTarget(payload, env = process.env) {
+  const bot = 'chatgpt-codex-connector[bot]';
+  const isCodex = user => user?.id === 199175422 && user.login === bot && user.type === 'Bot';
+  requireThat(env.GITHUB_REF === main && env.GITHUB_EVENT_NAME === 'issue_comment' &&
+    env.GITHUB_WORKFLOW_REF === repo + '/.github/workflows/issue-triage.yml@' + main &&
+    env.APPROVE_ISOLATED === 'true' && env.GITHUB_ACTOR_ID === '199175422' &&
+    env.GITHUB_ACTOR === bot && env.GITHUB_TRIGGERING_ACTOR === bot &&
+    ['created', 'edited'].includes(payload.action) && isCodex(payload.sender) && isCodex(payload.comment?.user) &&
+    payload.issue?.pull_request && number(payload.issue.number) === number(env.SUBJECT),
+  'Expected a Codex review on this pull request');
+  return { pull: number(env.SUBJECT), comment: number(payload.comment.id) };
+}
+
+// This path has no lab token, dispatch, retry or publication operation.
+export async function approveReviewedChecks(api, base, { pull, comment }) {
+  const n = number(pull);
+  const pr = await api(path + '/pulls/' + n);
+  if (pr.number !== n || pr.state !== 'open' || pr.draft || pr.base.sha !== base || !pr.mergeable ||
+      pr.author_association !== 'FIRST_TIME_CONTRIBUTOR' || !pr.head.repo?.fork) return;
+  const comments = await api.list(path + '/issues/' + n + '/comments');
+  if (codexReview(comments.filter(c => c.id === comment), pr.head.sha) !== 'clean' ||
+      codexReview(comments, pr.head.sha) !== 'clean') return;
+  const [review, files] = await Promise.all([reviewState(api, n), api.list(path + '/pulls/' + n + '/files')]);
+  if (review.blocked || !eligibleFiles(pr, files) || changeClass(files) === 'protected') return;
+  for await (const { run } of pendingChecks(api, pr, base, { forks: true, retry: false })) {
+    await api(path + '/actions/runs/' + number(run.id) + '/approve', 'POST');
+    report('Approved isolated check ' + run.id + ' for PR #' + n + '.');
+  }
+}
+
 export async function reconcile(api, { base, hints = {}, preview = true, forks = false, now = Date.now() }) {
   const since = new Date(now - 14 * day).toISOString();
   const [open, pushChecks] = await Promise.all([
@@ -156,15 +205,10 @@ export async function reconcile(api, { base, hints = {}, preview = true, forks =
       const required = latestChecks(checks, pr.head.sha);
       if (!required.every(c => c?.status === 'completed' && c.conclusion === 'success')) {
         if (codex !== 'clean' || !eligibleFiles(pr, files)) continue;
-        const candidates = await api.list(path + '/actions/runs?event=pull_request&head_sha=' + pr.head.sha, 'workflow_runs');
-        for (const id of checkWorkflows.keys()) {
-          const run = candidates.find(r => r.workflow_id === id);
-          if (!run || actions >= maxActions) continue;
-          const approve = forks && approvalCandidate(run, pr, base);
-          if (!approve && !retryableRun(run, pr, base)) continue;
-          if (!await recheck(api, n, pr, run, base, approve)) continue;
+        for await (const { run, approve } of pendingChecks(api, pr, base, { forks, retry: true })) {
           await send((approve ? 'Approve isolated check' : 'Retry interrupted checks') + ' for PR #' + n,
             'runs/' + number(run.id) + (approve ? '/approve' : '/rerun-failed-jobs'));
+          if (actions >= maxActions) break;
         }
         continue;
       }
@@ -188,10 +232,16 @@ export async function reconcile(api, { base, hints = {}, preview = true, forks =
 }
 
 export async function recover() {
-  trusted({ recovery: true });
+  const notified = process.env.GITHUB_EVENT_NAME === 'issue_comment';
+  trusted({ recovery: !notified });
+  const target = notified ? reviewTarget(event()) : null;
   const api = client(process.env.GH_TOKEN);
   const base = (await api(path + '/git/ref/heads/main')).object.sha;
   if (base !== process.env.GITHUB_SHA) return report('A newer main supersedes this recovery run.');
+  if (target) {
+    report('PR #' + target.pull + ' · checking for held first-time contributor runs.');
+    return approveReviewedChecks(api, base, target);
+  }
   await reconcile(api, { base, hints: JSON.parse(process.env.REPORT_HINTS || '{}'),
     preview: process.env.APPLY_RECOVERY !== 'true', forks: process.env.APPROVE_ISOLATED === 'true' });
 }
