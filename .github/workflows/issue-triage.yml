@@ -1,10 +1,15 @@
 name: Issue triage
 run-name: >-
-  ${{ inputs.mode == 'recover' && format('Recovery issue #{0} {1}', inputs.issue, inputs.recovery_key) || (inputs.issue || github.event.issue.number) && format('Issue triage #{0}', inputs.issue || github.event.issue.number) || 'Check stalled work' }}
+  ${{ github.event_name == 'schedule' && 'Scheduled maintenance' ||
+      inputs.mode == 'inspect' && 'Inspect stalled work' ||
+      inputs.mode == 'recover' && format('Recovery issue #{0} {1}', inputs.issue, inputs.recovery_key) ||
+      (inputs.issue || github.event.issue.number) && format('Issue triage #{0}', inputs.issue || github.event.issue.number) ||
+      'Check stalled work' }}
 
 on:
   schedule:
-    - cron: '13,43 * * * *'
+    # Every half hour at :13 and :43 UTC, away from the top of the hour.
+    - cron: '13-59/30 * * * *'
   issues:
     types: [opened, edited, reopened, closed, labeled, unlabeled]
   issue_comment:
