@@ -79,7 +79,7 @@
   "author": "Carlos Lorenzo",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "dotenv": "^16.4.5",
     "fast-xml-parser": "5.12.2",
     "ical.js": "^2.1.0",
