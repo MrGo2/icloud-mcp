@@ -1,4 +1,3 @@
-import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { link, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -242,7 +241,7 @@ export async function save(directory, report) {
   return file;
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   const scheduled = args.includes('--scheduled');
   const modes = args.filter(arg => arg !== '--scheduled');

@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 
 // Only edits to existing prose qualify. Keep plugin guides and metadata out.
 const prose = /^(?:README\.md|docs\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.md)$/;
@@ -41,7 +40,7 @@ export function mergeScope(base, head, merge) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const { BASE, HEAD_SHA, GITHUB_SHA, GITHUB_EVENT_NAME } = process.env;
   const docs = GITHUB_EVENT_NAME === 'pull_request' && !mergeScope(BASE, HEAD_SHA, GITHUB_SHA).full;
   console.log('docs=' + docs);
