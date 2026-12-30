@@ -1,7 +1,7 @@
 {
   "name": "mcp-icloud",
   "mcpName": "io.github.MrGo2/icloud-mcp",
-  "version": "3.6.3",
+  "version": "3.7.0",
   "description": "MCP server for Mail, Calendar, Contacts, Reminders, Notes, Messages, Safari and optional Drive and Photos access on macOS. Access iCloud Mail, Calendar and Contacts across platforms.",
   "main": "index.js",
   "bin": {
@@ -31,7 +31,7 @@
   ],
   "scripts": {
     "start": "node index.js",
-    "test": "node test/security.test.js && node test/local-output.test.js && node test/email-read.test.js && node test/messages.test.js && node test/calendar-eventkit.test.js && node test/reminders-eventkit.test.js && node test/contacts-framework.test.js && node test/applescript-timeout.test.js && node test/email-local.test.js && node test/notes-local.test.js && node test/email-send.test.js && node test/calendar-recurrence.test.js && node --test test/itip-send.test.js test/itip-reply.test.js test/calendar-dav.test.js test/calendar-source.test.js test/calendar-planning.test.js test/calendar-management.test.js test/calendar-invitations.test.js test/compose-240.test.js test/local-actions-240.test.js test/mail-cloud-240.test.js test/mail-tools-240.test.js test/reported-issues.test.js test/read-only.test.js test/regional-settings.test.js test/photos.test.js",
+    "test": "node test/security.test.js && node test/local-output.test.js && node test/email-read.test.js && node test/messages.test.js && node test/calendar-eventkit.test.js && node test/reminders-eventkit.test.js && node test/contacts-framework.test.js && node test/applescript-timeout.test.js && node test/email-local.test.js && node test/notes-local.test.js && node test/email-send.test.js && node test/calendar-recurrence.test.js && node --test test/env-loading.test.js test/itip-send.test.js test/itip-reply.test.js test/calendar-dav.test.js test/calendar-source.test.js test/calendar-planning.test.js test/calendar-management.test.js test/calendar-invitations.test.js test/compose-240.test.js test/local-actions-240.test.js test/mail-cloud-240.test.js test/mail-tools-240.test.js test/reported-issues.test.js test/read-only.test.js test/regional-settings.test.js test/photos.test.js",
     "test-mode": "USE_TEST_MODE=true node index.js",
     "inspect": "npx @modelcontextprotocol/inspector node index.js",
     "test:local": "node test/local-output.test.js"
@@ -79,14 +79,14 @@
   "author": "Carlos Lorenzo",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "dotenv": "^16.4.5",
     "fast-xml-parser": "5.12.2",
     "ical.js": "^2.1.0",
     "aa-imap": "0.8.21",
     "safe-utf7": "1.0.6",
     "mailparser": "^3.15.17",
-    "nodemailer": "^10.6.7",
+    "nodemailer": "^11.4.1",
     "tsdav": "^2.1.1",
     "zod": "^4.6.6"
   },

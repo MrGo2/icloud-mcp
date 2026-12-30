@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.7.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.0) — Update the MCP SDK and improve mail delivery reporting
+
+- Update the MCP server and core to 2.6.0 and share Nodemailer 11.4.1 with MailParser. Tool counts and the default access settings stay the same.
+- In cloud mode, count recipients refused during address parsing alongside SMTP rejections. Partial delivery reports show counts without exposing blind recipients. The Sent copy retains only accepted Bcc recipients.
+- Reject invalid senders and messages with no valid recipients before sending. Drafts can still have no recipients, but a rejected address now stops the save.
+
 ## [3.6.3](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.3) — Refresh mail parsing and XML dependencies
 
 - Update MailParser to 3.15.17 or later in the 3.x series and fast-xml-parser to 5.12.2. The desktop bundle and Daybook lock no longer include domutils 3.2.2. Daybook still selects iCloud MCP 3.6.1.
