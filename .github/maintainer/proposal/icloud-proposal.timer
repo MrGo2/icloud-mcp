@@ -1,0 +1,9 @@
+[Unit]
+Description=Check iCloud MCP releases daily
+
+[Timer]
+OnCalendar=*-*-* 08:30:00 Europe/Madrid
+Persistent=true
+
+[Install]
+WantedBy=timers.target

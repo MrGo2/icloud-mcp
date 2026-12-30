@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A retry of an older revision must never displace the current PR run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
+
 jobs:
   catalogs:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Build release catalogs' || 'catalogs' }}
@@ -23,12 +28,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+
+      - name: Select checks using the verified base revision
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          selector="$(mktemp -d)/ci-scope.mjs"
+          if git show "$BASE:.github/maintainer/ci-scope.mjs" > "$selector" &&
+             result="$(node "$selector")" && [[ "$result" == docs=true ]]; then
+            echo 'docs=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'docs=false' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check manifests, permission boundaries, skills and runtime pins
         run: node --test test/marketplaces.test.js
       - name: Build Antigravity catalog and inspect its archives
+        if: steps.scope.outputs.docs != 'true'
         env:
           RELEASE_TAG: ${{ inputs.release_tag || 'preview' }}
         run: |

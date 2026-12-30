@@ -23,6 +23,32 @@ body:
     validations:
       required: true
   - type: input
+    id: service
+    attributes:
+      label: Service or tool
+      description: Name the affected service or tool. Use "Not sure" if unknown.
+      placeholder: Calendar, Reminders, Mail, or server setup
+    validations:
+      required: true
+  - type: dropdown
+    id: reproducibility
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Only once
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps in order using redacted inputs. If you cannot reproduce it, describe the last action before the error.
+    validations:
+      required: true
+  - type: input
     id: macos
     attributes:
       label: Operating system and version
