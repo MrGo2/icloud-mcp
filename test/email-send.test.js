@@ -160,6 +160,17 @@ const header = (raw, name) => {
     }
   });
 
+  for (const action of ['sendEmail', 'saveDraft']) {
+    await check(action + ' rejects multiple sender addresses without a display name', async () => {
+      const { mod, rec, restore } = load({ from: { address: 'a@x.com, b@x.com' } });
+      try {
+        await rejects(mod[action]({ to: 'a@x.com', subject: 's', body: 'b' }),
+          error => error.message === 'Invalid sender address.');
+        eq([rec.sends, rec.appends], [0, 0]);
+      } finally { restore(); }
+    });
+  }
+
   await check('a draft without any recipients is saved once without sending', async () => {
     const { mod, rec, restore } = load();
     try {

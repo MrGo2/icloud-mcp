@@ -19,7 +19,8 @@ const saveToSent = process.env.ICLOUD_SAVE_TO_SENT?.trim().toLowerCase() !== 'fa
  */
 function resolveFrom() {
   const address = fromAddress || getCredentials().email;
-  return fromName ? { name: fromName, address } : address;
+  // A string is parsed as an address list, but the SMTP envelope has one sender.
+  return fromName ? { name: fromName, address } : { address };
 }
 
 /**
