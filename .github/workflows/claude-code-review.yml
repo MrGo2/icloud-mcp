@@ -58,6 +58,7 @@ jobs:
       revision: ${{ steps.context.outputs.revision }}
       payload: ${{ steps.policy.outputs.payload }}
       operation: ${{ steps.policy.outputs.operation }}
+      maintenance_policy: ${{ steps.policy.outputs.maintenance_policy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -68,9 +69,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/maintainer/maintain.mjs preparePull
+      - id: cache
+        if: vars.MAINTAINER_REVIEW_CACHE == 'true' && steps.context.outputs.revision != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
+          REVISION: ${{ steps.context.outputs.revision }}
+        run: node .github/maintainer/review-cache.mjs lookup
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         id: ai
-        if: steps.context.outputs.revision != ''
+        name: Run Claude review
+        if: steps.context.outputs.revision != '' && steps.cache.outputs.analysis == ''
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
@@ -96,18 +106,34 @@ jobs:
             --tools "Read,Grep,Glob"
             --allowedTools "Read,Grep,Glob"
             --json-schema '{"type":"object","additionalProperties":false,"properties":{"verdict":{"type":"string","enum":["clear","changes","uncertain"]},"device":{"type":"boolean"},"comment":{"type":"string"}},"required":["verdict","device","comment"]}'
+      - id: record
+        name: Sign Claude review
+        if: steps.ai.outcome == 'success' && steps.cache.outputs.key != ''
+        continue-on-error: true
+        env:
+          HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
+          REVISION: ${{ steps.context.outputs.revision }}
+          CACHE_KEY: ${{ steps.cache.outputs.key }}
+          ANALYSIS_FILE: ${{ steps.ai.outputs.execution_file }}
+        run: node .github/maintainer/review-cache.mjs record
+      - name: ${{ steps.cache.outputs.analysis && 'review-cache-reused' || steps.record.outputs.name || 'review-cache-miss' }}
+        if: vars.MAINTAINER_REVIEW_CACHE == 'true' && steps.context.outputs.revision != ''
+        run: echo 'Review metadata recorded'
       - name: Check the merge tree, CI workflow runs, review threads and Codex
         id: policy
         if: steps.context.outputs.revision != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ steps.context.outputs.revision }}
-          ANALYSIS_FILE: ${{ steps.ai.outputs.execution_file }}
+          ANALYSIS_FILE: ${{ steps.cache.outputs.analysis || steps.ai.outputs.execution_file }}
           HANDOFF_KEY: ${{ secrets.MAINTAINER_HANDOFF_KEY }}
         run: node .github/maintainer/maintain.mjs evaluatePull
 
   decision:
     needs: claude-review
+    # Observation only. Neither job conclusion nor output is a required head check.
+    outputs:
+      maintenance_policy: ${{ steps.publish.outputs.maintenance_policy }}
     if: >-
       inputs.mode != 'preview' &&
       (((needs.claude-review.outputs.operation == 'merge' || needs.claude-review.outputs.operation == 'lab') &&
@@ -127,6 +153,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Confirm evidence again before the owner operation
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}
@@ -140,12 +167,13 @@ jobs:
   board:
     if: >-
       github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'pull_request_target' && vars.MAINTAINER_BOARD == 'true'
+      github.event_name == 'pull_request_target' && vars.MAINTAINER_BOARD == 'true' &&
+      (vars.MAINTAINER_BOARD_INCREMENTAL != 'true' || github.event.action != 'synchronize')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     concurrency:
       group: icloud-project
-      cancel-in-progress: false
+      queue: max
     environment:
       name: icloud-project
       deployment: false
@@ -161,5 +189,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
+          MAINTAINER_BOARD_INCREMENTAL: ${{ vars.MAINTAINER_BOARD_INCREMENTAL }}
           PROJECT_NUMBER: ${{ vars.MAINTAINER_PROJECT_NUMBER }}
         run: node .github/maintainer/maintain.mjs sync

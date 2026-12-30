@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare a private iCloud MCP patch proposal
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/icloud-mcp
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node .github/maintainer/proposal/main.mjs --write
+UMask=0077
+TimeoutStartSec=15min
+NoNewPrivileges=yes

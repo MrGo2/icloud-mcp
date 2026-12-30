@@ -21,6 +21,14 @@ body:
         - LOCAL (macOS)
         - CLOUD (iCloud protocols)
         - Both
+  - type: input
+    id: service
+    attributes:
+      label: Service or tool
+      description: Name the affected service or tool. Use "Not sure" if unknown.
+      placeholder: Calendar, Reminders, Mail, or server setup
+    validations:
+      required: true
   - type: textarea
     id: context
     attributes:

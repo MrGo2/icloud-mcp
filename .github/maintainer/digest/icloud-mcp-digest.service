@@ -1,0 +1,11 @@
+[Unit]
+Description=Resumen privado de iCloud MCP
+
+[Service]
+Type=oneshot
+Environment=GH_PROMPT_DISABLED=1
+EnvironmentFile=%h/.config/icloud-mcp/digest.env
+ExecStart=/usr/bin/env node ${DIGEST_SCRIPT} --write --scheduled
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=10min

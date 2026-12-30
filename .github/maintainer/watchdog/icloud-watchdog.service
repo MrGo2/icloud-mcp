@@ -1,0 +1,11 @@
+[Unit]
+Description=Check iCloud MCP recovery on GitHub
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/icloud-watchdog/env
+ExecStart=/usr/bin/env node %h/.local/lib/icloud-watchdog/main.mjs --apply
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=5min
