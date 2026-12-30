@@ -14,7 +14,10 @@ test('Daybook uses an exact, locked runtime and five skills', () => {
   assert.match(runtime, /^\d+\.\d+\.\d+$/);
   const { packages } = json(daybook + '/package-lock.json');
   assert.equal(packages[''].dependencies['mcp-icloud'], runtime);
-  assert.equal(packages['node_modules/mcp-icloud'].version, runtime);
+  const locked = packages['node_modules/mcp-icloud'];
+  assert.equal(locked.version, runtime);
+  assert.equal(locked.resolved, 'https://registry.npmjs.org/mcp-icloud/-/mcp-icloud-' + runtime + '.tgz');
+  assert.match(locked.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/);
   assert.equal(skills.length, 5);
 });
 
