@@ -37,6 +37,8 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Audit production dependencies before staging
+        run: node .github/maintainer/dependency-audit.mjs
       - run: node --test .github/maintainer/*.test.mjs
       - run: pnpm test
 
@@ -142,6 +144,8 @@ jobs:
       - name: Build with production dependencies from the lock file
         run: |
           pnpm install --frozen-lockfile --prod --ignore-scripts --node-linker=hoisted
+          npm ls --omit=dev --all
+          node .github/maintainer/dependency-audit.mjs
           npx --yes --package=@anthropic-ai/mcpb@2.1.2 mcpb pack . "$RUNNER_TEMP/icloud-mcp.mcpb"
       - name: Check registry visibility and inspect the bundle
         id: verify

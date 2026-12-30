@@ -152,7 +152,7 @@ test('Monday reuses the Actions list and keeps daily results when traffic is abs
     ['actions/runs?created=2026-12-21T08:00:00.000Z..2026-12-28T08:00:00.000Z']);
   assert.equal(calls.filter(s => s.startsWith('actions/runs/52181536209/attempts/2/jobs')).length, 1);
   assert.equal(calls.filter(s => s.startsWith('traffic/')).length, 2);
-  assert.equal(report.missing.length, 2);
+  assert.deepEqual(report.missing.sort(), ['Clonaciones', 'Dependabot (repositorio)', 'Duplicados (producción, main)', 'Visitas']);
   assert.doesNotMatch(report.markdown, /private|NaN/);
 });
 

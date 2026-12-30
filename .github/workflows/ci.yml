@@ -57,8 +57,28 @@ jobs:
             echo 'docs=false' >> "$GITHUB_OUTPUT"
           fi
 
+          # Compare the checked-out merge against its base. Diff errors run both audits.
+          common=(.github/workflows/{ci,release,marketplaces}.yml .github/maintainer/{dependency-audit,release,maintain}.mjs)
+          if ! git diff --quiet --no-renames --no-ext-diff "$BASE" HEAD -- "${common[@]}" \
+              package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .pnpmfile.cjs patches scripts \
+              manifest.json .mcpbignore .antigravity-plugin/package.cjs; then
+            echo 'root_audit=true' >> "$GITHUB_OUTPUT"
+          fi
+          if ! git diff --quiet --no-renames --no-ext-diff "$BASE" HEAD -- "${common[@]}" plugins/daybook-by-mrgo2; then
+            echo 'daybook_audit=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      - name: Audit production dependencies
+        if: github.event_name == 'push' || steps.scope.outputs.root_audit == 'true'
+        run: node .github/maintainer/dependency-audit.mjs
+
+      - name: Audit Daybook production dependencies
+        if: github.event_name == 'push' || steps.scope.outputs.daybook_audit == 'true'
+        working-directory: plugins/daybook-by-mrgo2
+        run: node ../../.github/maintainer/dependency-audit.mjs daybook
 
       - name: Verify the maintenance policies against recorded events
         run: node --test .github/maintainer/*.test.mjs .github/maintainer/*/*.test.mjs

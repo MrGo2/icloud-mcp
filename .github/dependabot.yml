@@ -1,0 +1,46 @@
+version: 2
+updates:
+  # Dependabot uses the npm ecosystem for pnpm-lock.yaml.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Madrid
+    open-pull-requests-limit: 3
+    groups:
+      server-routine:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  # Review every replacement SHA against its upstream release before merging.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Madrid
+    open-pull-requests-limit: 2
+    groups:
+      actions-routine:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  # Independent npm lock. Keep the published server selection manual.
+  - package-ecosystem: npm
+    directory: "/plugins/daybook-by-mrgo2"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Madrid
+    versioning-strategy: lockfile-only
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: mcp-icloud
+    groups:
+      daybook-routine:
+        applies-to: version-updates
+        update-types: [minor, patch]

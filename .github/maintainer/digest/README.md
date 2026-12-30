@@ -72,3 +72,50 @@ systemctl --user stop icloud-mcp-digest.service
 rm "$HOME/.config/systemd/user/icloud-mcp-digest."{service,timer} "$HOME/.config/icloud-mcp/digest.env"
 systemctl --user daemon-reload
 ```
+
+## Dependencias del lunes
+
+El mismo vencimiento semanal añade dos líneas con el estado **al ejecutar** el parte, incluso al recuperar un lunes perdido. Las ejecuciones manuales sin `--scheduled` y los demás vencimientos omiten ambas consultas.
+
+- Dependabot cuenta alertas abiertas de todo el repositorio por gravedad del aviso (`security_advisory.severity`). GitHub CLI sigue los enlaces de paginación con `--paginate --slurp` (30 s y 16 MiB para el conjunto). El parte solo incluye totales. No guarda respuestas, títulos, identificadores ni detalles de seguridad.
+- Un GET de Contents lee `pnpm-lock.yaml` en `main` (máximo 1 MiB). Para pnpm lock v9 se recorren las dependencias de producción y opcionales del importador raíz y sus snapshots transitivos. Se cuentan nombres con varias versiones distintas y el total de nombres alcanzables, agrupando contextos de pares de la misma versión. Incluye opcionales de otras plataformas. No mide copias físicas del MCPB ni los locks de plugins.
+- Acceso denegado, paginación fallida, alertas repetidas, gravedad desconocida, falta de lector YAML compatible, lock incompatible o referencias sin resolver dejan la fuente afectada sin cifra y el informe incompleto (salida 1). Se conserva la otra fuente y el parte diario. El contenido remoto se procesa como datos con un lector seguro de PyYAML o Psych. Ambos rechazan alias, etiquetas explícitas (incluidas las clases) y varios documentos. No se instala ni se ejecuta código del proyecto descargado.
+
+### Actualizar un servicio existente sin checkout en Linux
+
+Conserva el acceso actual a incidencias, PR, Actions y tráfico. Para las nuevas fuentes usa una credencial limitada a MrGo2/icloud-mcp con **Dependabot alerts · Read** y **Contents · Read** (el contenido público ya es legible). No requiere escritura. Usa la autenticación privada de gh del usuario del servicio. Comprueba Node 24+, gh con soporte para `--slurp` y el lector YAML del sistema. Solo interviene en la lectura semanal del lock.
+
+- En Linux se usa `/usr/bin/python3 -IB` con PyYAML (probado con 6.0.1), en modo aislado y sin escribir bytecode. Si falta el intérprete o el módulo, se intenta Ruby con Psych y JSON. Un documento rechazado no se vuelve a procesar con otro lector.
+- En macOS se mantiene Ruby con Psych y JSON. No hace falta instalar PyYAML.
+
+Desde una copia revisada, ejecuta las pruebas y transfiere al host por el canal habitual solo los tres módulos indicados, conservando las rutas relativas en un directorio nuevo. No hace falta copiar el lock ni instalar pnpm. El test en vivo solo imprime el resultado de las comprobaciones. La prueba histórica local requiere la etiqueta v3.6.2 y un lector compatible. Comprueba que las pruebas del lock no aparezcan omitidas.
+
+```sh
+node --test .github/maintainer/digest/{main,dependencies}.test.mjs
+DIGEST_LIVE=1 node --test .github/maintainer/digest/dependencies.test.mjs
+# Estructura de la carpeta de despliegue, desde .github/maintainer/
+# digest/main.mjs
+# metrics/main.mjs
+# github.mjs
+```
+
+En el host, desde esa carpeta y con el PATH del servicio, comprueba los dos GET sin crear partes, incluso fuera del lunes.
+
+```sh
+command -v node gh
+if [ "$(uname -s)" = Linux ] && /usr/bin/python3 -IB -c 'import yaml; print(yaml.__version__)'; then
+  echo 'PyYAML disponible'
+else
+  ruby --disable-gems -ryaml -rjson -e 'puts Psych::VERSION'
+fi
+node --input-type=module -e '
+  import { dependencies } from "./digest/main.mjs";
+  const missing = [];
+  await dependencies(undefined, missing);
+  console.log({ missing });
+  if (missing.length) process.exitCode = 1;
+'
+node digest/main.mjs --dry-run --scheduled
+```
+
+Si las comprobaciones pasan, conserva el valor anterior de `DIGEST_SCRIPT` y apunta esa variable en `~/.config/icloud-mcp/digest.env` al nuevo `digest/main.mjs` con ruta absoluta. Mantén el archivo privado (0600), el destino, la unidad y el temporizador. Para revertir, restaura la ruta anterior y comprueba la simulación con el script anterior. No borres ni sobrescribas partes.
