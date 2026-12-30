@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { link, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join, relative } from 'node:path';
@@ -12,10 +12,129 @@ const local = new Intl.DateTimeFormat('es-ES', { ...zone, dateStyle: 'short', ti
 const integer = n => Number.isSafeInteger(n) && n > 0;
 const external = item => item.user?.type === 'User' && item.author_association !== 'OWNER';
 
+const alertPath = 'dependabot/alerts?state=open';
+const lockPath = 'contents/pnpm-lock.yaml?ref=main';
+
+function alertCounts(pages) {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+  const seen = new Set();
+  if (!Array.isArray(pages) || !pages.length) throw Error();
+  for (const page of pages) {
+    if (!Array.isArray(page)) throw Error();
+    for (const row of page) {
+      const severity = row.security_advisory?.severity;
+      if (!integer(row.number) || seen.has(row.number) || row.state !== 'open' ||
+          !Object.hasOwn(counts, severity)) throw Error();
+      seen.add(row.number);
+      counts[severity]++;
+    }
+  }
+  return `${seen.size} abiertas · críticas ${counts.critical}, altas ${counts.high}, medias ${counts.medium}, bajas ${counts.low}`;
+}
+
+// Keep the installed digest standalone. Reject aliases and explicit tags before
+// constructing objects. A rejected document must never reach another parser.
+const pythonYaml = `
+import json, sys
+try:
+    import yaml
+except ModuleNotFoundError:
+    sys.exit(78)
+
+class LockLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        event = self.peek_event()
+        if isinstance(event, yaml.AliasEvent) or event.tag is not None:
+            raise ValueError("unsupported YAML")
+        return super().compose_node(parent, index)
+
+json.dump(yaml.load(sys.stdin.buffer, Loader=LockLoader), sys.stdout, allow_nan=False)
+`;
+
+const rubyYaml = `
+input = STDIN.read
+stream = Psych.parse_stream(input)
+abort unless stream.children.size == 1
+stream.each { |node| abort if node.alias? || node.tag }
+puts JSON.generate(YAML.safe_load(input))
+`;
+
+function parseLock(input) {
+  const options = {
+    input, timeout: 5000, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env.PATH },
+  };
+  if (process.platform === 'linux') {
+    try {
+      return JSON.parse(execFileSync('/usr/bin/python3', ['-IB', '-c', pythonYaml], options));
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.status !== 78) throw error;
+    }
+  }
+  return JSON.parse(execFileSync('ruby', ['--disable-gems', '-ryaml', '-rjson', '-e', rubyYaml], options));
+}
+
+function productionDuplicates(file) {
+  if (file.type !== 'file' || file.encoding !== 'base64' || !integer(file.size) || file.size > 1024 * 1024) throw Error();
+  const input = Buffer.from(file.content, 'base64');
+  if (input.length !== file.size) throw Error();
+  const lock = parseLock(input);
+  const root = lock.importers['.'];
+  const queue = new Set();
+  const versions = new Map();
+  function enqueue(node, direct) {
+    if (node?.constructor !== Object) throw Error();
+    for (const field of ['dependencies', 'optionalDependencies']) {
+      if (!Object.hasOwn(node, field)) continue;
+      if (node[field]?.constructor !== Object) throw Error();
+      for (const [name, ref] of Object.entries(node[field])) {
+        const version = direct ? ref.version : ref;
+        if (typeof version !== 'string') throw Error();
+        queue.add(name + '@' + version);
+      }
+    }
+  }
+  if (lock.lockfileVersion !== '9.0' || !root.dependencies) throw Error();
+  enqueue(root, true);
+  if (!queue.size) throw Error();
+  // Traverse exact snapshot keys including peer contexts. Count each base version once.
+  for (const key of queue) {
+    const base = key.split('(', 1)[0];
+    const split = base.lastIndexOf('@');
+    const name = base.slice(0, split);
+    const version = base.slice(split + 1);
+    if (split < 1 || !Object.hasOwn(lock.packages, base) || !Object.hasOwn(lock.snapshots, key)) throw Error();
+    if (!versions.has(name)) versions.set(name, new Set());
+    versions.get(name).add(version);
+    enqueue(lock.snapshots[key], false);
+  }
+  const duplicates = [...versions.values()].filter(set => set.size > 1);
+  return `paquetes con varias versiones · ${duplicates.length} de ${versions.size}`;
+}
+
+export async function dependencies(readPage = read, missing = [], size = 100) {
+  async function source(label, path, format) {
+    try {
+      return label + ' · ' + format(await readPage(path, 1, size));
+    } catch {
+      missing.push(label);
+      return label + ' · sin datos confirmados';
+    }
+  }
+  return Promise.all([
+    source('Dependabot (repositorio)', alertPath, alertCounts),
+    source('Duplicados (producción, main)', lockPath, productionDuplicates),
+  ]);
+}
+
 async function read(path, page, size) {
+  // Dependabot uses cursor links and rejects the numeric page parameter.
+  const endpoint = 'repos/' + repo + '/' + path;
+  const args = path === alertPath ? ['--paginate', '--slurp', endpoint + '&per_page=' + size]
+    : path === lockPath ? [endpoint]
+    : [endpoint + (path.includes('?') ? '&' : '?') + 'per_page=' + size + '&page=' + page];
   const { stdout } = await promisify(execFile)('gh', [
     'api', '--hostname', 'github.com', '--method', 'GET',
-    'repos/' + repo + '/' + path + (path.includes('?') ? '&' : '?') + 'per_page=' + size + '&page=' + page,
+    ...args,
   ], { timeout: 30000, maxBuffer: 16 * 1024 * 1024 });
   return JSON.parse(stdout);
 }
@@ -120,11 +239,15 @@ async function weeklySummary(now, start, runs, readPage, missing) {
       return label + ' · sin semana completa disponible';
     }
   }
+  const [activity, views, clones, packages] = await Promise.all([
+    actions(runs, readPage, missing), traffic('views', 'Visitas'), traffic('clones', 'Clonaciones'),
+    dependencies(readPage, missing),
+  ]);
   return [
     'Actions · ' + local.format(start) + ' – ' + local.format(now) + ' (Madrid)',
-    ...await Promise.all([actions(runs, readPage, missing),
-      traffic('views', 'Visitas'), traffic('clones', 'Clonaciones')]),
+    activity, views, clones,
     'Tráfico · siete días UTC completos anteriores al corte frente a los siete previos.',
+    'Dependencias al ejecutar el parte', ...packages,
   ];
 }
 

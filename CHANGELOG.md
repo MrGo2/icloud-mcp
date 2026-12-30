@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.6.3](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.3) — Refresh mail parsing and XML dependencies
+
+- Update MailParser to 3.15.17 or later in the 3.x series and fast-xml-parser to 5.12.2. The desktop bundle and Daybook lock no longer include domutils 3.2.2. Daybook still selects iCloud MCP 3.6.1.
+- Check production dependencies in CI and before npm staging. Existing desktop users can install the new bundle to receive the updated dependencies.
+
 ## [3.6.2](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.2) — Read local notes again and search the Photos index
 
 - [Read a note](https://github.com/MrGo2/icloud-mcp/pull/117) in LOCAL mode without the JavaScript for Automation syntax error reported in [#116](https://github.com/MrGo2/icloud-mcp/issues/116). The fix was checked against Notes on macOS 15.8.4. Thanks to DonFazen.
