@@ -1,0 +1,77 @@
+name: Sync plugin releases
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Open a PR for the latest stable release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: plugin-sync-main
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: >-
+      github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '145497268' && github.triggering_actor == 'MrGo2' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.id == github.repository_id))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      proposal: ${{ steps.preview.outputs.proposal }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: preview
+        run: node .github/maintainer/plugin-pr.mjs preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  propose:
+    needs: preview
+    if: >-
+      needs.preview.outputs.proposal != '' &&
+      (github.event_name == 'workflow_run' || inputs.publish)
+    environment: icloud-publisher
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: preview
+        run: node .github/maintainer/plugin-pr.mjs preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_PROPOSAL: ${{ needs.preview.outputs.proposal }}
+      - name: Open the verified proposal as MrGo2
+        if: steps.preview.outputs.proposal == needs.preview.outputs.proposal
+        run: node .github/maintainer/plugin-pr.mjs publish
+        env:
+          EXPECTED_PROPOSAL: ${{ needs.preview.outputs.proposal }}
+          GH_TOKEN: ${{ github.token }}
+          MAINTAINER_TOKEN: ${{ secrets.MAINTAINER_TOKEN }}

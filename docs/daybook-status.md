@@ -4,9 +4,25 @@ Claude directory status as of 2026-12-20. [Daybook Skills by MrGo2](https://clau
 
 ## Repository plugins
 
-Daybook 1.4.0 and the full server plugins for Claude Code, Codex, Cursor and Antigravity use [iCloud MCP 3.6.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.6.1). Daybook exposes 37 tools in read-only mode. The full server exposes 66 and includes the Mail and Messages fixes. Both leave Photos and Drive off, even if your shell enables them. The standalone skills and ChatGPT downloads remain at 1.1.0.
+Daybook 1.5.0 and the full server plugins for Claude Code, Codex, Cursor and Antigravity use [iCloud MCP 3.7.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.0). Daybook exposes 37 tools in read-only mode. The full server exposes 66 tools by default, including tools that send and delete data. Both leave Photos and Drive off, even if your shell enables them. The standalone skills and ChatGPT downloads remain at 1.1.0.
+
+## Updating an existing installation
+
+Keep the same edition. Installing a newer standalone npm package leaves the plugin’s pinned server unchanged.
+
+| Client | Update the installed copy |
+| --- | --- |
+| [Claude Code](marketplace-claude.md#updates-and-removal) | Refresh the marketplace, update your plugin and reload plugins. For a local checkout, pull the changes and rerun `npm ci --ignore-scripts` in the Daybook plugin folder. |
+| [Codex](marketplace-codex.md#update) | Upgrade the marketplace and add the same plugin again. |
+| [Cursor](marketplace-cursor.md#check-access) | Refresh the Git catalog and check for updates in Customize. |
+| [Antigravity](marketplace-antigravity.md#choose-one-setup) | Update the checkout and reinstall the same plugin directory. |
+| [Raycast](marketplace-raycast.md#manual-setup-or-update) | Edit the existing server’s package argument, check its environment and restart it. |
+
+In a new session, call only `about`. Confirm LOCAL mode and the server version shown above. If you use Daybook or Raycast, check that send and delete tools are absent before granting access to Apple apps. Skills-only installations use your existing server and permissions.
 
 ## Earlier releases on GitHub
+
+- [Daybook 1.4.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.4.0) pinned iCloud MCP 3.6.1 and explicitly disabled Photos in the bundled configurations.
 
 - [iCloud MCP 3.5.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.5.0) adds local Messages search and optional HTML email. The full server registers 66 tools by default.
 - [Daybook 1.3.0](https://github.com/MrGo2/icloud-mcp/releases/tag/daybook-v1.3.0) updates the Claude Code, Codex, Cursor and Antigravity plugins to iCloud MCP 3.5.0 with 37 tools in read-only mode. The standalone skills and ChatGPT downloads remain at 1.1.0.
@@ -49,6 +65,8 @@ The web validator passed the seven skills-only checks. Its five warnings concern
 ## Repository marketplaces
 
 The [Claude Code](marketplace-claude.md), [Codex](marketplace-codex.md), [Cursor](marketplace-cursor.md) and [Antigravity](marketplace-antigravity.md) packages are distributed separately from directory submissions. When changing skills, copy the five canonical skill folders from `plugins/daybook-by-mrgo2/skills/` into the other LOCAL editions. The ChatGPT edition has separate instructions. Bump the affected plugin versions. Keep all runtime pins aligned with the published server version used by Daybook. Run `node --test test/marketplaces.test.js` before publishing.
+
+From the repository root, run `node .github/maintainer/plugin-sync.mjs SERVER DAYBOOK` followed by `node .github/maintainer/plugin-docs.mjs SERVER DAYBOOK` with the same exact versions. Review the generated changelog entry against the server changes. Check tool counts, permissions and client requirements separately. Keep dated verification results and published asset links tied to the versions actually tested or uploaded.
 
 The Plugin marketplaces workflow validates each pull request. For Antigravity release assets, run the workflow manually from the intended commit with the target release tag. Attach the three ZIP files and marketplace.json from the resulting artifact to that release together. The workflow never publishes them automatically.
 

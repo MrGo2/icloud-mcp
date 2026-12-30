@@ -8,7 +8,7 @@ The Daybook bundle includes the same skills. Install only one copy.
 
 ## Install from the Git marketplace in Claude Code
 
-This GitHub repository hosts the catalog. Use a current Claude Code release on macOS. Both server options use iCloud MCP 3.6.1 and leave Photos and Drive disabled. They require Node.js 24 or newer and npm with registry access. Grant macOS access only to apps you intend to use.
+This GitHub repository hosts the catalog. Use a current Claude Code release on macOS. Both server options use iCloud MCP 3.7.0 and leave Photos and Drive disabled. They require Node.js 24 or newer and npm with registry access. Grant macOS access only to apps you intend to use.
 
 From a terminal, add the marketplace once.
 
