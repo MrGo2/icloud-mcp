@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
-  client, digest, event, isOwner, main, output, owner, ownerId, path, repo, repoId, report, requireThat, sha
+  client, digest, event, isOwner, main, output, owner, ownerId, path, repo, repoId, report, requireThat, serverRelease, sha
 } from './github.mjs';
 import { auditRelease, versionOf } from './release.mjs';
 
@@ -51,7 +51,7 @@ export function trustedRun(env, payload, publish) {
 
 async function source(api, run) {
   const base = git('rev-parse', 'HEAD');
-  const [latest, branch] = await Promise.all([api(path + '/releases/latest'), api(path + '/git/ref/heads/main')]);
+  const [latest, branch] = await Promise.all([serverRelease(api), api(path + '/git/ref/heads/main')]);
   const tag = latest.tag_name;
   const server = versionOf(tag);
   requireThat(branch.object.sha === base && isOwner(latest.author) && latest.published_at &&
@@ -121,7 +121,7 @@ async function publish(api, plan, tree) {
     message: title, tree: snapshot.sha, parents: [base]
   });
   requireThat((await api(path + '/git/ref/heads/main')).object.sha === base &&
-    (await api(path + '/releases/latest')).tag_name === tag, 'Main or latest changed');
+    (await serverRelease(api)).tag_name === tag, 'Main or server release changed');
   await writer(path + '/git/refs', 'POST', { ref: 'refs/heads/' + branch, sha: commit.sha });
   const pr = await writer(path + '/pulls', 'POST', {
     base: 'main', head: branch, title,

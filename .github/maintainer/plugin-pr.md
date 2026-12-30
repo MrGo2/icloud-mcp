@@ -3,7 +3,7 @@
 **Sync plugin releases** runs on the default branch after an owner push finishes the
 **Release** workflow successfully. To recover a missed event, run **Sync plugin
 releases** on `main` as MrGo2. Leave **publish** unchecked for a preview. Check it
-only to request a pull request. Manual runs use the current latest release.
+only to request a pull request. Manual runs select the highest stable server version, ignoring Daybook and plugin releases even when GitHub marks them as latest.
 
 The workflow checks the repository and owner, the stable tag and its commit,
 the release run SHA when present, ancestry on current main, and the root package
