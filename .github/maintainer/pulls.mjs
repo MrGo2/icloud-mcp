@@ -8,6 +8,7 @@ import { checksFor, codexReview, jobReference, mainChecks, waitForMain } from '.
 import { matchesProposal, matchesReadmeCommit } from './readme.mjs';
 import { plainText } from './issues.mjs';
 import { analysis, received, relay } from './handoff.mjs';
+import { matchesReview, recordPolicy } from './maintenance-policy.mjs';
 
 export function changeClass(files) {
   const paths = files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean));
@@ -61,7 +62,7 @@ export async function preparePull() {
   requireThat(context.length <= 110000 && files.length === pr.changed_files &&
     files.every(f => f.patch && f.patch.split('\n').filter(l => /^[+-]/.test(l)).length === f.changes),
   'Oversize, incomplete or binary diff requires manual review');
-  requireThat((await current(api, n)).head.sha === pr.head.sha, 'Pull request advanced');
+  requireThat(sameRevision(await current(api, n), revision(pr)), 'Pull request advanced');
   writeFileSync('review-context.json', context, { flag: 'wx' });
   output('revision', JSON.stringify(revision(pr)));
   report('PR #' + n + ' · ' + pr.head.sha + ' · ' + changeClass(files) + '. Diff read as text only.');
@@ -146,7 +147,7 @@ export async function readyToMerge(api, pr, expected, env = process.env) {
     onlyReviewRunning(checks, status, expected.head, number(env.GITHUB_RUN_ID), env.GITHUB_JOB);
 }
 
-async function evidence(api, pr, expected, writer) {
+async function evidence(api, pr, expected, result, writer) {
   if (!sameRevision(pr, expected) || expected.base !== process.env.GITHUB_SHA) return 'revision changed';
   if (pr.mergeable !== true || !sha.test(expected.combined)) return 'no clean merge tree';
   const n = number(pr.number);
@@ -170,8 +171,8 @@ async function evidence(api, pr, expected, writer) {
   const kind = changeClass(files);
   if (kind === 'protected') return 'maintainer review of sensitive paths';
   const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
-  if (kind !== 'docs' || verdict().device) {
-    const test = kind === 'device' || verdict().device ? 'device' : 'functional';
+  if (kind !== 'docs' || result.device) {
+    const test = kind === 'device' || result.device ? 'device' : 'functional';
     if (!manual || !process.env.VERIFICATION_ISSUE) return 'missing ' + test + ' verification';
     if (!writer) return 'pending private test report validation';
     await functionalEvidence(writer, pr, expected, test);
@@ -185,10 +186,15 @@ export async function evaluatePull() {
   const n = number(process.env.SUBJECT);
   const expected = JSON.parse(process.env.REVISION);
   const result = verdict();
+  const handoff = () => relay('review', { ...result, revision: expected });
+  const observeReview = evidence => recordPolicy(n, expected, {
+    phase: 'review', claude: result.verdict, evidence
+  });
   report('PR #' + n + ' · Claude ' + result.verdict + (result.device ? ' · device test required' : '') + '.');
   if (result.verdict !== 'clear') {
+    observeReview('not evaluated');
     if (result.verdict === 'changes' && process.env.PREVIEW !== 'true') {
-      relay('review', result);
+      handoff();
       output('operation', 'feedback');
     }
     return;
@@ -197,16 +203,17 @@ export async function evaluatePull() {
   let reason;
   for (let i = 0; i < (preview ? 1 : 25); i++) {
     if (i) await delay(25000);
-    reason = await evidence(api, await current(api, n), expected);
+    reason = await evidence(api, await current(api, n), expected, result);
     if (!['CI pending', 'Codex missing', 'Codex pending', 'Codex different revision'].includes(reason)) break;
   }
   report('PR #' + n + ' · ' + reason + '.');
+  observeReview(reason);
   if (!preview && ['missing device verification', 'missing functional verification'].includes(reason)) {
-    relay('review', result);
+    handoff();
     output('operation', 'lab');
   }
   if (['passed', 'pending private test report validation'].includes(reason) && !preview) {
-    relay('review', result);
+    handoff();
     output('operation', 'merge');
   }
 }
@@ -218,6 +225,7 @@ export async function publishPull() {
   const expected = JSON.parse(process.env.REVISION);
   const pr = await current(read, n);
   const result = verdict();
+  requireThat(matchesReview(result, expected), 'Review revision mismatch');
   if (!sameRevision(pr, expected) || expected.base !== process.env.GITHUB_SHA) {
     report('PR #' + n + ' already closed, changed or superseded.');
     return;
@@ -233,15 +241,20 @@ export async function publishPull() {
     return;
   }
   if (result.verdict === 'clear' && process.env.OPERATION === 'lab') {
-    const reason = await evidence(read, pr, expected);
+    const reason = await evidence(read, pr, expected, result);
     if (reason === 'missing device verification') return requestTest(writer, n, expected, 'device');
     if (reason === 'missing functional verification') return requestTest(writer, n, expected, 'functional');
     return report('PR #' + n + ' no longer needs this lab request.');
   }
   requireThat(result.verdict === 'clear' && process.env.OPERATION === 'merge', 'No integration decision');
-  requireThat(await evidence(read, pr, expected, writer) === 'passed', 'Evidence changed. Integration held.');
-  const latest = await current(read, n);
-  requireThat(await readyToMerge(read, latest, expected), 'Pull request changed');
+  const reason = await evidence(read, pr, expected, result, writer);
+  const latest = reason === 'passed' ? await current(read, n) : pr;
+  const ready = reason === 'passed' && latest.number === n && latest.draft === false &&
+    await readyToMerge(read, latest, expected);
+  recordPolicy(n, expected, { phase: 'decision', owner: ownerId, claude: result.verdict,
+    draft: latest.draft, evidence: reason, ready });
+  requireThat(reason === 'passed', 'Evidence changed. Integration held.');
+  requireThat(ready, 'Pull request changed');
   const merged = await confirm(() => writer(path + '/pulls/' + n + '/merge', 'PUT',
     { sha: expected.head, merge_method: 'merge' }), () => current(read, n),
   p => p.merged && isOwner(p.merged_by) && p.head.sha === expected.head);

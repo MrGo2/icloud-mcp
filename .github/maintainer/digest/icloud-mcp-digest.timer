@@ -1,0 +1,10 @@
+[Unit]
+Description=Resumen diario de iCloud MCP a las 09:00 de Madrid
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 Europe/Madrid
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

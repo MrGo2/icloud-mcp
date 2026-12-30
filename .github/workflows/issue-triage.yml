@@ -1,6 +1,7 @@
 name: Issue triage
 run-name: >-
-  ${{ github.event_name == 'schedule' && 'Scheduled maintenance' ||
+  ${{ github.event_name == 'schedule' && github.event.schedule == '27 3 * * *' && 'Daily board reconciliation' ||
+      github.event_name == 'schedule' && 'Scheduled maintenance' ||
       inputs.mode == 'inspect' && 'Inspect stalled work' ||
       github.event_name == 'issue_comment' && github.event.issue.pull_request && github.actor_id == '199175422' &&
       format('Review notification for PR #{0}', github.event.issue.number) ||
@@ -10,6 +11,8 @@ run-name: >-
 
 on:
   schedule:
+    # Full board reconciliation only. Keep independent of recovery frequency.
+    - cron: '27 3 * * *'
     # Every half hour at :13 and :43 UTC, away from the top of the hour.
     - cron: '13-59/30 * * * *'
   issues:
@@ -162,12 +165,15 @@ jobs:
   board:
     if: >-
       github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'issues' && vars.MAINTAINER_BOARD == 'true'
+      vars.MAINTAINER_BOARD == 'true' &&
+      (github.event_name == 'issues' ||
+       (github.event_name == 'schedule' && github.event.schedule == '27 3 * * *' &&
+        vars.MAINTAINER_BOARD_INCREMENTAL == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 8
     concurrency:
       group: icloud-project
-      cancel-in-progress: false
+      queue: max
     environment:
       name: icloud-project
       deployment: false
@@ -180,6 +186,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
+          MAINTAINER_BOARD_INCREMENTAL: ${{ vars.MAINTAINER_BOARD_INCREMENTAL }}
           PROJECT_NUMBER: ${{ vars.MAINTAINER_PROJECT_NUMBER }}
         run: node .github/maintainer/maintain.mjs sync
 
@@ -187,7 +194,7 @@ jobs:
     if: >-
       github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
       vars.MAINTAINER_RECOVERY == 'true' && vars.MAINTAINER_MERGE == 'true' &&
-      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
+      ((github.event_name == 'schedule' && github.event.schedule != '27 3 * * *') || (github.event_name == 'workflow_dispatch' &&
        github.actor_id == '145497268' && (inputs.mode == 'inspect' || inputs.mode == 'sweep')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -215,7 +222,7 @@ jobs:
     if: >-
       !cancelled() && github.repository_id == '1133758283' && github.ref == 'refs/heads/main' &&
       vars.MAINTAINER_RECOVERY == 'true' &&
-      (github.event_name == 'schedule' ||
+      ((github.event_name == 'schedule' && github.event.schedule != '27 3 * * *') ||
        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
         github.actor_id == '199175422' && github.event.comment.user.id == 199175422 &&
         vars.MAINTAINER_FORK_CHECKS == 'true' &&
