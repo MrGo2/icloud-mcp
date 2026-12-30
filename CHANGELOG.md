@@ -1,5 +1,11 @@
 # Changelog
 
+## [Daybook 1.5.0] — Read local notes again
+
+- Daybook and the full plugins for Claude Code, Codex, Cursor and Antigravity now use [iCloud MCP 3.7.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.0). The Raycast import uses the same version.
+- This update fixes a scripting error when reading Apple Notes in LOCAL mode and updates the MCP SDK to 2.6.0. Daybook keeps its five skills and 37 tools in read-only mode. The full plugin keeps 66 tools. Both leave Drive and Photos off.
+- [Update your installation](docs/daybook-status.md#updating-an-existing-installation) and confirm version `3.7.0` with `about`. Standalone skills and ChatGPT downloads stay at 1.1.0.
+
 ## [3.7.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.0) — Update the MCP SDK and improve mail delivery reporting
 
 - Update the MCP server and core to 2.6.0 and share Nodemailer 11.4.1 with MailParser. Tool counts and the default access settings stay the same.

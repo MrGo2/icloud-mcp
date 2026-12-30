@@ -10,7 +10,7 @@ In Claude Code 2.1.275 or later, install from the repository marketplace.
 /plugin install daybook-by-mrgo2 --marketplace MrGo2/icloud-mcp
 ```
 
-Use Claude Code on macOS with Node.js 24 or newer and npm on your PATH. The first installation needs access to the public npm registry for mcp-icloud 3.6.1 and its dependencies. To try a checkout, open the plugin folder containing this README. Run `npm ci --ignore-scripts` there, then `claude --plugin-dir .`. The server loads the installed package directly. Use `/mcp` to check that daybook connected. Grant macOS access only to the apps you intend to use. If access fails, check Privacy & Security in System Settings.
+Use Claude Code on macOS with Node.js 24 or newer and npm on your PATH. The first installation needs access to the public npm registry for mcp-icloud 3.7.0 and its dependencies. To try a checkout, open the plugin folder containing this README. Run `npm ci --ignore-scripts` there, then `claude --plugin-dir .`. The server loads the installed package directly. Use `/mcp` to check that daybook connected. Grant macOS access only to the apps you intend to use. If access fails, check Privacy & Security in System Settings.
 
 ## Try it
 
@@ -22,7 +22,7 @@ Use Claude Code on macOS with Node.js 24 or newer and npm on your PATH. The firs
 
 ## Access and privacy
 
-Daybook 1.4.0 registers 37 tools in read-only mode, including the backend switch. It leaves Photos and Drive off, even if your shell enables them. Ask it to check conflicts or suggest free slots across calendars accessible to EventKit. CLOUD-only calendar queries require a separate connection with iCloud credentials.
+Daybook 1.5.0 registers 37 tools in read-only mode, including the backend switch. It leaves Photos and Drive off, even if your shell enables them. Ask it to check conflicts or suggest free slots across calendars accessible to EventKit. CLOUD-only calendar queries require a separate connection with iCloud credentials.
 
 `read-email` returns plain text by default. Request HTML to preserve links and tables. `search-messages` can return matching texts and senders across conversations. It requires [Full Disk Access](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md#full-disk-access-reading-messages) and a version of `imsg` that supports `messages.search`.
 

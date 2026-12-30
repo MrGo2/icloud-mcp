@@ -1,6 +1,6 @@
 # iCloud MCP for Cursor
 
-MrGo2 maintains a [Git marketplace](../.cursor-plugin/marketplace.json) with two plugins for Apple apps on macOS. Choose one. Each starts `mcp-icloud@3.6.1` with Node.js 24 or newer and `npx` on your PATH. No iCloud password is needed.
+MrGo2 maintains a [Git marketplace](../.cursor-plugin/marketplace.json) with two plugins for Apple apps on macOS. Choose one. Each starts `mcp-icloud@3.7.0` with Node.js 24 or newer and `npx` on your PATH. No iCloud password is needed.
 
 | Plugin | Access | What to try |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ Open **Customize**, select the **icloud-mcp** marketplace and install one plugin
 
 ## Check access
 
-1. Inspect the command and permissions before approving the MCP server. Ask Cursor to call `about` and check for version `3.6.1` and `LOCAL` mode.
+1. Inspect the command and permissions before approving the MCP server. Ask Cursor to call `about` and check for version `3.7.0` and `LOCAL` mode.
 2. Grant macOS access only for the apps you need. For a first Calendar check, ask for today's meetings.
 3. With Daybook, verify that tools such as `send-email` and `delete-event` are absent. The server keeps `set-mode` available to switch backends without changing Apple data. Daybook skills require LOCAL mode.
 
