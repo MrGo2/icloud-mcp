@@ -58,8 +58,20 @@ function messageOptions({ to, cc, bcc, subject, body, isHtml, attachments, inRep
   };
 }
 
+// Raw SMTP submission and IMAP APPEND bypass Nodemailer's sendMail validation.
+// Check the original headers before building MIME drops refused addresses.
+function checkedEnvelope(compiled) {
+  const envelope = compiled.getEnvelope();
+  const refused = compiled.getRefusedAddresses();
+  if (refused.from || !envelope.from) throw new Error('Invalid sender address.');
+  return { envelope, refusedCount: refused.to.length };
+}
+
 async function saveDraft(message) {
   const draft = new MailComposer(messageOptions(message)).compile();
+  if (checkedEnvelope(draft).refusedCount) {
+    throw new Error('Invalid recipient address. Draft was not saved.');
+  }
   draft.keepBcc = true;
   const raw = await draft.build();
   try {
@@ -75,9 +87,7 @@ async function saveDraft(message) {
  * Send an email
  */
 async function sendEmail(message) {
-  const transporter = createTransporter();
   const mailOptions = messageOptions(message);
-  const { bcc } = mailOptions;
 
   // Compile the MIME message once and transmit exactly those bytes. A raw
   // message carries no envelope, so take it from the compiled node: MailComposer
@@ -85,19 +95,12 @@ async function sendEmail(message) {
   // commas included) and folded Bcc into the envelope without leaving a Bcc:
   // header in the transmitted bytes.
   const compiled = new MailComposer(mailOptions).compile();
-  const envelope = compiled.getEnvelope();
+  const { envelope, refusedCount } = checkedEnvelope(compiled);
+  if (!envelope.to.length) throw new Error('At least one valid recipient is required.');
+  const blindRecipients = saveToSent && mailOptions.bcc ? compiled.getAddresses().bcc || [] : [];
   const messageId = compiled.messageId();
   const raw = await compiled.build();
-
-  // The copy filed in Sent shares the Message-ID and Date of what was sent.
-  // It differs only by keeping the Bcc: header, so Sent shows who was blind-
-  // copied; the transmitted message never carries it.
-  let sentCopy = raw;
-  if (bcc && saveToSent) {
-    const withBcc = new MailComposer({ ...mailOptions, messageId }).compile();
-    withBcc.keepBcc = true;
-    sentCopy = await withBcc.build();
-  }
+  const transporter = createTransporter();
 
   try {
     const info = await transporter.sendMail({ envelope, raw });
@@ -107,6 +110,16 @@ async function sendEmail(message) {
     let savedToSent = null;
     if (saveToSent) {
       try {
+        // Keep only accepted blind recipients, sharing the original Date and
+        // Message-ID. A copy failure after SMTP acceptance must never trigger a retry.
+        let sentCopy = raw;
+        const accepted = new Set(info.accepted);
+        const bcc = blindRecipients.filter(entry => accepted.has(entry.address));
+        if (bcc.length) {
+          const withBcc = new MailComposer({ ...mailOptions, messageId, bcc }).compile();
+          withBcc.keepBcc = true;
+          sentCopy = await withBcc.build();
+        }
         await imapClient.appendToFolder(sentCopy, 'sent');
         savedToSent = true;
       } catch {
@@ -118,7 +131,7 @@ async function sendEmail(message) {
     const delivery = {
       success: true,
       acceptedCount: info.accepted?.length ?? 0,
-      rejectedCount: info.rejected?.length ?? 0,
+      rejectedCount: refusedCount + (info.rejected?.length ?? 0),
       savedToSent
     };
     if (delivery.rejectedCount) return delivery;

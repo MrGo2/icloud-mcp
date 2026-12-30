@@ -12,6 +12,8 @@ const Module = require('module');
 const { Console } = require('node:console');
 const { Writable } = require('node:stream');
 const { inspect } = require('node:util');
+const { rejects } = require('node:assert/strict');
+const { simpleParser } = require('mailparser');
 
 let pass = 0, fail = 0;
 async function check(name, fn) {
@@ -63,7 +65,7 @@ function load({ from = {}, saveToSent = true, appendError = null, rejectBcc = fa
           rec.sent = msg;
           if (transportError) throw new Error('Rejected hidden@x.com');
           if (rejectBcc) {
-            return { accepted: ['a@x.com'], rejected: ['hidden@x.com'],
+            return { accepted: msg.envelope.to.filter(a => a !== 'hidden@x.com'), rejected: ['hidden@x.com'],
               response: 'Rejected hidden@x.com', rejectedErrors: [new Error('Rejected hidden@x.com')] };
           }
           return { messageId: '<transport@x>', accepted: msg.envelope.to, rejected: [] };
@@ -107,6 +109,65 @@ const header = (raw, name) => {
       await mod.sendEmail({ to: '"Doe, John" <j@x.com>, b@y.com', subject: 's', body: 'b' });
       eq(rec.sent.envelope.to, ['j@x.com', 'b@y.com']);
       assert(!rec.sent.envelope.to.some((a) => a.includes('"')), 'a fragment of the display name leaked into the envelope');
+    } finally { restore(); }
+  });
+
+  await check('a blind recipient refused by MailComposer counts as rejected without leaking its address', async () => {
+    const { mod, rec, restore } = load();
+    try {
+      const delivery = await mod.sendEmail({
+        to: 'a@x.com', bcc: 'hidden@x.com trailing', subject: 's', body: 'b'
+      });
+      eq(rec.sent.envelope.to, ['a@x.com']);
+      eq(delivery.acceptedCount, 1);
+      eq(delivery.rejectedCount, 1);
+      assert(!rec.appended.message.toString().includes('hidden@x.com'), 'Sent includes refused Bcc');
+      assert(!inspect(delivery, { depth: null }).includes('hidden@x.com'), 'delivery exposed Bcc');
+    } finally { restore(); }
+  });
+
+  await check('Sent keeps only accepted Bcc and delivery combines parser and SMTP rejections', async () => {
+    const { mod, rec, restore } = load({ rejectBcc: true });
+    try {
+      const delivery = await mod.sendEmail({
+        to: 'a@x.com', bcc: '"Doe, Jane" <ok@x.com>, hidden@x.com, bad@x.com trailing',
+        subject: 's', body: 'b'
+      });
+      eq(delivery, { success: true, acceptedCount: 2, rejectedCount: 2, savedToSent: true });
+      eq(rec.sends, 1);
+      eq(rec.appends, 1);
+      const sent = await simpleParser(rec.appended.message);
+      eq(sent.bcc.value.map(a => [a.name, a.address]), [['Doe, Jane', 'ok@x.com']]);
+      assert(!(await simpleParser(rec.sent.raw)).bcc);
+    } finally { restore(); }
+  });
+
+  await check('invalid sender, no usable recipient and refused draft addresses fail before SMTP or APPEND', async () => {
+    for (const [action, from, fields] of [
+      ['sendEmail', { address: 'bad@x.com trailing' }, { to: 'a@x.com' }],
+      ['sendEmail', {}, { to: 'bad@x.com trailing' }],
+      ['sendEmail', {}, {}],
+      ['saveDraft', { address: 'bad@x.com trailing' }, {}],
+      ['saveDraft', {}, { to: 'a@x.com', bcc: 'bad@x.com trailing' }],
+      ['saveDraft', {}, { cc: 'bad@x.com trailing' }]
+    ]) {
+      const { mod, rec, restore } = load({ from });
+      try {
+        await rejects(mod[action]({ ...fields, subject: 's', body: 'b' }),
+          error => !error.message.includes('@') && /sender|recipient/i.test(error.message));
+        eq([rec.sends, rec.appends], [0, 0]);
+      } finally { restore(); }
+    }
+  });
+
+  await check('a draft without any recipients is saved once without sending', async () => {
+    const { mod, rec, restore } = load();
+    try {
+      eq(await mod.saveDraft({ subject: 'Review', body: 'b' }), { success: true });
+      eq([rec.sends, rec.appends, rec.appended.folder], [0, 1, 'drafts']);
+      const draft = await simpleParser(rec.appended.message);
+      assert(!draft.to && !draft.cc && !draft.bcc);
+      eq(draft.subject, 'Review');
     } finally { restore(); }
   });
 
@@ -193,7 +254,7 @@ const header = (raw, name) => {
     } finally { restore(); }
   });
 
-  async function checkDelivery({ appendError, saveToSent = true, transportError = false } = {}) {
+  async function checkDelivery({ appendError, saveToSent = true, transportError = false, mixed = false } = {}) {
     const mode = require('../mode');
     const previous = mode.getMode();
     const { mod, rec, restore } = load({ rejectBcc: true, appendError, saveToSent, transportError });
@@ -211,13 +272,16 @@ const header = (raw, name) => {
     try {
       mode.setMode('cloud');
       const tool = require('../email').emailTools.find(t => t.name === 'send-email');
-      const result = await tool.handler({ to: 'a@x.com', bcc: 'hidden@x.com', subject: 's', body: 'b' });
+      const bcc = mixed ? 'hidden@x.com, bad@x.com trailing' : 'hidden@x.com';
+      const result = await tool.handler({ to: 'a@x.com', bcc, subject: 's', body: 'b' });
       eq(rec.sends, 1);
       eq(rec.appends, saveToSent && !transportError ? 1 : 0);
       assert(rec.sent.envelope.to.includes('hidden@x.com'), 'missing blind recipient in test envelope');
       assert(!JSON.stringify(result).includes('hidden@x.com'), 'handler exposed Bcc');
       assert(!inspect({ delivery, smtpError }, { depth: null }).includes('hidden@x.com'), 'SMTP exposed Bcc');
       assert(!logs.includes('hidden@x.com'), 'logs exposed Bcc');
+      assert(!inspect({ result, delivery, logs }, { depth: null }).includes('bad@x.com'), 'exposed refused Bcc');
+      if (rec.appended) assert(!header(rec.appended.message, 'Bcc'), 'Sent includes rejected Bcc');
       const text = result.content[0].text;
       assert(!/message[- ]id/i.test(text), 'unexpected Message-ID');
       if (transportError) {
@@ -227,8 +291,9 @@ const header = (raw, name) => {
         return;
       }
       assert(!result.isError);
-      eq(delivery, { success: true, acceptedCount: 1, rejectedCount: 1, savedToSent: saveToSent ? !appendError : null });
-      assert(!text.includes('@') && /1 accepted.*1 rejected/i.test(text), text);
+      const rejectedCount = mixed ? 2 : 1;
+      eq(delivery, { success: true, acceptedCount: 1, rejectedCount, savedToSent: saveToSent ? !appendError : null });
+      assert(!text.includes('@') && text.includes(`1 accepted, ${rejectedCount} rejected`), text);
       assert(/do not resend/i.test(text), text);
       eq(/sent copy unconfirmed/i.test(text), !!appendError);
     } finally {
@@ -240,6 +305,8 @@ const header = (raw, name) => {
   }
   await check('partial SMTP delivery exposes only counts and warns against resending',
     () => checkDelivery());
+  await check('mixed local and SMTP refusals give one private warning with both rejections',
+    () => checkDelivery({ mixed: true }));
   await check('partial delivery with failed APPEND keeps both warnings private',
     () => checkDelivery({ appendError: 'Rejected hidden@x.com' }));
   await check('partial delivery with Sent disabled submits once and skips APPEND',
