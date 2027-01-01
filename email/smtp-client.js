@@ -33,6 +33,7 @@ function createTransporter() {
     host: config.SMTP.HOST,
     port: config.SMTP.PORT,
     secure: config.SMTP.SECURE,
+    requireTLS: true,
     auth: {
       user: creds.email,
       pass: creds.password
