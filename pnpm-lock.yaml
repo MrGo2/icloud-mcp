@@ -34,10 +34,16 @@ importers:
         version: 1.0.6
       tsdav:
         specifier: ^2.1.1
-        version: 2.3.1
+        version: 2.5.3
       zod:
         specifier: ^4.6.6
         version: 4.6.7
+
+  plugins/daybook-by-mrgo2:
+    dependencies:
+      mcp-icloud:
+        specifier: 3.7.0
+        version: 3.7.0
 
 packages:
 
@@ -124,6 +130,11 @@ packages:
     resolution: {integrity: sha512-KUhAjUOYYiKPmU/TQFLf1qmDesC9l36y2IjhQiGqfrZ3nx1UhYqUNn6RSjVzKMd4R/atsGquP2MjluDUAggqVA==}
     engines: {node: '>=20.0.0'}
 
+  mcp-icloud@3.7.0:
+    resolution: {integrity: sha512-xOjCZ1cY+1jxKpdZ6Kp8QbDrrKMSuIZyc94c62AFX7XFxA/rcAPWvwnPPYv/rFNGVx7lWajSI/8cMGHM4SUKKw==}
+    engines: {node: '>=24'}
+    hasBin: true
+
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
@@ -157,8 +168,8 @@ packages:
     resolution: {integrity: sha512-QXqwfEl9ddlGBaRFXIvNKK6OhipSiLXuRuLJX5DErz0o0Q0rYxulWLdFryTkV5PkdZct5iMInwYEGe/eR++1AA==}
     hasBin: true
 
-  tsdav@2.3.1:
-    resolution: {integrity: sha512-hrVYM0CCn8JmIXy7pPnA2VIw5MXtjBLDVtZMumBcXRXBVQranD5IRZ1AWV4Ig+RzrqQqFGnHJi94VB+J/aGwTw==}
+  tsdav@2.5.3:
+    resolution: {integrity: sha512-xIdJNPG990OJg9XpFV8fQNueaMJBwBhBCk0WxEGhV3CXHPlVUPfjD2NGuVO+5ms8YURcmKzmULUBDP+hqd5A8A==}
     engines: {node: '>=18'}
 
   uc.micro@3.0.0:
@@ -260,6 +271,21 @@ snapshots:
       punycode.js: 2.3.1
       tlds: 1.261.0
 
+  mcp-icloud@3.7.0:
+    dependencies:
+      '@modelcontextprotocol/server': 2.6.0
+      aa-imap: 0.8.21
+      dotenv: 16.6.1
+      fast-xml-parser: 5.12.2
+      ical.js: 2.2.1
+      mailparser: 3.15.17
+      nodemailer: 11.4.1
+      safe-utf7: 1.0.6
+      tsdav: 2.5.3
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - supports-color
+
   ms@2.1.3: {}
 
   nodemailer@11.4.1: {}
@@ -280,7 +306,7 @@ snapshots:
 
   tlds@1.261.0: {}
 
-  tsdav@2.3.1:
+  tsdav@2.5.3:
     dependencies:
       debug: 4.4.3
       xml-js: 1.6.11
