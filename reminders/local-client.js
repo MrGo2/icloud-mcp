@@ -6,6 +6,9 @@
 const { runAppleScript, runJXA, escapeAppleScript, escapeJXA, asInt, asBool, appleScriptDateStmts } = require('../utils/applescript');
 const { pendingReminders } = require('./eventkit');
 
+// Together with the 12 seconds for EventKit this ends before a host's usual 60.
+const SEARCH_TIMEOUT_MS = 40000;
+
 /**
  * List all reminder lists
  * @returns {Promise<Array>} - List of reminder lists
@@ -37,9 +40,10 @@ async function listReminderLists() {
  * @param {string} listName - List name (optional, defaults to all)
  * @param {boolean} includeCompleted - Include completed reminders
  * @param {number} count - Max reminders to return
+ * @param {number} appTimeoutMs - How long to wait for Reminders.app
  * @returns {Promise<Array>} - List of reminders
  */
-async function listReminders(listName = null, includeCompleted = false, count = 50) {
+async function listReminders(listName = null, includeCompleted = false, count = 50, appTimeoutMs = 60000) {
   const limit = asInt(count, 50);
   if (!listName && !asBool(includeCompleted)) {
     try {
@@ -100,7 +104,7 @@ async function listReminders(listName = null, includeCompleted = false, count = 
     JSON.stringify(allReminders.slice(0, ${limit}));
   `;
 
-  const result = await runJXA(script, { timeoutMs: 60000 });
+  const result = await runJXA(script, { timeoutMs: appTimeoutMs });
   return result ? JSON.parse(result) : [];
 }
 
@@ -235,47 +239,28 @@ async function deleteReminder(reminderId) {
 }
 
 /**
- * Search reminders
+ * Search reminders by text in the name or body
+ * Reads the same batched rows as listReminders. Asking each reminder for its
+ * name and body hangs on a real database (issue #123).
  * @param {string} query - Search query
  * @param {number} count - Max results
- * @returns {Promise<Array>} - Matching reminders
+ * @param {Object} [options] - Optional listName, and includeCompleted (default: false)
+ * @returns {Promise<Array>} - Matching reminders, sorted by due date
  */
-async function searchReminders(query, count = 25) {
-  const searchTerm = escapeJXA(query.toLowerCase());
+async function searchReminders(query, count = 25, { listName = null, includeCompleted = false } = {}) {
+  const searchTerm = query.toLowerCase();
   const limit = asInt(count, 25);
-
-  const script = `
-    const reminders = Application('Reminders');
-    const lists = reminders.lists();
-    let results = [];
-
-    for (let list of lists) {
-      const rems = list.reminders();
-      for (let r of rems) {
-        if (results.length >= ${limit}) break;
-
-        const name = (r.name() || '').toLowerCase();
-        const body = (r.body() || '').toLowerCase();
-
-        if (name.includes("${searchTerm}") || body.includes("${searchTerm}")) {
-          results.push({
-            id: r.id(),
-            name: r.name(),
-            body: r.body() || '',
-            completed: r.completed(),
-            dueDate: r.dueDate() ? r.dueDate().toISOString() : null,
-            priority: r.priority(),
-            list: list.name()
-          });
-        }
-      }
-    }
-
-    JSON.stringify(results);
-  `;
-
-  const result = await runJXA(script);
-  return result ? JSON.parse(result) : [];
+  let rows;
+  try {
+    rows = await listReminders(listName, includeCompleted, Number.MAX_SAFE_INTEGER, SEARCH_TIMEOUT_MS);
+  } catch (error) {
+    if (!/^Timed out after/.test(error.message)) throw error;
+    const tips = [!listName && 'set listName to search one list', includeCompleted && 'leave out completed reminders'].filter(Boolean);
+    throw new Error(`Search stopped: Reminders.app did not answer in ${SEARCH_TIMEOUT_MS / 1000}s.${tips.length ? ` To read less, ${tips.join(' or ')}.` : ''}`);
+  }
+  return rows
+    .filter(row => [row.name, row.body].some(text => (text || '').toLowerCase().includes(searchTerm)))
+    .slice(0, limit);
 }
 
 module.exports = {
