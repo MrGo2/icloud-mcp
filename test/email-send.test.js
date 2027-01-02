@@ -59,8 +59,10 @@ function load({ from = {}, saveToSent = true, appendError = null, rejectBcc = fa
       }
     },
     nodemailer: {
-      createTransport: () => ({
+      createTransport: (options) => ({
+        verify: async () => { rec.verifyTLS = options.requireTLS; },
         sendMail: async (msg) => {
+          rec.sendTLS = options.requireTLS;
           rec.sends++;
           rec.sent = msg;
           if (transportError) throw new Error('Rejected hidden@x.com');
@@ -102,6 +104,15 @@ const header = (raw, name) => {
 
 (async () => {
   console.log('send-email (cloud) tests');
+
+  await check('sending and verifying CLOUD mail both require STARTTLS', async () => {
+    const { mod, rec, restore } = load({ saveToSent: false });
+    try {
+      await mod.sendEmail({ to: 'a@x.com', subject: 's', body: 'b' });
+      await mod.verifyConnection();
+      eq([rec.sendTLS, rec.verifyTLS], [true, true]);
+    } finally { restore(); }
+  });
 
   await check('quoted display name containing a comma stays one recipient', async () => {
     const { mod, rec, restore } = load();

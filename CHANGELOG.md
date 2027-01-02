@@ -1,5 +1,14 @@
 # Changelog
 
+## [Daybook 1.5.1] — Update the bundled server
+
+- Daybook and the full plugins for Claude Code, Codex, Cursor and Antigravity now use [iCloud MCP 3.7.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.1). The Raycast import uses the same version.
+- [Update your installation](docs/daybook-status.md#updating-an-existing-installation) and confirm the server version with `about`.
+
+## [3.7.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.1) — Require encrypted SMTP connections for CLOUD mail
+
+- CLOUD mail now requires STARTTLS when sending messages and verifying the SMTP connection. If encryption cannot be established, the operation stops. LOCAL mail is unchanged.
+
 ## [Daybook 1.5.0] — Read local notes again
 
 - Daybook and the full plugins for Claude Code, Codex, Cursor and Antigravity now use [iCloud MCP 3.7.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.0). The Raycast import uses the same version.

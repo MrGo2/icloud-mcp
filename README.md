@@ -18,7 +18,7 @@
 Connect your AI assistant to **seven Apple apps on macOS, with optional Photos and iCloud Drive access** without an Apple password, or use **iCloud Mail, Calendar and Contacts** from any OS. This Model Context Protocol (MCP) server works with Codex, Claude, VS Code and Cursor.
 
 <!-- sync:summary -->
-**Source 3.7.0 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
+**Source 3.7.1 · 66 tools by default** · **37 in read-only mode** · **Up to 5 optional Drive tools** · **3 optional Photos tools** · **No telemetry**
 <!-- /sync:summary -->
 
 [Quick start](#quick-start) · [Plugins](#plugin-marketplaces-on-macos) · [Choose a mode](#features) · [Installation](#installation) · [All tools](https://github.com/MrGo2/icloud-mcp/blob/main/docs/tools.md) · [Troubleshooting](https://github.com/MrGo2/icloud-mcp/blob/main/docs/troubleshooting.md)
@@ -74,7 +74,7 @@ Use a plugin instead of the standalone server above if you want a guided setup. 
 | **Daybook Skills** | Five skills for your existing LOCAL connection. Your current permissions stay in effect. |
 | **iCloud MCP** | The full server with 66 tools, including sending and deleting. No bundled skills. |
 
-Daybook 1.5.0 and the full server plugin pin [iCloud MCP 3.7.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.0).
+Daybook 1.5.1 and the full server plugin pin [iCloud MCP 3.7.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.1).
 <!-- /sync:plugins -->
 
 [Update your installation](https://github.com/MrGo2/icloud-mcp/blob/main/docs/daybook-status.md#updating-an-existing-installation) and run `about` to check the server version. The standalone skills use your existing connection.
@@ -121,7 +121,7 @@ For a separate Claude Code setup, [Daybook](https://github.com/MrGo2/icloud-mcp/
 ## Upgrading
 
 <!-- sync:changes -->
-[Changes in 3.7.0](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md) — Update the MCP SDK and improve mail delivery reporting
+[Changes in 3.7.1](https://github.com/MrGo2/icloud-mcp/blob/main/CHANGELOG.md) — Require encrypted SMTP connections for CLOUD mail
 <!-- /sync:changes -->
 
 ### Version 3.6

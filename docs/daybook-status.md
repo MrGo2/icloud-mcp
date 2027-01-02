@@ -4,7 +4,7 @@ Claude directory status as of 2026-12-20. [Daybook Skills by MrGo2](https://clau
 
 ## Repository plugins
 
-Daybook 1.5.0 and the full server plugins for Claude Code, Codex, Cursor and Antigravity use [iCloud MCP 3.7.0](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.0). Daybook exposes 37 tools in read-only mode. The full server exposes 66 tools by default, including tools that send and delete data. Both leave Photos and Drive off, even if your shell enables them. The standalone skills and ChatGPT downloads remain at 1.1.0.
+Daybook 1.5.1 and the full server plugins for Claude Code, Codex, Cursor and Antigravity use [iCloud MCP 3.7.1](https://github.com/MrGo2/icloud-mcp/releases/tag/v3.7.1). Daybook exposes 37 tools in read-only mode. The full server exposes 66 tools by default, including tools that send and delete data. Both leave Photos and Drive off, even if your shell enables them. The standalone skills and ChatGPT downloads remain at 1.1.0.
 
 ## Updating an existing installation
 
