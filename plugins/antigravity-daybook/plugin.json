@@ -3,7 +3,7 @@
   "name": "daybook",
   "displayName": "Daybook",
   "logo": "logo.svg",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Plan the day with five skills and read-only iCloud MCP tools for local Apple apps on macOS.",
   "author": {
     "name": "Carlos Lorenzo",

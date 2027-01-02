@@ -6,7 +6,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "mcp-icloud@3.7.0"
+        "mcp-icloud@3.7.1"
       ],
       "env": {
         "USE_LOCAL_MODE": "true",

@@ -14,7 +14,7 @@ Use macOS and run the commands from the repository root. The two plugins that st
 | `antigravity-daybook-skills` | `daybook-skills` | Five skills. Requires an existing local iCloud MCP server. Its permissions stay unchanged. |
 | `antigravity-icloud-mcp` | `icloud-mcp` | Full local server, including send, edit and delete tools. No skills. |
 
-The bundled server configurations pin `mcp-icloud@3.7.0` and start in LOCAL mode with Drive and Photos disabled and blank iCloud credentials. The full server can send messages and modify records. Review tool requests before granting access.
+The bundled server configurations pin `mcp-icloud@3.7.1` and start in LOCAL mode with Drive and Photos disabled and blank iCloud credentials. The full server can send messages and modify records. Review tool requests before granting access.
 
 For Daybook, run the following commands. Substitute the directory from the table to select another setup.
 
