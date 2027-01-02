@@ -136,7 +136,7 @@ CLOUD `update-contact` is experimental. Tests use a simulated CardDAV transport.
 - **update-reminder**: `reminderId` (string); any of `name`, `body`, `dueDate`, `priority`
 - **complete-reminder**: `reminderId` (string), `completed` (boolean, optional)
 - **delete-reminder**: `reminderId` (string)
-- **search-reminders**: `query` (string), `count` (number, optional)
+- **search-reminders**: `query` (string), `listName` (string, optional), `includeCompleted` (boolean, optional, default false), `count` (number, optional)
 
 ## Notes (local only)
 

@@ -187,18 +187,20 @@ const remindersTools = [
   {
     name: 'search-reminders',
     title: 'Search Reminders',
-    description: 'Search reminders by text in name or body (LOCAL mode only)',
+    description: 'Search reminders by text in name or body (LOCAL mode only). Skips completed reminders unless includeCompleted is true. Results are sorted by due date.',
     inputSchema: {
       query: z.string().describe('Search text (required)'),
+      listName: z.string().optional().describe('Name of the reminder list to search (optional, searches all if not provided)'),
+      includeCompleted: z.boolean().optional().describe('Also search completed reminders (default: false). Can be slow in a long history, so set listName too.'),
       count: z.number().int().min(1).max(200).optional().describe('Maximum results to return (default: 25)')
     },
     annotations: {"readOnlyHint":true,"idempotentHint":true,"openWorldHint":false},
-    handler: async ({ query, count = 25 }) => {
+    handler: async ({ query, listName, includeCompleted = false, count = 25 }) => {
       const modeError = requireLocalMode('search-reminders');
       if (modeError) return modeError;
 
       try {
-        const results = await localClient.searchReminders(query, count);
+        const results = await localClient.searchReminders(query, count, { listName, includeCompleted });
         return {
           content: [{
             type: 'text',
